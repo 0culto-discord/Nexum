@@ -6,7 +6,7 @@
       - Couche Core : Environment, Logger, Diagnostics, Maid (ResourceManager),
         EventBus, StateStore, RoleInspector, Config, ModuleManager, Documentation.
       - Couche UI : Feedback (sons & effets), MainMenu (châssis étendu 980×700,
-        sidebar à 5 sections : Général, Liste des joueurs, MM2, Scan serveur, Commandes).
+        sidebar à 6 sections : Général, Liste des joueurs, MM2, Scan serveur, Commandes, Test).
       - Couche Modules (23 modules autonomes à faible couplage) :
         CameraFOV, Invisibility, Aimbot, WalkSpeed, Noclip, ESP, Flight,
         HeadTracking, ClickTeleport, Follow, Stalk, Spectate, Fling,
@@ -6061,6 +6061,102 @@ UI.MainMenu = (function()
         end
     end
 
+    local function buildTestSection(container)
+        local cfg = Core.Config.UI
+        local C = cfg.Colors
+
+        local banner = createCard(container, "TestBanner", UDim2.fromOffset(24, 16), UDim2.fromOffset(803, 96), C.SURFACE)
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Position = UDim2.fromOffset(18, 12)
+        titleLabel.Size = UDim2.fromOffset(426, 20)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = "TEST · SPAM CHAT"
+        titleLabel.TextColor3 = C.WHITE
+        titleLabel.Font = Enum.Font.GothamBold
+        titleLabel.TextSize = 14
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+        titleLabel.ZIndex = 7
+        titleLabel.Parent = banner
+
+        local hintLabel = Instance.new("TextLabel")
+        hintLabel.Position = UDim2.fromOffset(18, 35)
+        hintLabel.Size = UDim2.fromOffset(700, 18)
+        hintLabel.BackgroundTransparency = 1
+        hintLabel.Text = "Bascule le spam « salut » dans le chat officiel (TextChatService / LegacyChat)."
+        hintLabel.TextColor3 = C.MUTED
+        hintLabel.Font = Enum.Font.Code
+        hintLabel.TextSize = 11
+        hintLabel.TextXAlignment = Enum.TextXAlignment.Left
+        hintLabel.ZIndex = 7
+        hintLabel.Parent = banner
+
+        local card = createCard(container, "TestChatCard", UDim2.fromOffset(24, 124), UDim2.fromOffset(803, 150), C.SURFACE_ALT)
+        local cardTitle = Instance.new("TextLabel")
+        cardTitle.Position = UDim2.fromOffset(18, 12)
+        cardTitle.Size = UDim2.fromOffset(500, 20)
+        cardTitle.BackgroundTransparency = 1
+        cardTitle.Text = "CHAT « salut » EN BOUCLE"
+        cardTitle.TextColor3 = C.WHITE
+        cardTitle.Font = Enum.Font.GothamBold
+        cardTitle.TextSize = 13
+        cardTitle.TextXAlignment = Enum.TextXAlignment.Left
+        cardTitle.ZIndex = 7
+        cardTitle.Parent = card
+
+        local spamBtn, spamStroke = createButton(card, "TestSpamSalutButton", "SPAMMER « salut »", UDim2.fromOffset(18, 42), UDim2.fromOffset(320, 42), C.BUTTON, 5)
+        local statusLabel = Instance.new("TextLabel")
+        statusLabel.Position = UDim2.fromOffset(18, 96)
+        statusLabel.Size = UDim2.fromOffset(700, 20)
+        statusLabel.BackgroundTransparency = 1
+        statusLabel.Text = "Arrêté · 0 envoi"
+        statusLabel.TextColor3 = C.MUTED
+        statusLabel.Font = Enum.Font.Code
+        statusLabel.TextSize = 12
+        statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+        statusLabel.ZIndex = 7
+        statusLabel.Parent = card
+
+        local spamming = false
+        local sentTotal = 0
+        local function refreshTestBtn()
+            spamBtn.Text = spamming and "ARRÊTER LE SPAM" or "SPAMMER « salut »"
+            local col = spamming and C.FLING_ON or C.BUTTON
+            spamBtn.BackgroundColor3 = col
+            spamBtn:SetAttribute("BaseColor", col)
+            if spamStroke then spamStroke.Color = spamming and C.ELECTRIC_VIOLET or C.BORDER end
+            statusLabel.Text = (spamming and "Spam en cours" or "Arrêté") .. " · " .. tostring(sentTotal) .. " envoi(s)"
+            statusLabel.TextColor3 = spamming and C.ELECTRIC_VIOLET_SOFT or C.MUTED
+        end
+        refreshTestBtn()
+
+        Core.Diagnostics.SafeConnect(maid, spamBtn.MouseButton1Click, "UI.MainMenu", "TestSpamSalut", function()
+            spamming = not spamming
+            refreshTestBtn()
+            Core.Diagnostics.Info("UI.MainMenu", "TEST_SPAM_TOGGLE", "[TEST] spam salut " .. (spamming and "DÉMARRÉ" or "ARRÊTÉ"))
+            if not spamming then return end
+            task.spawn(function()
+                while spamming and spamBtn.Parent do
+                    local chatMod = Modules and Modules.ChatSender
+                    local launched = false
+                    if chatMod and chatMod.SendMessage then
+                        launched = chatMod.SendMessage("salut") == true
+                    end
+                    if launched then
+                        sentTotal += 1
+                        refreshTestBtn()
+                    else
+                        Core.Diagnostics.Warn("UI.MainMenu", "TEST_SPAM_SEND_FAIL", "[TEST] envoi « salut » impossible (ChatSender indisponible)")
+                    end
+                    task.wait(0.6)
+                end
+                if spamBtn.Parent then
+                    spamming = false
+                    refreshTestBtn()
+                end
+            end)
+        end)
+    end
+
     local function buildServerScanSection(container)
         local cfg = Core.Config.UI
         local C = cfg.Colors
@@ -7530,6 +7626,16 @@ UI.MainMenu = (function()
             order = 5,
             buildContent = function(container)
                 buildCommandsSection(container)
+            end,
+        })
+
+        Menu.RegisterSection({
+            id = "test",
+            label = "Test",
+            subtitle = "SPAM CHAT · « salut »",
+            order = 6,
+            buildContent = function(container)
+                buildTestSection(container)
             end,
         })
 
@@ -20625,6 +20731,51 @@ Modules.ChatSender = (function()
             end
         end)
 
+        return true
+    end
+
+    -- Envoi d'un texte arbitraire (ex. section Test) via le meme canal officiel
+    -- que SendOnce : TextChatService RBXGeneral, sinon LegacyChat.
+    function Mod.SendMessage(message)
+        if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+            return false
+        end
+        local cfg = ctx.Config.Chat
+        local C = ctx.Config.UI.Colors
+        local msg = trimText(message or "")
+        if msg == "" then return false end
+        local maxLen = cfg.MaxMessageLength or 200
+        if #msg > maxLen then msg = string.sub(msg, 1, maxLen) end
+
+        requestSeq += 1
+        local thisSeq = requestSeq
+        local myRuntimeId = boundRuntimeId
+        recordDispatch(thisSeq, "DEMANDE ENVOYÉE", msg, "Pending")
+
+        Core.Runtime.Spawn(function()
+            if not Core.Runtime.IsCurrentAlive(myRuntimeId) then return end
+            local outcome, detail, transport = dispatchSingleChatMessage(msg)
+            if not Core.Runtime.IsCurrentAlive(myRuntimeId) then return end
+            if outcome == "ACCEPTED" then
+                sentCount += 1
+                acceptedCount += 1
+                lastSentMessage = msg
+                recordDispatch(thisSeq, "MESSAGE ACCEPTÉ", detail, transport)
+                setStatus(string.format("MESSAGE ACCEPTÉ (#%d · %s) : \"%s\"", thisSeq, tostring(transport), msg), C.ELECTRIC_VIOLET_SOFT)
+            elseif outcome == "RATE_LIMITED" then
+                rateLimitedCount += 1
+                recordDispatch(thisSeq, "ENVOI TEMPORAIREMENT LIMITÉ", detail, transport)
+                setStatus(string.format("ENVOI TEMPORAIREMENT LIMITÉ (#%d) : %s", thisSeq, tostring(detail)), Color3.fromRGB(245, 175, 90))
+            elseif outcome == "REFUSED" then
+                refusedCount += 1
+                recordDispatch(thisSeq, "MESSAGE REFUSÉ", detail, transport)
+                setStatus(string.format("MESSAGE REFUSÉ (#%d) : %s", thisSeq, tostring(detail)), Color3.fromRGB(245, 95, 95))
+            else
+                errorCount += 1
+                recordDispatch(thisSeq, "ERREUR TECHNIQUE", detail, transport)
+                setStatus(string.format("ERREUR TECHNIQUE (#%d) : %s", thisSeq, tostring(detail)), Color3.fromRGB(255, 82, 82))
+            end
+        end)
         return true
     end
 
