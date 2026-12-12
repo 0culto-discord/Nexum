@@ -14499,14 +14499,24 @@ Modules.Fling = (function()
             return
         end
 
+        -- OBJECTIF 1 (suite) : le verdict PhysicsDiagnostics (tag OFF) est un
+        -- simple avertissement informatif. Il ne bloque JAMAIS la tentative :
+        -- collision bloquée, ForceField, ancré, CanCollide=false... le Fling
+        -- se lance quand même. Seuls les gardes réels ci-dessus
+        -- (personnage/cible absent, cible morte) peuvent arrêter ici.
         local physDiag = ctx.GetModule("PhysicsDiagnostics")
         if physDiag and physDiag.EvaluateTargetAction then
             local canInteract, blockReason = physDiag.EvaluateTargetAction(targetPlayer)
             if not canInteract then
-                ctx.Diag.Warn("Fling", "PHYSICS_BLOCKED", tostring(blockReason))
-                ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
-                UI.Feedback.CyberFeedback("targetAction", "KILL INDISPONIBLE : " .. tostring(blockReason), Color3.fromRGB(235, 92, 105), 0.16)
-                return
+                ctx.Diag.Warn("Fling", "PHYSICS_BLOCKED_BYPASSED", string.format(
+                    "[OBJECTIF1] OFF=%s -> tentative de Fling lancée quand même sur %s",
+                    tostring(blockReason), tostring(targetPlayer and targetPlayer.Name)
+                ))
+            else
+                ctx.Diag.Info("Fling", "PHYSICS_OK", string.format(
+                    "[OBJECTIF1] cible OK (%s) -> Fling sur %s",
+                    tostring(blockReason), tostring(targetPlayer and targetPlayer.Name)
+                ))
             end
         end
 
@@ -15652,7 +15662,8 @@ Modules.PlayerList = (function()
         local targetUid = targetPlayer and targetPlayer.UserId or nil
         for _, entry in ipairs(entries) do
             if (entry.player == targetPlayer or (targetUid and targetUid > 0 and entry.userId == targetUid)) and entry.killButton then
-                if entry.killButton:GetAttribute("Unavailable") ~= true and entry.killButton:GetAttribute("Disabled") ~= true then
+                -- Actif : toujours afficher FLING_ON (même depuis OFF) ; inactif : ne pas écraser le gris OFF
+                if entry.killButton:GetAttribute("Disabled") ~= true and (active == true or entry.killButton:GetAttribute("Unavailable") ~= true) then
                     local color = active and C.FLING_ON or C.FLING_OFF
                     entry.killButton.BackgroundColor3 = color
                     entry.killButton:SetAttribute("BaseColor", color)
