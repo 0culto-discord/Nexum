@@ -8789,6 +8789,8 @@ Modules.Invisibility = (function()
     local Mod = {}
     local ctx = nil
     local boundRuntimeId = nil
+    local RENDER_RESTORE_NAME = "PlayerControlInvisibilityRestore"
+    local SAFE_ALTITUDE_OFFSET = 50000
     local MAX_RING_ENTRIES = 40
 
     local originalTransparency = {}
@@ -8803,7 +8805,12 @@ Modules.Invisibility = (function()
     local movementSuppressed = false
     local suppressReasons = {}
     local displacementActive = false
+    local renderRestoreBound = false
     local originalCFrame = nil
+    local displacementTargetCFrame = nil
+    local originalCameraOffset = nil
+    local originalLinearVelocity = nil
+    local originalAngularVelocity = nil
 
     -- Diagnostics détaillés
     local lastOperationName = "Idle"
@@ -8815,6 +8822,7 @@ Modules.Invisibility = (function()
     local snapshots = {
         beforeActivation = nil,
         afterActivation = nil,
+        lastDisplacement = nil,
         lastRestore = nil,
     }
     local collisionAudit = {
@@ -8889,7 +8897,7 @@ Modules.Invisibility = (function()
             position = (root and root.Parent) and tostring(root.Position) or nil,
             velocity = (root and root.Parent) and tostring(root.AssemblyLinearVelocity) or nil,
             fallenPartsDestroyHeight = fpdh,
-            displacementActive = false,
+            displacementActive = displacementActive,
         }
     end
 
@@ -9024,16 +9032,106 @@ Modules.Invisibility = (function()
                 characterRef:SetAttribute("PC_LocalInvisibilityActive", nil)
             end)
         end
-        snapshots.lastRestore = captureCharacterSnapshot("afterRestore")
     end
 
     local function restoreDisplacementNow()
+        if displacementActive then
+            recordOperation("restoreDisplacementNow", "Restauration position et caméra avant rendu")
+            if rootPartRef and rootPartRef.Parent and originalCFrame then
+                local matchesTarget = displacementTargetCFrame ~= nil
+                    and (rootPartRef.Position - displacementTargetCFrame.Position).Magnitude < 250
+                if matchesTarget then
+                    pcall(function()
+                        rootPartRef.CFrame = originalCFrame
+                        if originalLinearVelocity then
+                            rootPartRef.AssemblyLinearVelocity = originalLinearVelocity
+                        end
+                        if originalAngularVelocity then
+                            rootPartRef.AssemblyAngularVelocity = originalAngularVelocity
+                        end
+                    end)
+                else
+                    recordAnomaly(
+                        "DisplacementDrift",
+                        string.format(
+                            "Position HRP décalée par rapport à la cible temporaire (dist=%s)",
+                            displacementTargetCFrame and tostring((rootPartRef.Position - displacementTargetCFrame.Position).Magnitude) or "nil"
+                        )
+                    )
+                end
+            elseif originalCFrame then
+                recordAnomaly("RootPartMissingOnRestore", "HumanoidRootPart absent ou détruit avant restauration")
+            end
+
+            if humanoidRef and humanoidRef.Parent and originalCameraOffset then
+                pcall(function()
+                    humanoidRef.CameraOffset = originalCameraOffset
+                end)
+            end
+
+            snapshots.lastRestore = captureCharacterSnapshot("afterRestore")
+        end
+
         displacementActive = false
         originalCFrame = nil
+        displacementTargetCFrame = nil
+        originalCameraOffset = nil
+        originalLinearVelocity = nil
+        originalAngularVelocity = nil
         if ctx and ctx.State then
             ctx.State.Set("invisibilityDisplacementActive", false)
             ctx.State.Set("invisibilityOriginalCFrame", nil)
         end
+    end
+
+    local function unbindRenderRestore()
+        if ctx and ctx.Maid then
+            ctx.Maid:CleanTask("Signal_InvisRenderRestoreFallback")
+        end
+        local RunService = ctx and ctx.Services.RunService
+        if renderRestoreBound and RunService then
+            pcall(function()
+                RunService:UnbindFromRenderStep(RENDER_RESTORE_NAME)
+            end)
+        end
+        renderRestoreBound = false
+    end
+
+    local function bindRenderRestore()
+        if renderRestoreBound then return end
+        local RunService = ctx and ctx.Services.RunService
+        if not RunService then return end
+
+        local myRuntimeId = boundRuntimeId
+        if ctx.Env.Capabilities.Optional.BindToRenderStep then
+            pcall(function()
+                RunService:UnbindFromRenderStep(RENDER_RESTORE_NAME)
+            end)
+            Core.Runtime.RegisterRenderStep(RENDER_RESTORE_NAME)
+            local okBind = pcall(function()
+                RunService:BindToRenderStep(RENDER_RESTORE_NAME, Enum.RenderPriority.First.Value, function()
+                    if not Core.Runtime.IsCurrentAlive(myRuntimeId) then
+                        pcall(function() RunService:UnbindFromRenderStep(RENDER_RESTORE_NAME) end)
+                        renderRestoreBound = false
+                        return
+                    end
+                    if displacementActive then
+                        restoreDisplacementNow()
+                    end
+                end)
+            end)
+            if okBind then
+                renderRestoreBound = true
+                return
+            end
+        end
+
+        ctx.Diag.SafeConnect(ctx.Maid, RunService.RenderStepped, "Invisibility", "InvisRenderRestoreFallback", function()
+            if displacementActive then
+                restoreDisplacementNow()
+            end
+        end)
+        renderRestoreBound = true
     end
 
     local function refreshSuppression()
@@ -9045,6 +9143,10 @@ Modules.Invisibility = (function()
             end
         end
         movementSuppressed = suppressed
+
+        if movementSuppressed and displacementActive then
+            restoreDisplacementNow()
+        end
     end
 
     local function findAuthorizedRemote()
@@ -9109,6 +9211,7 @@ Modules.Invisibility = (function()
                         previousHealth = prev,
                         newHealth = newHealth,
                         lastOperation = lastOperationName,
+                        displacementActive = displacementActive,
                     })
                     recordEvent("Humanoid.HealthChanged", string.format("%.2f -> %.2f", tonumber(prev or 0), tonumber(newHealth or 0)))
                     if prev ~= nil and newHealth < prev then
@@ -9130,6 +9233,8 @@ Modules.Invisibility = (function()
                 if ctx.State.Get("invisibilityEnabled") == true then
                     recordEvent("Humanoid.Died", "Mort détectée pendant l'invisibilité")
                     recordAnomaly("HumanoidDied", "Mort pendant invisibilité active")
+                    restoreDisplacementNow()
+                    unbindRenderRestore()
                 end
             end)
         end
@@ -9249,11 +9354,11 @@ Modules.Invisibility = (function()
     end
 
     function Mod.IsDisplacementActive()
-        return false
+        return displacementActive
     end
 
     function Mod.GetOriginalCFrame()
-        return nil
+        return originalCFrame
     end
 
     function Mod.SetEnabled(enabled, silent)
@@ -9279,10 +9384,11 @@ Modules.Invisibility = (function()
             recordEvent("Invisibility.Activating", string.format("Pos=%s Rig=%s", tostring(snapshots.beforeActivation.position), tostring(snapshots.beforeActivation.rigType)))
 
             ctx.State.Set("invisibilityEnabled", true)
-            recordOperation("SetEnabled(true):ApplyInstantCamouflage", "Application immédiate de la transparence locale sans déplacement physique")
+            recordOperation("SetEnabled(true):ApplyCamouflage", "Application de la transparence locale")
             applyCamouflageNow(characterRef)
             setLocalHighlight(true)
             setVisualState(true)
+            bindRenderRestore()
             notifyServerVisibility(true)
 
             snapshots.afterActivation = captureCharacterSnapshot("afterActivation")
@@ -9294,7 +9400,7 @@ Modules.Invisibility = (function()
             }
             collisionAudit.modifiedByInvisibility = (beforeColCount ~= afterColCount)
                 or (collisionAudit.before.rootCanCollide ~= collisionAudit.after.rootCanCollide)
-            recordEvent("Invisibility.Activated", string.format("Pos=%s Health=%s Sync=%s", tostring(snapshots.afterActivation.position), tostring(snapshots.afterActivation.humanoidHealth), tostring(syncMode)))
+            recordEvent("Invisibility.Activated", string.format("Pos=%s Health=%s", tostring(snapshots.afterActivation.position), tostring(snapshots.afterActivation.humanoidHealth)))
 
             if not silent then
                 UI.Feedback.CyberFeedback("invisibilityOn", "CAMOUFLAGE ACTIVÉ", Color3.fromRGB(70, 235, 190))
@@ -9305,6 +9411,7 @@ Modules.Invisibility = (function()
             recordOperation("SetEnabled(false)", "Désactivation de l'invisibilité")
             ctx.State.Set("invisibilityEnabled", false)
             restoreDisplacementNow()
+            unbindRenderRestore()
             restoreCamouflageNow()
             setLocalHighlight(false)
             setVisualState(false)
@@ -9332,17 +9439,66 @@ Modules.Invisibility = (function()
 
     function Mod.Update()
         if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
-        if ctx.State.Get("invisibilityEnabled") ~= true then return end
+        local enabled = ctx.State.Get("invisibilityEnabled") == true
+        if not enabled then return end
 
         if not ensureCharacterRefs(false) then
             return
         end
 
-        -- Maintien purement visuel : aucun déplacement du HumanoidRootPart ni altération physique/caméra
+        recordOperation("Update:ApplyCamouflage", "Maintien transparence locale")
         applyCamouflageNow(characterRef)
         if not localHighlight or not localHighlight.Parent or localHighlight.Adornee ~= characterRef then
             setLocalHighlight(true)
         end
+
+        if movementSuppressed or displacementActive then
+            return
+        end
+
+        local rootPart = rootPartRef
+        local humanoid = humanoidRef
+        if not rootPart or not rootPart.Parent or not humanoid or not humanoid.Parent then
+            return
+        end
+        if humanoid.Health <= 0 or rootPart.Anchored or humanoid.SeatPart ~= nil then
+            return
+        end
+
+        if not renderRestoreBound then
+            bindRenderRestore()
+        end
+
+        recordOperation("Update:ApplySafeDisplacement", "Décalage temporaire positif hors FallenPartsDestroyHeight")
+        local origCF = rootPart.CFrame
+        local origCamOffset = humanoid.CameraOffset
+        local origLinVel = rootPart.AssemblyLinearVelocity
+        local origAngVel = rootPart.AssemblyAngularVelocity
+
+        -- Décalage monde positif (+Y) : reste strictement au-dessus de Workspace.FallenPartsDestroyHeight
+        local safeTargetPos = Vector3.new(
+            origCF.Position.X,
+            math.max(origCF.Position.Y + SAFE_ALTITUDE_OFFSET, SAFE_ALTITUDE_OFFSET),
+            origCF.Position.Z
+        )
+        local tempCF = CFrame.new(safeTargetPos) * origCF.Rotation
+
+        originalCFrame = origCF
+        displacementTargetCFrame = tempCF
+        originalCameraOffset = origCamOffset
+        originalLinearVelocity = origLinVel
+        originalAngularVelocity = origAngVel
+        displacementActive = true
+        ctx.State.Set("invisibilityOriginalCFrame", origCF)
+        ctx.State.Set("invisibilityDisplacementActive", true)
+
+        rootPart.CFrame = tempCF
+        humanoid.CameraOffset = tempCF:ToObjectSpace(CFrame.new(origCF.Position)).Position
+        snapshots.lastDisplacement = {
+            time = os.clock(),
+            origPos = tostring(origCF.Position),
+            tempPos = tostring(tempCF.Position),
+        }
     end
 
     function Mod.Init(context)
@@ -9351,7 +9507,12 @@ Modules.Invisibility = (function()
         movementSuppressed = false
         table.clear(suppressReasons)
         displacementActive = false
+        renderRestoreBound = false
         originalCFrame = nil
+        displacementTargetCFrame = nil
+        originalCameraOffset = nil
+        originalLinearVelocity = nil
+        originalAngularVelocity = nil
         lastOperationName = "Init"
         lastKnownHealth = nil
         table.clear(operationTrace)
@@ -9417,6 +9578,7 @@ Modules.Invisibility = (function()
 
         Core.Runtime.RegisterStateRestorer("Invisibility", function()
             restoreDisplacementNow()
+            unbindRenderRestore()
             restoreCamouflageNow()
             setLocalHighlight(false)
         end)
@@ -9431,6 +9593,7 @@ Modules.Invisibility = (function()
     function Mod.Destroy()
         Mod.SetEnabled(false, true)
         restoreDisplacementNow()
+        unbindRenderRestore()
         clearCharacterDiagnosticWatchers()
         table.clear(originalTransparency)
         table.clear(suppressReasons)
@@ -9447,9 +9610,10 @@ Modules.Invisibility = (function()
     function Mod.GetStatus()
         return {
             enabled = ctx and (ctx.State.Get("invisibilityEnabled") == true) or false,
-            displacementActive = false,
+            displacementActive = displacementActive,
             movementSuppressed = movementSuppressed,
             syncMode = syncMode,
+            renderRestoreBound = renderRestoreBound,
             anomaliesCount = #anomalies,
         }
     end
@@ -9468,9 +9632,10 @@ Modules.Invisibility = (function()
             trackedPartsCount = count,
             hasCharacter = characterRef ~= nil and characterRef.Parent ~= nil,
             rigType = (humanoidRef and humanoidRef.Parent) and tostring(humanoidRef.RigType.Name) or "N/A",
-            displacementActive = false,
-            displacementMode = "none (local camouflage + authorized server remote only)",
+            displacementActive = displacementActive,
+            displacementMode = string.format("+%dY world-space (above FallenPartsDestroyHeight)", SAFE_ALTITUDE_OFFSET),
             fallenPartsDestroyHeight = fpdh,
+            renderRestoreBound = renderRestoreBound,
             movementSuppressed = movementSuppressed,
             syncMode = syncMode,
             remoteName = syncRemote and syncRemote.Name or nil,
