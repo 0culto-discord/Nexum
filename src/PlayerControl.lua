@@ -1202,6 +1202,7 @@ Core.Diagnostics = (function()
         local missingDeps = {}
         local moduleStatuses = {}
         for name, meta in pairs(moduleMeta) do
+            local validInstance = type(meta.instance) == "table"
             moduleStatuses[name] = {
                 state = meta.state,
                 initSuccess = meta.initSuccess,
@@ -1210,9 +1211,11 @@ Core.Diagnostics = (function()
                 eventErrors = meta.eventErrors or 0,
                 lastError = meta.lastError,
                 dependencies = meta.dependencies,
+                optionalDependencies = meta.optionalDependencies,
                 missingDependencies = meta.missingDependencies,
-                status = meta.instance and meta.instance.GetStatus and meta.instance.GetStatus() or nil,
-                diagnostics = meta.instance and meta.instance.GetDiagnostics and meta.instance.GetDiagnostics() or nil,
+                missingOptionalDependencies = meta.missingOptionalDependencies,
+                status = (validInstance and type(meta.instance.GetStatus) == "function") and meta.instance.GetStatus() or nil,
+                diagnostics = (validInstance and type(meta.instance.GetDiagnostics) == "function") and meta.instance.GetDiagnostics() or nil,
             }
             if meta.missingDependencies and #meta.missingDependencies > 0 then
                 missingDeps[name] = meta.missingDependencies
@@ -1874,6 +1877,7 @@ end)()
 Core.ModuleManager = (function()
     local Manager = {}
     local registered = {}
+    local faultedRegistry = {}
     local initOrder = {}
 
     Manager.State = {
@@ -1887,20 +1891,61 @@ Core.ModuleManager = (function()
 
     function Manager.Register(name, moduleObj, options)
         options = options or {}
-        if registered[name] then
-            Core.Diagnostics.Warn("ModuleManager", "DUPLICATE_REGISTER", "Module déjà enregistré: " .. name)
-            return
+        if type(name) ~= "string" or name == "" then
+            local errMsg = "Tentative d'enregistrement d'un module sans nom valide"
+            Core.Diagnostics.Error("ModuleManager", "INVALID_MODULE_NAME", errMsg)
+            Core.Diagnostics.SetSystemState("DEGRADED")
+            return false, errMsg
         end
+
+        if registered[name] or faultedRegistry[name] then
+            Core.Diagnostics.Warn("ModuleManager", "DUPLICATE_REGISTER", "Module déjà enregistré: " .. name)
+            return false, "duplicate"
+        end
+
+        if type(moduleObj) ~= "table" then
+            local typeDesc = (moduleObj == nil) and "nil" or typeof(moduleObj)
+            local reason = string.format(
+                "Module '%s' refusé à l'enregistrement : instance invalide ou absente (reçu %s)",
+                name,
+                typeDesc
+            )
+            local faultMeta = {
+                name = name,
+                instance = nil,
+                dependencies = options.dependencies or {},
+                optionalDependencies = options.optionalDependencies or {},
+                requiredServices = options.requiredServices or {},
+                autoStart = options.autoStart == true,
+                state = Manager.State.FAULTED,
+                initSuccess = false,
+                initMessage = reason,
+                missingDependencies = {},
+                missingOptionalDependencies = {},
+                errorCount = 1,
+                eventErrors = 0,
+                lastError = reason,
+                maid = nil,
+            }
+            faultedRegistry[name] = faultMeta
+            Core.Diagnostics.RegisterModuleMeta(name, faultMeta)
+            Core.Diagnostics.Error(name, "INVALID_MODULE", reason)
+            Core.Diagnostics.SetSystemState("DEGRADED")
+            return false, reason
+        end
+
         local meta = {
             name = name,
             instance = moduleObj,
             dependencies = options.dependencies or {},
+            optionalDependencies = options.optionalDependencies or {},
             requiredServices = options.requiredServices or {},
             autoStart = options.autoStart == true,
             state = Manager.State.UNINITIALIZED,
             initSuccess = false,
             initMessage = nil,
             missingDependencies = {},
+            missingOptionalDependencies = {},
             errorCount = 0,
             eventErrors = 0,
             lastError = nil,
@@ -1909,23 +1954,36 @@ Core.ModuleManager = (function()
         registered[name] = meta
         table.insert(initOrder, name)
         Core.Diagnostics.RegisterModuleMeta(name, meta)
+        return true
     end
 
     local function checkDependencies(meta)
         local missing = {}
-        for _, depName in ipairs(meta.dependencies) do
+        local missingOptional = {}
+
+        for _, depName in ipairs(meta.dependencies or {}) do
             local depMeta = registered[depName]
             if not depMeta or (depMeta.state ~= Manager.State.INITIALIZED and depMeta.state ~= Manager.State.RUNNING) then
                 table.insert(missing, depName)
             end
         end
-        for _, svcName in ipairs(meta.requiredServices) do
+
+        for _, optName in ipairs(meta.optionalDependencies or {}) do
+            local optMeta = registered[optName]
+            if not optMeta or (optMeta.state ~= Manager.State.INITIALIZED and optMeta.state ~= Manager.State.RUNNING) then
+                table.insert(missingOptional, optName)
+            end
+        end
+
+        for _, svcName in ipairs(meta.requiredServices or {}) do
             if not Core.Environment.Capabilities.Official[svcName] then
                 table.insert(missing, "Service:" .. svcName)
             end
         end
+
         meta.missingDependencies = missing
-        return #missing == 0, missing
+        meta.missingOptionalDependencies = missingOptional
+        return #missing == 0, missing, missingOptional
     end
 
     local function buildContext(meta)
@@ -1940,7 +1998,10 @@ Core.ModuleManager = (function()
             UI = UI,
             GetModule = function(targetName)
                 local m = registered[targetName]
-                return m and m.instance or nil
+                if not m or m.state == Manager.State.FAULTED or type(m.instance) ~= "table" then
+                    return nil
+                end
+                return m.instance
             end,
             IsModuleHealthy = function(targetName)
                 local m = registered[targetName]
@@ -1951,18 +2012,60 @@ Core.ModuleManager = (function()
 
     function Manager.InitModule(name)
         local meta = registered[name]
-        if not meta then return false, "module not found" end
+        if not meta then
+            local faultMeta = faultedRegistry[name]
+            if faultMeta then
+                return false, faultMeta.initMessage
+            end
+            return false, "module not found"
+        end
         if meta.state == Manager.State.INITIALIZED or meta.state == Manager.State.RUNNING then
             return true
         end
+        if meta.state == Manager.State.FAULTED then
+            return false, meta.initMessage or meta.lastError or "module faulted"
+        end
 
-        local depsOk, missing = checkDependencies(meta)
+        if type(meta.instance) ~= "table" then
+            local errMsg = string.format(
+                "Module '%s' en erreur à l'initialisation : instance invalide ou absente (%s)",
+                tostring(name),
+                meta.instance == nil and "nil" or typeof(meta.instance)
+            )
+            meta.state = Manager.State.FAULTED
+            meta.initSuccess = false
+            meta.errorCount += 1
+            meta.lastError = errMsg
+            meta.initMessage = errMsg
+            if meta.maid then
+                meta.maid:DoCleaning()
+            end
+            Core.Diagnostics.Error(name, "INVALID_INSTANCE", errMsg)
+            Core.Diagnostics.SetSystemState("DEGRADED")
+            return false, errMsg
+        end
+
+        local depsOk, missing, missingOptional = checkDependencies(meta)
         if not depsOk then
             meta.state = Manager.State.FAULTED
             meta.initSuccess = false
             meta.initMessage = "Dépendances manquantes: " .. table.concat(missing, ", ")
+            meta.lastError = meta.initMessage
+            meta.errorCount += 1
+            if meta.maid then
+                meta.maid:DoCleaning()
+            end
             Core.Diagnostics.Error(name, "DEPENDENCY", meta.initMessage)
+            Core.Diagnostics.SetSystemState("DEGRADED")
             return false, meta.initMessage
+        end
+
+        if missingOptional and #missingOptional > 0 then
+            Core.Diagnostics.Warn(
+                name,
+                "OPTIONAL_DEPENDENCY_MISSING",
+                "Dépendances optionnelles absentes ou en échec: " .. table.concat(missingOptional, ", ")
+            )
         end
 
         local ctx = buildContext(meta)
@@ -1974,7 +2077,9 @@ Core.ModuleManager = (function()
                 meta.errorCount += 1
                 meta.lastError = tostring(errMsg or res or "Init failed")
                 meta.initMessage = meta.lastError
-                meta.maid:DoCleaning()
+                if meta.maid then
+                    meta.maid:DoCleaning()
+                end
                 Core.Diagnostics.SetSystemState("DEGRADED")
                 return false, meta.initMessage
             end
@@ -1989,9 +2094,31 @@ Core.ModuleManager = (function()
 
     function Manager.StartModule(name)
         local meta = registered[name]
-        if not meta then return false, "module not found" end
+        if not meta then
+            local faultMeta = faultedRegistry[name]
+            if faultMeta then
+                return false, faultMeta.initMessage
+            end
+            return false, "module not found"
+        end
         if meta.state == Manager.State.FAULTED then
-            return false, "module faulted"
+            return false, meta.initMessage or meta.lastError or "module faulted"
+        end
+        if type(meta.instance) ~= "table" then
+            local errMsg = string.format(
+                "Module '%s' impossible à démarrer : instance invalide ou absente",
+                tostring(name)
+            )
+            meta.state = Manager.State.FAULTED
+            meta.errorCount += 1
+            meta.lastError = errMsg
+            meta.initMessage = errMsg
+            if meta.maid then
+                meta.maid:DoCleaning()
+            end
+            Core.Diagnostics.Error(name, "INVALID_INSTANCE", errMsg)
+            Core.Diagnostics.SetSystemState("DEGRADED")
+            return false, errMsg
         end
         if meta.state == Manager.State.UNINITIALIZED then
             local okInit, initErr = Manager.InitModule(name)
@@ -2009,6 +2136,10 @@ Core.ModuleManager = (function()
                 meta.state = Manager.State.FAULTED
                 meta.errorCount += 1
                 meta.lastError = tostring(errMsg or res or "Start failed")
+                meta.initMessage = meta.lastError
+                if meta.maid then
+                    meta.maid:DoCleaning()
+                end
                 Core.Diagnostics.SetSystemState("DEGRADED")
                 return false, meta.lastError
             end
@@ -2022,7 +2153,7 @@ Core.ModuleManager = (function()
     function Manager.StopModule(name)
         local meta = registered[name]
         if not meta then return end
-        if type(meta.instance.Stop) == "function" then
+        if type(meta.instance) == "table" and type(meta.instance.Stop) == "function" then
             Core.Diagnostics.SafeCall(name, "STOP", meta.instance.Stop)
         end
         if meta.state == Manager.State.RUNNING then
@@ -2033,7 +2164,16 @@ Core.ModuleManager = (function()
 
     function Manager.RecoverModule(name)
         local meta = registered[name]
-        if not meta then return false, "module not found" end
+        if not meta then
+            local faultMeta = faultedRegistry[name]
+            if faultMeta then
+                return false, faultMeta.initMessage
+            end
+            return false, "module not found"
+        end
+        if type(meta.instance) ~= "table" then
+            return false, string.format("Module '%s' irrécupérable : instance invalide ou absente", tostring(name))
+        end
 
         Core.Diagnostics.Warn(name, "RECOVER", "Tentative de récupération du module")
         if type(meta.instance.Stop) == "function" then
@@ -2042,8 +2182,17 @@ Core.ModuleManager = (function()
         if type(meta.instance.Destroy) == "function" then
             pcall(meta.instance.Destroy)
         end
-        meta.maid:DoCleaning()
+        if meta.maid then
+            meta.maid:DoCleaning()
+        end
+        if not meta.maid or meta.maid._destroyed then
+            meta.maid = Core.ResourceManager.CreateMaid(name)
+        end
         meta.state = Manager.State.UNINITIALIZED
+        meta.initSuccess = false
+        meta.initMessage = nil
+        meta.missingDependencies = {}
+        meta.missingOptionalDependencies = {}
         meta.lastError = nil
 
         local okInit, initErr = Manager.InitModule(name)
@@ -2067,11 +2216,19 @@ Core.ModuleManager = (function()
                 Core.Diagnostics.Critical("ModuleManager", "CIRCULAR_DEP", "Dépendance circulaire détectée sur " .. name)
                 return
             end
-            visiting[name] = true
             local meta = registered[name]
-            if meta then
-                for _, dep in ipairs(meta.dependencies) do
+            if not meta then
+                return
+            end
+            visiting[name] = true
+            for _, dep in ipairs(meta.dependencies or {}) do
+                if registered[dep] then
                     visit(dep)
+                end
+            end
+            for _, optDep in ipairs(meta.optionalDependencies or {}) do
+                if registered[optDep] then
+                    visit(optDep)
                 end
             end
             visiting[name] = nil
@@ -2100,21 +2257,42 @@ Core.ModuleManager = (function()
             local name = initOrder[i]
             local meta = registered[name]
             if meta and meta.state ~= Manager.State.DESTROYED then
-                if type(meta.instance.Stop) == "function" then
-                    pcall(meta.instance.Stop)
+                if type(meta.instance) == "table" then
+                    if type(meta.instance.Stop) == "function" then
+                        pcall(meta.instance.Stop)
+                    end
+                    if type(meta.instance.Destroy) == "function" then
+                        pcall(meta.instance.Destroy)
+                    end
                 end
-                if type(meta.instance.Destroy) == "function" then
-                    pcall(meta.instance.Destroy)
+                if meta.maid then
+                    meta.maid:Destroy()
                 end
-                meta.maid:Destroy()
                 meta.state = Manager.State.DESTROYED
             end
         end
     end
 
+    function Manager.HasFaultedModules()
+        for _, meta in pairs(faultedRegistry) do
+            if meta.state == Manager.State.FAULTED then
+                return true
+            end
+        end
+        for _, meta in pairs(registered) do
+            if meta.state == Manager.State.FAULTED then
+                return true
+            end
+        end
+        return false
+    end
+
     function Manager.GetModule(name)
         local meta = registered[name]
-        return meta and meta.instance or nil
+        if not meta or meta.state == Manager.State.FAULTED or type(meta.instance) ~= "table" then
+            return nil
+        end
+        return meta.instance
     end
 
     return Manager
@@ -18325,10 +18503,10 @@ Modules.Hotkeys = (function()
                     return
                 end
 
-                -- Clic droit : Aimbot hold (comportement original : sans filtre processed)
+                -- Clic droit : Aimbot hold (inactif si le module Aimbot est absent)
                 if input.UserInputType == Enum.UserInputType.MouseButton2 then
                     local aimbotMod = ctx.GetModule("Aimbot")
-                    if aimbotMod then
+                    if aimbotMod and type(aimbotMod.SetHolding) == "function" then
                         aimbotMod.SetHolding(true)
                     end
                 end
@@ -18358,10 +18536,10 @@ Modules.Hotkeys = (function()
                     return
                 end
 
-                -- F2 : AIMBOT
+                -- F2 : AIMBOT (inactif si le module Aimbot est absent)
                 if input.KeyCode == Enum.KeyCode.F2 then
                     local aimbotMod = ctx.GetModule("Aimbot")
-                    if aimbotMod then
+                    if aimbotMod and type(aimbotMod.Toggle) == "function" then
                         local state = aimbotMod.Toggle()
                         UI.Feedback.ShowRobloxNotification("AIMBOT", state)
                     end
@@ -18412,7 +18590,7 @@ Modules.Hotkeys = (function()
 
                 if input.UserInputType == Enum.UserInputType.MouseButton2 then
                     local aimbotMod = ctx.GetModule("Aimbot")
-                    if aimbotMod then
+                    if aimbotMod and type(aimbotMod.SetHolding) == "function" then
                         aimbotMod.SetHolding(false)
                     end
                 elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -27950,7 +28128,8 @@ function App.Bootstrap()
     })
     M.Register("Respawn", Modules.Respawn, { requiredServices = { "Players" }, autoStart = true })
     M.Register("Hotkeys", Modules.Hotkeys, {
-        dependencies = { "ESP", "Aimbot", "Noclip", "Invisibility", "Flight", "Radar", "ClickTeleport" },
+        dependencies = { "ESP", "Noclip", "Invisibility", "Flight", "Radar", "ClickTeleport" },
+        optionalDependencies = { "Aimbot" },
         requiredServices = { "UserInputService", "ContextActionService" },
         autoStart = true,
     })
@@ -27969,6 +28148,37 @@ function App.Bootstrap()
         end
     end
 
+    -- Désactivation visuelle et fonctionnelle du bouton Aimbot si le module est absent/en échec
+    local el = UI.MainMenu.GetElements()
+    if M.GetModule("Aimbot") == nil and el.aimbotButton and el.aimbotButton.Parent then
+        local C = Core.Config.UI.Colors
+        local btn = el.aimbotButton
+        Core.StateStore.Set("aimbotEnabled", false)
+        Core.StateStore.Set("aimbotLockedTarget", nil)
+        btn.Active = false
+        btn:SetAttribute("Disabled", true)
+        btn:SetAttribute("IsHovered", false)
+        btn:SetAttribute("BaseColor", C.DISABLED_BG)
+        btn.Text = "AIMBOT : INDISPONIBLE"
+        btn.BackgroundColor3 = C.DISABLED_BG
+        btn.TextColor3 = C.DISABLED_TEXT
+        local bar = btn:FindFirstChild("StatusIndicator")
+        if bar then
+            bar.BackgroundColor3 = Color3.fromRGB(70, 72, 82)
+        end
+        local hint = btn:FindFirstChild("KeyHint")
+        if hint then
+            hint.TextColor3 = C.DISABLED_TEXT
+        end
+        local st = btn:FindFirstChildOfClass("UIStroke")
+        if st then
+            st.Color = C.BORDER
+            st:SetAttribute("HoverPrevTrans", 0.55)
+            st:SetAttribute("BaseStrokeTrans", 0.55)
+            st.Transparency = 0.55
+        end
+    end
+
     if Core.Environment.Capabilities.Optional.ScriptDestroying then
         Core.Diagnostics.SafeConnect(appMaid, script.Destroying, "App", "ScriptDestroying", function()
             App.Destroy()
@@ -27977,7 +28187,11 @@ function App.Bootstrap()
 
     App.Status = "RUNNING"
     Core.Runtime.MarkRunning()
-    Core.Diagnostics.SetSystemState("RUNNING")
+    if M.HasFaultedModules() then
+        Core.Diagnostics.SetSystemState("DEGRADED")
+    else
+        Core.Diagnostics.SetSystemState("RUNNING")
+    end
     Core.Diagnostics.Info(
         "App",
         "BOOT_COMPLETE",
