@@ -4632,10 +4632,9 @@ UI.MainMenu = (function()
             systemsCard, "NoclipToggle", "NOCLIP : OFF",
             UDim2.fromOffset(16, 194), UDim2.fromOffset(btnW, 46), "F3"
         )
-        local invisibilityParameterInput = createTextBox(
-            systemsCard, "InvisibilityParameter",
-            UDim2.fromOffset(16 + btnW - 108, 252), UDim2.fromOffset(108, 46),
-            "50000"
+        local invisibilityButton = createToggleButton(
+            systemsCard, "InvisibilityToggle", "INVISIBLE : OFF",
+            UDim2.fromOffset(16, 252), UDim2.fromOffset(btnW, 46), "F4"
         )
         local clickTeleportButton = createToggleButton(
             systemsCard, "ClickTeleportToggle", "CLIC-TP : OFF",
@@ -4731,8 +4730,6 @@ UI.MainMenu = (function()
         elements.espButton = espButton
         elements.aimbotButton = aimbotButton
         elements.noclipButton = noclipButton
-        elements.invisibilityButton = invisibilityButton
-        elements.invisibilityParameterInput = invisibilityParameterInput
         elements.clickTeleportButton = clickTeleportButton
         elements.chatInput = chatInput
         elements.chatSendButton = chatSendButton
@@ -8813,36 +8810,7 @@ end)()
 
 Modules.Invisibility = (function()
 
-    local DEFAULT_PARAMETER_VALUE = 50000
-    local MIN_PARAMETER_VALUE = 0
-    local MAX_PARAMETER_VALUE = 100000
-    
-    local parameterValue = DEFAULT_PARAMETER_VALUE
-
     local Mod = {}
-
-    function Mod.GetParameterValue()
-        return parameterValue
-    end
-    
-    function Mod.SetParameterValue(value)
-        local numericValue = tonumber(value)
-    
-        if not numericValue then
-            return false, "Valeur numérique invalide"
-        end
-    
-        numericValue = math.floor(numericValue)
-    
-        if numericValue < MIN_PARAMETER_VALUE
-            or numericValue > MAX_PARAMETER_VALUE then
-            return false, "Valeur hors limites"
-        end
-    
-        parameterValue = numericValue
-    
-        return true
-    end
 
     -- ------------------------------------------------------------------------
     -- 1. CONSTANTES ET ETAT INTERNE
@@ -9422,17 +9390,9 @@ Modules.Invisibility = (function()
         end
 
         local button = elements.invisibilityButton
-        local parameterInput = elements.invisibilityParameterInput   
 
         if not button or not button.Parent then
             return
-        end
-
-        if parameterInput and parameterInput.Parent then
-            parameterInput.Text = tostring(parameterValue)
-            parameterInput.TextEditable = enabled
-            parameterInput.Active = enabled
-            parameterInput.BackgroundTransparency = enabled and 0.12 or 0.55
         end
 
         local colors = ctx.Config
@@ -19987,11 +19947,6 @@ Modules.Hotkeys = (function()
                 end
 
                 if processed then return end
-
-                -- Ne pas déclencher les raccourcis pendant une saisie.
-                if UIS and UIS:GetFocusedTextBox() then
-                    return
-                end
 
                 local keys = ctx.State.Get("keysPressed")
                 if type(keys) == "table" and input.KeyCode then
