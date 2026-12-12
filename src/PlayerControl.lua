@@ -4730,6 +4730,7 @@ UI.MainMenu = (function()
         elements.espButton = espButton
         elements.aimbotButton = aimbotButton
         elements.noclipButton = noclipButton
+        elements.invisibilityButton = invisibilityButton
         elements.clickTeleportButton = clickTeleportButton
         elements.chatInput = chatInput
         elements.chatSendButton = chatSendButton
