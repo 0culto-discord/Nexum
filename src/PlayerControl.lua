@@ -8113,6 +8113,7 @@ UI.MainMenu = (function()
             button.Font = Enum.Font.GothamBold
             button.TextSize = textSize
             button.AutoButtonColor = false
+            button.Active = true
             button.Selectable = false
             button.ZIndex = 13
             button.Parent = actionsBar
@@ -8206,7 +8207,8 @@ UI.MainMenu = (function()
             "UI.MainMenu",
             "KillActiveSync",
             function()
-                if killBtn:GetAttribute("Disabled") == true then
+                -- Garde visuelle uniquement : un bouton OFF reste cliquable (cf. OBJECTIF 1)
+                if killBtn:GetAttribute("Unavailable") == true then
                     return
                 end
                 local baseCol = killBtn:GetAttribute("BaseColor")
@@ -8224,10 +8226,58 @@ UI.MainMenu = (function()
             end)
         end
 
+        -- OBJECTIF 1 : diagnostic systématique des clics sur les boutons de carte.
+        -- OFF / Unavailable décrit l'état fonctionnel, jamais l'interactivité du bouton.
+        local function cardButtonState(button)
+            if not button then return "button=nil" end
+            return string.format(
+                "%s Active=%s Disabled=%s Unavailable=%s Text=%q",
+                tostring(button.Name),
+                tostring(button.Active),
+                tostring(button:GetAttribute("Disabled")),
+                tostring(button:GetAttribute("Unavailable")),
+                tostring(button.Text)
+            )
+        end
+
+        local function logCardAction(button, callbackName, callbackFn)
+            local playerName = targetPlayer and tostring(targetPlayer.Name) or "?"
+            local before = cardButtonState(button)
+            Core.Diagnostics.Info("UI.MainMenu", "CARD_BUTTON_CLICK", string.format(
+                "[OBJECTIF1] click button=%s callback=%s player=%s before={%s}",
+                tostring(button and button.Name), tostring(callbackName), playerName, before
+            ))
+            if type(callbackFn) ~= "function" then
+                Core.Diagnostics.Warn("UI.MainMenu", "CARD_BUTTON_NO_CALLBACK", string.format(
+                    "[OBJECTIF1] no callback button=%s callback=%s player=%s before={%s}",
+                    tostring(button and button.Name), tostring(callbackName), playerName, before
+                ))
+                return false
+            end
+            local ok, err = pcall(callbackFn, targetPlayer)
+            local after = cardButtonState(button)
+            if ok then
+                Core.Diagnostics.Info("UI.MainMenu", "CARD_BUTTON_CALLBACK_OK", string.format(
+                    "[OBJECTIF1] callback executed button=%s callback=%s player=%s after={%s}",
+                    tostring(button and button.Name), tostring(callbackName), playerName, after
+                ))
+            else
+                Core.Diagnostics.Error("UI.MainMenu", "CARD_BUTTON_CALLBACK_ERROR", string.format(
+                    "[OBJECTIF1] callback error button=%s callback=%s player=%s err=%s after={%s}",
+                    tostring(button and button.Name), tostring(callbackName), playerName, tostring(err), after
+                ))
+            end
+            return ok
+        end
+
         -- 1er clic = sélection exclusive / désélection ; double-clic = bascule ou changement Spy sans corrompre la sélection
         local function handleSelectClick()
             local now = os.clock()
             lastPlayerCardActionAt = now
+            Core.Diagnostics.Info("UI.MainMenu", "CARD_BUTTON_CLICK", string.format(
+                "[OBJECTIF1] click button=Select/Preview player=%s selectedBefore=%s",
+                tostring(targetPlayer and targetPlayer.Name), tostring(isSelectedCard)
+            ))
             if lastCardSelectPlayer == targetPlayer and (now - lastCardSelectAt) < 0.03 then
                 return
             end
@@ -8280,22 +8330,22 @@ UI.MainMenu = (function()
 
         Core.Diagnostics.SafeConnect(cardMaid, tpBtn.MouseButton1Click, "UI.MainMenu", "CardTP", function()
             resetDoubleClick()
-            if callbacks and callbacks.onTeleport then callbacks.onTeleport(targetPlayer) end
+            logCardAction(tpBtn, "onTeleport", callbacks and callbacks.onTeleport)
         end)
         Core.Diagnostics.SafeConnect(cardMaid, followBtn.MouseButton1Click, "UI.MainMenu", "CardFollow", function()
             resetDoubleClick()
-            if callbacks and callbacks.onFollow then callbacks.onFollow(targetPlayer) end
+            logCardAction(followBtn, "onFollow", callbacks and callbacks.onFollow)
         end)
         Core.Diagnostics.SafeConnect(cardMaid, stalkBtn.MouseButton1Click, "UI.MainMenu", "CardStalk", function()
             resetDoubleClick()
-            if callbacks and callbacks.onStalk then callbacks.onStalk(targetPlayer) end
+            logCardAction(stalkBtn, "onStalk", callbacks and callbacks.onStalk)
         end)
+        -- OBJECTIF 1 : ne JAMAIS bloquer le clic sur l'état OFF/Unavailable.
+        -- Le callback (PlayerList.onFling -> Fling.Toggle) ré-évalue l'autorisation
+        -- et affiche la raison via CyberFeedback/Warn si la cible est réellement bloquée.
         Core.Diagnostics.SafeConnect(cardMaid, killBtn.MouseButton1Click, "UI.MainMenu", "CardFling", function()
-            if killBtn:GetAttribute("Disabled") == true then
-                return
-            end
             resetDoubleClick()
-            if callbacks and callbacks.onFling then callbacks.onFling(targetPlayer) end
+            logCardAction(killBtn, "onFling", callbacks and callbacks.onFling)
         end)
 
         local function applyCardSelectionBorder()
@@ -8453,8 +8503,12 @@ UI.MainMenu = (function()
         local function setKillAvailability(isAvailable, reasonText)
             if not killBtn.Parent then return end
             local disabled = (isAvailable == false)
-            killBtn:SetAttribute("Disabled", disabled)
+            -- OBJECTIF 1 : "OFF" = fonctionnalité indisponible, pas bouton désactivé.
+            killBtn:SetAttribute("Disabled", false)
+            killBtn:SetAttribute("Unavailable", disabled)
+            killBtn:SetAttribute("UnavailableReason", reasonText or "")
             killBtn:SetAttribute("DisabledReason", reasonText or "")
+            killBtn.Active = true
             killUnavailableTag.Visible = disabled
             killBlocked = disabled
             killBlockReason = reasonText or ""
@@ -15598,7 +15652,7 @@ Modules.PlayerList = (function()
         local targetUid = targetPlayer and targetPlayer.UserId or nil
         for _, entry in ipairs(entries) do
             if (entry.player == targetPlayer or (targetUid and targetUid > 0 and entry.userId == targetUid)) and entry.killButton then
-                if entry.killButton:GetAttribute("Disabled") ~= true then
+                if entry.killButton:GetAttribute("Unavailable") ~= true and entry.killButton:GetAttribute("Disabled") ~= true then
                     local color = active and C.FLING_ON or C.FLING_OFF
                     entry.killButton.BackgroundColor3 = color
                     entry.killButton:SetAttribute("BaseColor", color)
