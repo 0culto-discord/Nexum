@@ -34,8 +34,8 @@
 -- ============================================================================
 
 local App = {
-    Version = "3.2.0-surveillance-v6",
-    BuildSignature = "PC_3_2_0_SURVEILLANCE_V6",
+    Version = "3.3.0-surveillance-v7",
+    BuildSignature = "PC_3_3_0_SURVEILLANCE_V7",
     RuntimeKey = "__PLAYER_CONTROL_RUNTIME_V3",
     LegacyRuntimeKeys = {
         "__PLAYER_CONTROL_RUNTIME_V3",
@@ -748,7 +748,7 @@ Core.Config = {
         CloseAlertDistance = 10,
         DefaultSoundEnabled = true,
         MaxTargets = 24,
-        Size = 364,
+        Size = 348,
         OuterRingMargin = 26,
         ScanInterval = 0.12,
         NpcScanInterval = 1.0,
@@ -774,6 +774,9 @@ Core.Config = {
         DefaultShowMurderer = true,
         DefaultShowSheriff = true,
         DefaultGunDropESP = true,
+        DefaultAutoGunPickup = false,
+        AutoGunCooldown = 0.6,
+        AutoGunRemoteNames = { "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
         DefaultMurderColor = Color3.fromRGB(235, 78, 42),
         DefaultSheriffColor = Color3.fromRGB(45, 130, 245),
     },
@@ -821,6 +824,7 @@ Core.Config = {
         mm2ShowMurderer = true,
         mm2ShowSheriff = true,
         mm2GunDropESPEnabled = true,
+        mm2AutoGunPickupEnabled = false,
         espAdminEnabled = true,
         cheatDetectionEnabled = false,
     },
@@ -1622,6 +1626,7 @@ Core.StateStore = (function()
         mm2ShowMurderer = Core.Config.MM2.DefaultShowMurderer,
         mm2ShowSheriff = Core.Config.MM2.DefaultShowSheriff,
         mm2GunDropESPEnabled = Core.Config.MM2.DefaultGunDropESP,
+        mm2AutoGunPickupEnabled = Core.Config.MM2.DefaultAutoGunPickup,
         headTrackingEnabled = false,
         espAdminEnabled = true,
         cheatDetectionEnabled = false,
@@ -3408,14 +3413,14 @@ Core.Documentation = (function()
         id = "radar_tactical",
         category = "radar_esp",
         name = "Radar spatial tactique & Zoom",
-        description = "Mini-carte circulaire 364×364 avec masquage rond réel, empreintes Workspace, anneaux calibrés, boussole N/E/S/O, zoom molette et bip désactivable.",
+        description = "Mini-carte circulaire 348×348 confinée strictement dans le disque (CanvasGroup + bornage radial complet des marqueurs, libellés et géométrie), avec cône FOV caméra, anneaux calibrés, boussole N/E/S/O, zoom molette et bip désactivable.",
         utility = "Lire l'environnement et repérer les joueurs proches : bip rapide sous 10 studs, discret au-delà, silencieux sans joueur détecté.",
         location = "Overlay coin supérieur droit (hors menu)",
         shortcut = "F6 (afficher/masquer) · Molette sur le radar (zoom)",
         activation = "Appuyer sur F6 pour ouvrir le radar ; utiliser la molette dessus pour zoomer et le bouton SON pour activer/couper le bip.",
         deactivation = "Appuyer sur F6 pour fermer le radar ; la portée zoomée et le réglage sonore restent mémorisés en session.",
         dependencies = "Modules.Radar, RunService, Players, Workspace, SoundService, UserInputService",
-        notes = "Les flèches ▲ / ▼ indiquent le dénivelé ; la molette n'agit que lorsque le curseur survole le radar.",
+        notes = "Les cibles hors portée sont bornées proprement sur le périmètre interne et chaque étiquette reste confinée dans le cercle.",
     })
     registerEntry({
         id = "aimbot_lock",
@@ -3496,6 +3501,19 @@ Core.Documentation = (function()
         deactivation = "Basculer GUN DROP ESP sur OFF pour masquer le marqueur GunDrop.",
         dependencies = "Modules.MM2, Modules.ESP, Workspace",
         notes = "Synchronisé en direct avec Modules.ESP via l'état mm2GunDropESPEnabled.",
+    })
+    registerEntry({
+        id = "mm2_auto_gun_pickup",
+        category = "mm2",
+        name = "Auto Gun Récup",
+        description = "Bouton permanent ON/OFF dans la section MM2 déclenchant la demande de récupération automatique lorsqu'un GunDrop apparaît, sous réserve d'autorisation serveur explicite.",
+        utility = "Remplace l'ancienne notification manuelle par un interrupteur maîtrisé et immédiatement annulable.",
+        location = "MM2 > Carte Auto Gun Récup",
+        shortcut = "Aucun",
+        activation = "Basculer AUTO GUN RÉCUP sur ON dans un environnement MM2 autorisé.",
+        deactivation = "Basculer AUTO GUN RÉCUP sur OFF annule immédiatement toute opération en cours.",
+        dependencies = "Modules.MM2, ReplicatedStorage (RemoteEvent serveur autorisé), Workspace",
+        notes = "Aucun contournement ni modification locale de CFrame n'est effectué sans relais serveur autorisé.",
     })
 
     registerEntry({
@@ -4874,47 +4892,6 @@ UI.MainMenu = (function()
         povTelemetryLabel.ZIndex = 7
         povTelemetryLabel.Parent = playersHeader
 
-        local selectedInfoBox = Instance.new("Frame")
-        selectedInfoBox.Name = "SelectedPlayerBox"
-        selectedInfoBox.Position = UDim2.fromOffset(354, 8)
-        selectedInfoBox.Size = UDim2.fromOffset(278, 52)
-        selectedInfoBox.BackgroundColor3 = C.DARK
-        selectedInfoBox.BackgroundTransparency = 0.16
-        selectedInfoBox:SetAttribute("BaseBgTrans", 0.16)
-        selectedInfoBox.BorderSizePixel = 0
-        selectedInfoBox.ZIndex = 7
-        selectedInfoBox.Parent = playersHeader
-        addCorner(selectedInfoBox, 5)
-        local selectedInfoStroke = addStroke(selectedInfoBox, C.BORDER, 0.34, 1)
-
-        local selectedTitleLabel = Instance.new("TextLabel")
-        selectedTitleLabel.Name = "SelectedTitleLabel"
-        selectedTitleLabel.Position = UDim2.fromOffset(10, 6)
-        selectedTitleLabel.Size = UDim2.fromOffset(258, 17)
-        selectedTitleLabel.BackgroundTransparency = 1
-        selectedTitleLabel.Text = "SÉLECTION : Aucun joueur sélectionné"
-        selectedTitleLabel.TextColor3 = C.MUTED
-        selectedTitleLabel.Font = Enum.Font.GothamBold
-        selectedTitleLabel.TextSize = 12
-        selectedTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-        selectedTitleLabel.TextTruncate = Enum.TextTruncate.AtEnd
-        selectedTitleLabel.ZIndex = 8
-        selectedTitleLabel.Parent = selectedInfoBox
-
-        local selectedDetailLabel = Instance.new("TextLabel")
-        selectedDetailLabel.Name = "SelectedDetailLabel"
-        selectedDetailLabel.Position = UDim2.fromOffset(10, 26)
-        selectedDetailLabel.Size = UDim2.fromOffset(258, 20)
-        selectedDetailLabel.BackgroundTransparency = 1
-        selectedDetailLabel.Text = "1 clic = sélectionner · Double-clic aperçu = Spy"
-        selectedDetailLabel.TextColor3 = C.MUTED_DIM
-        selectedDetailLabel.Font = Enum.Font.Code
-        selectedDetailLabel.TextSize = 10
-        selectedDetailLabel.TextXAlignment = Enum.TextXAlignment.Left
-        selectedDetailLabel.TextTruncate = Enum.TextTruncate.AtEnd
-        selectedDetailLabel.ZIndex = 8
-        selectedDetailLabel.Parent = selectedInfoBox
-
         local spyControlBox = Instance.new("Frame")
         spyControlBox.Name = "SpyControlBox"
         spyControlBox.Position = UDim2.fromOffset(638, 8)
@@ -4948,7 +4925,7 @@ UI.MainMenu = (function()
         legend.Position = UDim2.fromOffset(18, 64)
         legend.Size = UDim2.fromOffset(767, 16)
         legend.BackgroundTransparency = 1
-        legend.Text = "1 clic = Sélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = Fling  ·  Miniatures toujours en 1re pers."
+        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = Fling  ·  Miniatures toujours en 1re pers."
         legend.TextColor3 = C.MUTED_DIM
         legend.Font = Enum.Font.Gotham
         legend.TextSize = 11
@@ -5086,10 +5063,6 @@ UI.MainMenu = (function()
         elements.teleportLayout = teleportLayout
         elements.playerCountLabel = playerCountLabel
         elements.povTelemetryLabel = povTelemetryLabel
-        elements.selectedInfoBox = selectedInfoBox
-        elements.selectedInfoStroke = selectedInfoStroke
-        elements.selectedTitleLabel = selectedTitleLabel
-        elements.selectedDetailLabel = selectedDetailLabel
         elements.emptyPlayersLabel = emptyPlayersLabel
         elements.sidebarPlayersBadge = sectionEntry.badgeLabel
         elements.spyPerspFirstBtn = spyPerspFirstBtn
@@ -5139,22 +5112,9 @@ UI.MainMenu = (function()
         Menu.UpdateCanvasSize()
     end
 
-    function Menu.UpdatePlayersTelemetryHeader(telemetryText, selectedTitle, selectedDetail, hasSelection)
-        local C = Core.Config.UI.Colors
+    function Menu.UpdatePlayersTelemetryHeader(telemetryText)
         if elements.povTelemetryLabel and telemetryText then
             elements.povTelemetryLabel.Text = telemetryText
-        end
-        if elements.selectedTitleLabel and selectedTitle then
-            elements.selectedTitleLabel.Text = selectedTitle
-            elements.selectedTitleLabel.TextColor3 = hasSelection and C.ELECTRIC_VIOLET_SOFT or C.MUTED
-        end
-        if elements.selectedDetailLabel and selectedDetail then
-            elements.selectedDetailLabel.Text = selectedDetail
-            elements.selectedDetailLabel.TextColor3 = hasSelection and C.WHITE or C.MUTED_DIM
-        end
-        if elements.selectedInfoStroke then
-            elements.selectedInfoStroke.Color = hasSelection and C.ELECTRIC_VIOLET or C.BORDER
-            setBaseStrokeTrans(elements.selectedInfoStroke, hasSelection and 0.14 or 0.34)
         end
     end
 
@@ -5187,16 +5147,19 @@ UI.MainMenu = (function()
         end
 
         if elements.mm2MurderCard then
-            elements.mm2MurderCard.Position = UDim2.fromOffset(24, locked and 162 or 124)
+            elements.mm2MurderCard.Position = UDim2.fromOffset(24, locked and 158 or 120)
         end
         if elements.mm2SheriffCard then
-            elements.mm2SheriffCard.Position = UDim2.fromOffset(433, locked and 162 or 124)
+            elements.mm2SheriffCard.Position = UDim2.fromOffset(433, locked and 158 or 120)
         end
         if elements.mm2GunDropCard then
-            elements.mm2GunDropCard.Position = UDim2.fromOffset(24, locked and 384 or 348)
+            elements.mm2GunDropCard.Position = UDim2.fromOffset(24, locked and 362 or 324)
+        end
+        if elements.mm2AutoGunCard then
+            elements.mm2AutoGunCard.Position = UDim2.fromOffset(433, locked and 362 or 324)
         end
         if elements.mm2InfoCard then
-            elements.mm2InfoCard.Position = UDim2.fromOffset(24, locked and 526 or 492)
+            elements.mm2InfoCard.Position = UDim2.fromOffset(24, locked and 560 or 522)
         end
 
         for _, card in ipairs(mm2LockManaged.cards) do
@@ -5411,12 +5374,12 @@ UI.MainMenu = (function()
         noticeLbl.Parent = mm2LockNotice
         mm2LockNotice.Visible = false
 
-        local function createRoleESPCard(cardName, titleText, descText, noteText, dotColor, xPos, buttonName, buttonText)
-            local card = createCard(container, cardName, UDim2.fromOffset(xPos, 162), UDim2.fromOffset(394, 212), C.SURFACE)
+        local function createMM2FeatureCard(cardName, titleText, descText, noteText, dotColor, xPos, yPos, cardHeight, buttonName, buttonText)
+            local card = createCard(container, cardName, UDim2.fromOffset(xPos, yPos), UDim2.fromOffset(394, cardHeight), C.SURFACE)
 
             local dot = Instance.new("Frame")
             dot.Name = "DotIndicator"
-            dot.Position = UDim2.fromOffset(18, 18)
+            dot.Position = UDim2.fromOffset(18, 16)
             dot.Size = UDim2.fromOffset(10, 10)
             dot.BackgroundColor3 = dotColor
             dot.BorderSizePixel = 0
@@ -5425,7 +5388,7 @@ UI.MainMenu = (function()
             addCorner(dot, 5)
 
             local titleLbl = Instance.new("TextLabel")
-            titleLbl.Position = UDim2.fromOffset(36, 12)
+            titleLbl.Position = UDim2.fromOffset(36, 10)
             titleLbl.Size = UDim2.fromOffset(340, 22)
             titleLbl.BackgroundTransparency = 1
             titleLbl.Text = titleText
@@ -5437,21 +5400,21 @@ UI.MainMenu = (function()
             titleLbl.Parent = card
 
             local descLbl = Instance.new("TextLabel")
-            descLbl.Position = UDim2.fromOffset(18, 38)
-            descLbl.Size = UDim2.fromOffset(358, 42)
+            descLbl.Position = UDim2.fromOffset(18, 36)
+            descLbl.Size = UDim2.fromOffset(358, 38)
             descLbl.BackgroundTransparency = 1
             descLbl.Text = descText
             descLbl.TextColor3 = C.MUTED
             descLbl.Font = Enum.Font.Gotham
-            descLbl.TextSize = 13
-            descLbl.LineHeight = 1.24
+            descLbl.TextSize = 12
+            descLbl.LineHeight = 1.22
             descLbl.TextWrapped = true
             descLbl.TextXAlignment = Enum.TextXAlignment.Left
             descLbl.ZIndex = 7
             descLbl.Parent = card
 
             local divider = Instance.new("Frame")
-            divider.Position = UDim2.fromOffset(18, 86)
+            divider.Position = UDim2.fromOffset(18, 80)
             divider.Size = UDim2.fromOffset(358, 1)
             divider.BackgroundColor3 = C.BORDER
             divider.BorderSizePixel = 0
@@ -5460,19 +5423,20 @@ UI.MainMenu = (function()
 
             local toggleBtn = createToggleButton(
                 card, buttonName, buttonText,
-                UDim2.fromOffset(18, 98), UDim2.fromOffset(358, 44), nil
+                UDim2.fromOffset(18, 90), UDim2.fromOffset(358, 42), nil
             )
-            toggleBtn.TextSize = 14
+            toggleBtn.TextSize = 13
 
             local noteLbl = Instance.new("TextLabel")
-            noteLbl.Position = UDim2.fromOffset(18, 152)
-            noteLbl.Size = UDim2.fromOffset(358, 48)
+            noteLbl.Name = "CardNoteLabel"
+            noteLbl.Position = UDim2.fromOffset(18, 138)
+            noteLbl.Size = UDim2.fromOffset(358, cardHeight - 146)
             noteLbl.BackgroundTransparency = 1
             noteLbl.Text = noteText
             noteLbl.TextColor3 = C.MUTED_DIM
             noteLbl.Font = Enum.Font.Gotham
-            noteLbl.TextSize = 12
-            noteLbl.LineHeight = 1.24
+            noteLbl.TextSize = 11
+            noteLbl.LineHeight = 1.22
             noteLbl.TextWrapped = true
             noteLbl.TextXAlignment = Enum.TextXAlignment.Left
             noteLbl.ZIndex = 7
@@ -5480,128 +5444,91 @@ UI.MainMenu = (function()
 
             trackMM2Subtree(card)
             table.insert(mm2LockManaged.buttons, toggleBtn)
-            return card, toggleBtn
+            return card, toggleBtn, noteLbl
         end
 
-        local mm2MurderCard, mm2ShowMurderButton = createRoleESPCard(
+        local mm2MurderCard, mm2ShowMurderButton = createMM2FeatureCard(
             "MM2MurderESPCard",
             "MURDERER ESP",
             "Active ou désactive la coloration spécifique du Murderer dans l'ESP.",
             "Activé : coloration distinctive et balise [MURDER]. Désactivé : rendu ESP standard.",
             mm2Cfg.DefaultMurderColor,
-            24,
+            24, 158, 194,
             "MM2ShowMurderToggle",
             "MURDERER ESP : ON"
         )
 
-        local mm2SheriffCard, mm2ShowSheriffButton = createRoleESPCard(
+        local mm2SheriffCard, mm2ShowSheriffButton = createMM2FeatureCard(
             "MM2SheriffESPCard",
             "SHERIFF ESP",
             "Active ou désactive la coloration spécifique du Sheriff dans l'ESP.",
             "Activé : coloration bleue et balise [SHERIFF]. Désactivé : rendu ESP standard.",
             mm2Cfg.DefaultSheriffColor,
-            433,
+            433, 158, 194,
             "MM2ShowSheriffToggle",
             "SHERIFF ESP : ON"
         )
 
-        local gunDropCard = createCard(container, "MM2GunDropESPCard", UDim2.fromOffset(24, 384), UDim2.fromOffset(803, 132), C.SURFACE)
-
-        local gdDot = Instance.new("Frame")
-        gdDot.Name = "DotIndicator"
-        gdDot.Position = UDim2.fromOffset(18, 18)
-        gdDot.Size = UDim2.fromOffset(10, 10)
-        gdDot.BackgroundColor3 = Color3.fromRGB(242, 190, 100)
-        gdDot.BorderSizePixel = 0
-        gdDot.ZIndex = 7
-        gdDot.Parent = gunDropCard
-        addCorner(gdDot, 5)
-
-        local gdTitle = Instance.new("TextLabel")
-        gdTitle.Position = UDim2.fromOffset(36, 12)
-        gdTitle.Size = UDim2.fromOffset(320, 22)
-        gdTitle.BackgroundTransparency = 1
-        gdTitle.Text = "GUN DROP ESP"
-        gdTitle.TextColor3 = C.WHITE
-        gdTitle.Font = Enum.Font.GothamBold
-        gdTitle.TextSize = 15
-        gdTitle.TextXAlignment = Enum.TextXAlignment.Left
-        gdTitle.ZIndex = 7
-        gdTitle.Parent = gunDropCard
-
-        local gdSyncTag = Instance.new("TextLabel")
-        gdSyncTag.Position = UDim2.fromOffset(440, 13)
-        gdSyncTag.Size = UDim2.fromOffset(345, 18)
-        gdSyncTag.BackgroundTransparency = 1
-        gdSyncTag.Text = "SYNCHRONISÉ AVEC LE SYSTÈME ESP"
-        gdSyncTag.TextColor3 = C.ELECTRIC_VIOLET_SOFT
-        gdSyncTag.Font = Enum.Font.Code
-        gdSyncTag.TextSize = 11
-        gdSyncTag.TextXAlignment = Enum.TextXAlignment.Right
-        gdSyncTag.ZIndex = 7
-        gdSyncTag.Parent = gunDropCard
-
-        local gdDesc = Instance.new("TextLabel")
-        gdDesc.Position = UDim2.fromOffset(18, 40)
-        gdDesc.Size = UDim2.fromOffset(430, 52)
-        gdDesc.BackgroundTransparency = 1
-        gdDesc.Text = "Affiche ou masque le marqueur du Gun Drop dans l'ESP en direct sans redémarrer le script ni modifier Murderer/Sheriff ESP."
-        gdDesc.TextColor3 = C.MUTED
-        gdDesc.Font = Enum.Font.Gotham
-        gdDesc.TextSize = 13
-        gdDesc.LineHeight = 1.24
-        gdDesc.TextWrapped = true
-        gdDesc.TextXAlignment = Enum.TextXAlignment.Left
-        gdDesc.ZIndex = 7
-        gdDesc.Parent = gunDropCard
-
-        local mm2GunDropButton = createToggleButton(
-            gunDropCard,
+        local gunDropCard, mm2GunDropButton = createMM2FeatureCard(
+            "MM2GunDropESPCard",
+            "GUN DROP ESP",
+            "Affiche ou masque le marqueur du GunDrop au sol dans l'ESP en direct.",
+            "Synchronisé avec Modules.ESP sans impacter Murderer/Sheriff ESP.",
+            Color3.fromRGB(242, 190, 100),
+            24, 362, 188,
             "MM2GunDropToggle",
-            "GUN DROP ESP : ON",
-            UDim2.fromOffset(470, 42),
-            UDim2.fromOffset(315, 44),
-            nil
+            "GUN DROP ESP : ON"
         )
-        mm2GunDropButton.TextSize = 14
 
-        local gdNote = Instance.new("TextLabel")
-        gdNote.Position = UDim2.fromOffset(18, 98)
-        gdNote.Size = UDim2.fromOffset(767, 24)
-        gdNote.BackgroundTransparency = 1
-        gdNote.Text = "Mise à jour immédiate de l'affichage GunDrop dès le basculement de l'option."
-        gdNote.TextColor3 = C.MUTED_DIM
-        gdNote.Font = Enum.Font.Gotham
-        gdNote.TextSize = 12
-        gdNote.TextXAlignment = Enum.TextXAlignment.Left
-        gdNote.ZIndex = 7
-        gdNote.Parent = gunDropCard
+        local autoGunCard, mm2AutoGunButton, mm2AutoGunNoteLabel = createMM2FeatureCard(
+            "MM2AutoGunCard",
+            "AUTO GUN RÉCUP",
+            "Récupération automatique à la détection d'un GunDrop (relais serveur autorisé).",
+            "État : OFF · En attente d'activation utilisateur.",
+            C.ELECTRIC_VIOLET,
+            433, 362, 188,
+            "MM2AutoGunToggle",
+            "AUTO GUN RÉCUP : OFF"
+        )
 
-        trackMM2Subtree(gunDropCard)
-        table.insert(mm2LockManaged.buttons, mm2GunDropButton)
+        local mm2AutoGunStatusLabel = Instance.new("TextLabel")
+        mm2AutoGunStatusLabel.Name = "AutoGunStatusLabel"
+        mm2AutoGunStatusLabel.AnchorPoint = Vector2.new(1, 0)
+        mm2AutoGunStatusLabel.Position = UDim2.new(1, -18, 0, 12)
+        mm2AutoGunStatusLabel.Size = UDim2.fromOffset(170, 18)
+        mm2AutoGunStatusLabel.BackgroundTransparency = 1
+        mm2AutoGunStatusLabel.Text = "INACTIF"
+        mm2AutoGunStatusLabel.TextColor3 = C.MUTED_DIM
+        mm2AutoGunStatusLabel.Font = Enum.Font.Code
+        mm2AutoGunStatusLabel.TextSize = 10
+        mm2AutoGunStatusLabel.TextXAlignment = Enum.TextXAlignment.Right
+        mm2AutoGunStatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        mm2AutoGunStatusLabel.ZIndex = 8
+        mm2AutoGunStatusLabel.Parent = autoGunCard
+        table.insert(mm2LockManaged.labels, mm2AutoGunStatusLabel)
 
-        local infoCard = createCard(container, "MM2InfoCard", UDim2.fromOffset(24, 526), UDim2.fromOffset(803, 110), C.SURFACE)
+        local infoCard = createCard(container, "MM2InfoCard", UDim2.fromOffset(24, 560), UDim2.fromOffset(803, 92), C.SURFACE)
         local infoTitle = Instance.new("TextLabel")
-        infoTitle.Position = UDim2.fromOffset(18, 12)
-        infoTitle.Size = UDim2.fromOffset(767, 20)
+        infoTitle.Position = UDim2.fromOffset(18, 10)
+        infoTitle.Size = UDim2.fromOffset(767, 18)
         infoTitle.BackgroundTransparency = 1
-        infoTitle.Text = "FONCTIONNEMENT DU MODULE MM2"
+        infoTitle.Text = "FONCTIONNEMENT & SÉCURITÉ MM2"
         infoTitle.TextColor3 = C.WHITE
         infoTitle.Font = Enum.Font.GothamBold
-        infoTitle.TextSize = 14
+        infoTitle.TextSize = 13
         infoTitle.TextXAlignment = Enum.TextXAlignment.Left
         infoTitle.ZIndex = 7
         infoTitle.Parent = infoCard
 
         local infoText = Instance.new("TextLabel")
-        infoText.Position = UDim2.fromOffset(18, 38)
-        infoText.Size = UDim2.fromOffset(767, 56)
+        infoText.Position = UDim2.fromOffset(18, 32)
+        infoText.Size = UDim2.fromOffset(767, 50)
         infoText.BackgroundTransparency = 1
-        infoText.Text = "La détection des rôles, l'overlay de manche et la notification GunDrop fonctionnent automatiquement via les conteneurs autorisés (Players, Backpack, Workspace) et se verrouillent automatiquement hors de Murder Mystery 2."
+        infoText.Text = "La détection des rôles, l'overlay de manche et la surveillance GunDrop s'appuient sur les conteneurs autorisés et se verrouillent hors MM2. Auto Gun Récup n'exécute aucune téléportation ni manipulation locale : un relais serveur autorisé est requis."
         infoText.TextColor3 = C.MUTED
         infoText.Font = Enum.Font.Gotham
-        infoText.TextSize = 13
-        infoText.LineHeight = 1.25
+        infoText.TextSize = 12
+        infoText.LineHeight = 1.24
         infoText.TextWrapped = true
         infoText.TextXAlignment = Enum.TextXAlignment.Left
         infoText.ZIndex = 7
@@ -5613,6 +5540,7 @@ UI.MainMenu = (function()
         elements.mm2MurderCard = mm2MurderCard
         elements.mm2SheriffCard = mm2SheriffCard
         elements.mm2GunDropCard = gunDropCard
+        elements.mm2AutoGunCard = autoGunCard
         elements.mm2InfoCard = infoCard
         elements.mm2EnvLabel = mm2EnvLabel
         elements.mm2RoundLabel = mm2RoundLabel
@@ -5623,6 +5551,9 @@ UI.MainMenu = (function()
         elements.mm2ShowMurderButton = mm2ShowMurderButton
         elements.mm2ShowSheriffButton = mm2ShowSheriffButton
         elements.mm2GunDropButton = mm2GunDropButton
+        elements.mm2AutoGunButton = mm2AutoGunButton
+        elements.mm2AutoGunStatusLabel = mm2AutoGunStatusLabel
+        elements.mm2AutoGunNoteLabel = mm2AutoGunNoteLabel
     end
 
     local function buildCommandsSection(container)
@@ -7534,141 +7465,6 @@ UI.MainMenu = (function()
             end,
         })
 
-        
-        Menu.RegisterSection({
-            id = "custom_section",
-        
-            label = "Ma nouvelle section",
-        
-            subtitle = "CONTENU PERSONNALISÉ",
-        
-            order = 6,
-        
-            buildContent = function(container, entry)
-        
-                -- Carte principale
-                local card = Instance.new("Frame")
-        
-                card.Name = "CustomSectionCard"
-                card.Position = UDim2.fromOffset(24, 16)
-                card.Size = UDim2.fromOffset(803, 120)
-        
-                card.BackgroundColor3 = C.SURFACE
-                card.BackgroundTransparency = cfg.CardBaseTransparency or 0.14
-        
-                card.BorderSizePixel = 0
-                card.ZIndex = 7
-        
-                card.Parent = container
-        
-                addCorner(card, 7)
-                addStroke(card, C.BORDER, 0.22, 1)
-        
-                -- Titre
-                local title = Instance.new("TextLabel")
-        
-                title.Name = "CustomSectionTitle"
-                title.Position = UDim2.fromOffset(16, 10)
-                title.Size = UDim2.fromOffset(400, 24)
-        
-                title.BackgroundTransparency = 1
-        
-                title.Text = "MA NOUVELLE SECTION"
-                title.TextColor3 = C.WHITE
-        
-                title.Font = Enum.Font.GothamBold
-                title.TextSize = 14
-        
-                title.TextXAlignment = Enum.TextXAlignment.Left
-        
-                title.ZIndex = 8
-                title.Parent = card
-        
-                -- Description
-                local description = Instance.new("TextLabel")
-        
-                description.Name = "CustomSectionDescription"
-                description.Position = UDim2.fromOffset(16, 36)
-                description.Size = UDim2.fromOffset(600, 20)
-        
-                description.BackgroundTransparency = 1
-        
-                description.Text = "Section de démonstration."
-                description.TextColor3 = C.MUTED
-        
-                description.Font = Enum.Font.Code
-                description.TextSize = 11
-        
-                description.TextXAlignment = Enum.TextXAlignment.Left
-        
-                description.ZIndex = 8
-                description.Parent = card
-        
-                -- Bouton
-                local actionButton = Instance.new("TextButton")
-        
-                actionButton.Name = "CustomActionButton"
-        
-                actionButton.Position = UDim2.fromOffset(16, 70)
-                actionButton.Size = UDim2.fromOffset(170, 34)
-        
-                actionButton.BackgroundColor3 = C.DEEP_VIOLET
-                actionButton:SetAttribute("BaseColor", C.DEEP_VIOLET)
-        
-                actionButton.Text = "Action de test"
-                actionButton.TextColor3 = C.WHITE
-        
-                actionButton.Font = Enum.Font.GothamBold
-                actionButton.TextSize = 12
-        
-                actionButton.AutoButtonColor = false
-                actionButton.ZIndex = 8
-        
-                actionButton.Parent = card
-        
-                addCorner(actionButton, 5)
-        
-                local buttonStroke = addStroke(
-                    actionButton,
-                    C.ELECTRIC_VIOLET,
-                    0.25,
-                    1
-                )
-        
-                addHoverGlow(
-                    actionButton,
-                    maid,
-                    0.06,
-                    buttonStroke
-                )
-        
-                UI.Feedback.AttachButtonFeedback(
-                    actionButton,
-                    maid
-                )
-        
-                -- Callback
-                Core.Diagnostics.SafeConnect(
-                    maid,
-                    actionButton.MouseButton1Click,
-                    "UI.MainMenu",
-                    "CustomSectionAction",
-                    function()
-        
-                        UI.Feedback.CyberFeedback(
-                            "uiClick",
-                            "ACTION DE TEST EXÉCUTÉE",
-                            C.ELECTRIC_VIOLET,
-                            0.14
-                        )
-        
-                    end
-                )
-        
-            end,
-        })
-
-        
         Menu.SelectSection("general")
 
         -- Overlay MM2 (24)
@@ -8371,7 +8167,7 @@ UI.MainMenu = (function()
             end)
         end
 
-        -- 1er clic = sélection uniquement ; 2e clic rapide sur la même carte = activation directe du véritable mode Spy
+        -- 1er clic = sélection / désélection ; 2e clic rapide sur la même carte = activation directe du véritable mode Spy
         local function handleSelectClick()
             local now = os.clock()
             lastPlayerCardActionAt = now
@@ -8380,19 +8176,26 @@ UI.MainMenu = (function()
             end
             local isDoubleClick = (lastCardSelectUserId == userId) and ((now - lastCardSelectAt) <= DOUBLE_CLICK_WINDOW)
 
-            if callbacks and callbacks.onSelect then
-                callbacks.onSelect(targetPlayer)
-            end
-
             if isDoubleClick then
                 lastCardSelectUserId = nil
                 lastCardSelectAt = 0
                 if callbacks and callbacks.onOpenSpy then
                     callbacks.onOpenSpy(targetPlayer)
+                elseif callbacks and callbacks.onSelect then
+                    callbacks.onSelect(targetPlayer)
                 end
             else
                 lastCardSelectUserId = userId
                 lastCardSelectAt = now
+                if isSelectedCard and not isSpyActiveCard then
+                    if callbacks and callbacks.onDeselect then
+                        callbacks.onDeselect(targetPlayer)
+                    end
+                else
+                    if callbacks and callbacks.onSelect then
+                        callbacks.onSelect(targetPlayer)
+                    end
+                end
             end
         end
 
@@ -8426,6 +8229,7 @@ UI.MainMenu = (function()
         end)
 
         local function applyCardSelectionBorder()
+            if not card or not card.Parent then return end
             local previewTargetTrans
             if isSpyActiveCard then
                 cardStroke.Color = C.ELECTRIC_VIOLET
@@ -8462,6 +8266,8 @@ UI.MainMenu = (function()
             )
             local alpha = fadeValue and fadeValue.Value or 0
             if alpha > 0 then
+                applyInstanceFade(cardStroke, alpha)
+                applyInstanceFade(previewStroke, alpha)
                 applyInstanceFade(spyActiveBadge, alpha)
             end
             refreshCardBottomLine()
@@ -10110,15 +9916,18 @@ Modules.WalkSpeed = (function()
         local targetSpeed = getTargetWalkSpeed()
         humanoid.WalkSpeed = targetSpeed
 
-        ctx.Maid:CleanTask("HumanoidWalkSpeedProp")
-        ctx.Maid:GiveTask(
-            humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+        ctx.Maid:CleanTask("Signal_HumanoidWalkSpeedProp")
+        ctx.Diag.SafeConnect(
+            ctx.Maid,
+            humanoid:GetPropertyChangedSignal("WalkSpeed"),
+            "WalkSpeed",
+            "HumanoidWalkSpeedProp",
+            function()
                 local desired = getTargetWalkSpeed()
                 if humanoid.Parent and humanoid.WalkSpeed ~= desired then
                     humanoid.WalkSpeed = desired
                 end
-            end),
-            "HumanoidWalkSpeedProp"
+            end
         )
     end
 
@@ -10233,13 +10042,14 @@ Modules.WalkSpeed = (function()
     end
 
     function Mod.Start()
-        task.defer(function()
+        Core.Runtime.Spawn(function()
+            if not ctx then return end
             local lp = ctx.Env.LocalPlayer
             local character = lp and lp.Character
             if not character then return end
             local hum = character:WaitForChild("Humanoid", 10)
-            if hum then
-                hum.WalkSpeed = ctx.State.Get("walkSpeed")
+            if hum and Core.Runtime.IsCurrentAlive() then
+                Mod.Apply()
             end
         end)
         return true
@@ -10248,7 +10058,7 @@ Modules.WalkSpeed = (function()
     function Mod.Stop()
         dragging = false
         if ctx and ctx.Maid then
-            ctx.Maid:CleanTask("HumanoidWalkSpeedProp")
+            ctx.Maid:CleanTask("Signal_HumanoidWalkSpeedProp")
         end
     end
 
@@ -10269,7 +10079,7 @@ Modules.WalkSpeed = (function()
     function Mod.GetDiagnostics()
         return {
             getgenvSupported = ctx and ctx.Env.Capabilities.Executor.getgenv or false,
-            enforcedConnection = ctx and ctx.Maid:HasTask("HumanoidWalkSpeedProp") or false,
+            enforcedConnection = ctx and ctx.Maid:HasTask("Signal_HumanoidWalkSpeedProp") or false,
         }
     end
 
@@ -10760,15 +10570,36 @@ Modules.ESP = (function()
         end
     end
 
-    -- Section 11 : Détection du GunDrop
-    local function getDroppedGunPart()
-        local Workspace = ctx.Services.Workspace
-        if not Workspace then return nil end
-        local droppedGun = Workspace:FindFirstChild("GunDrop", true)
-        if not droppedGun then return nil end
+    -- Section 11 : Détection du GunDrop (cache + événements Workspace sans scan complet chaque frame)
+    local cachedGunDropInst = nil
+    local lastGunDropFallbackScan = 0
+
+    local function resolveGunDropAdornee(droppedGun)
+        if not droppedGun or not droppedGun.Parent then return nil end
         if droppedGun:IsA("BasePart") then return droppedGun end
         if droppedGun:IsA("Model") and droppedGun.PrimaryPart then return droppedGun.PrimaryPart end
         return droppedGun:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    local function getDroppedGunPart(forceScan)
+        local Workspace = ctx and ctx.Services.Workspace
+        if not Workspace then return nil end
+        if cachedGunDropInst and cachedGunDropInst.Parent and cachedGunDropInst:IsDescendantOf(Workspace) then
+            local part = resolveGunDropAdornee(cachedGunDropInst)
+            if part then return part end
+        end
+        cachedGunDropInst = nil
+        local now = os.clock()
+        if not forceScan and (now - lastGunDropFallbackScan) < 0.35 then
+            return nil
+        end
+        lastGunDropFallbackScan = now
+        local droppedGun = Workspace:FindFirstChild("GunDrop", true)
+        if droppedGun then
+            cachedGunDropInst = droppedGun
+            return resolveGunDropAdornee(droppedGun)
+        end
+        return nil
     end
 
     local function removeGunESP()
@@ -10804,12 +10635,12 @@ Modules.ESP = (function()
         UI.Feedback.CyberFeedback("gunDrop", "OBJET DÉTECTÉ : GUN DROP", Color3.fromRGB(255, 190, 80), 0.2)
     end
 
-    local function updateGunESP()
-        if ctx.State.Get("onMM2") ~= true or ctx.State.Get("mm2GunDropESPEnabled") == false then
+    local function updateGunESP(forceScan)
+        if not ctx or ctx.State.Get("onMM2") ~= true or ctx.State.Get("mm2GunDropESPEnabled") == false then
             removeGunESP()
             return
         end
-        local droppedGunPart = getDroppedGunPart()
+        local droppedGunPart = getDroppedGunPart(forceScan == true)
         if droppedGunPart then
             if not gunESPTag or not gunESPTag.Parent or gunESPTag.Adornee ~= droppedGunPart then
                 createGunESP(droppedGunPart)
@@ -10879,12 +10710,31 @@ Modules.ESP = (function()
             end)
         end
 
+        local Workspace = ctx.Services.Workspace
+        if Workspace then
+            ctx.Diag.SafeConnect(ctx.Maid, Workspace.DescendantAdded, "ESP", "GunDropAdded", function(desc)
+                if desc and desc.Name == "GunDrop" then
+                    cachedGunDropInst = desc
+                    updateGunESP(true)
+                end
+            end)
+            ctx.Diag.SafeConnect(ctx.Maid, Workspace.DescendantRemoving, "ESP", "GunDropRemoving", function(desc)
+                if desc and (desc == cachedGunDropInst or desc.Name == "GunDrop") then
+                    cachedGunDropInst = nil
+                    removeGunESP()
+                end
+            end)
+        end
         local RunService = ctx.Services.RunService
         if RunService then
-            ctx.Diag.SafeConnect(ctx.Maid, RunService.Heartbeat, "ESP", "GunDropHeartbeat", updateGunESP)
+            ctx.Diag.SafeConnect(ctx.Maid, RunService.Heartbeat, "ESP", "GunDropHeartbeat", function()
+                updateGunESP(false)
+            end)
         end
         task.defer(function()
-            ctx.Diag.SafeCall("ESP", "InitialGunScan", updateGunESP)
+            ctx.Diag.SafeCall("ESP", "InitialGunScan", function()
+                updateGunESP(true)
+            end)
         end)
 
         local Players = ctx.Services.Players
@@ -10957,6 +10807,8 @@ end)()
 Modules.Flight = (function()
     local Mod = {}
     local ctx = nil
+    local boundRuntimeId = nil
+    local flightSessionId = 0
     local draggingSlider = false
     local flightAnimationTrack = nil
     local flightAnimationTracks = {}
@@ -11004,6 +10856,7 @@ Modules.Flight = (function()
 
     function Mod.StopFlight()
         if not ctx then return end
+        flightSessionId += 1
         local wasActive = ctx.State.Get("flying")
         ctx.State.Set("flying", false)
         local fade = ctx.Config.Flight.AnimationFade
@@ -11073,6 +10926,8 @@ Modules.Flight = (function()
         local humanoid = character:FindFirstChildOfClass("Humanoid")
         if not root or not humanoid or humanoid.Health <= 0 then return end
 
+        flightSessionId += 1
+        local myFlightSession = flightSessionId
         ctx.State.Set("flying", true)
         currentHumanoid = humanoid
 
@@ -11147,6 +11002,27 @@ Modules.Flight = (function()
             end
         else
             ctx.Diag.Warn("Flight", "NO_ANIMATOR", "Animator introuvable")
+        end
+
+        if not ctx
+            or flightSessionId ~= myFlightSession
+            or ctx.State.Get("flying") ~= true
+            or not Core.Runtime.IsCurrentAlive(boundRuntimeId)
+            or not character.Parent
+            or not root.Parent
+            or humanoid.Health <= 0 then
+            for _, track in pairs(flightAnimationTracks) do
+                pcall(function() track:Stop(0) end)
+            end
+            table.clear(flightAnimationTracks)
+            if flightWindSound then
+                pcall(function()
+                    flightWindSound:Stop()
+                    flightWindSound:Destroy()
+                end)
+                flightWindSound = nil
+            end
+            return
         end
 
         local function suppressCompetingAnimations()
@@ -11337,6 +11213,7 @@ Modules.Flight = (function()
 
     function Mod.Init(context)
         ctx = context
+        boundRuntimeId = Core.Runtime.GetCurrentId()
         local el = UI.MainMenu.GetElements()
         local UIS = ctx.Services.UserInputService
 
@@ -12689,7 +12566,9 @@ Modules.ClickTeleport = (function()
             UI.Feedback.CyberFeedback("teleport", "COORDONNÉES TRANSFÉRÉES", Color3.fromRGB(65, 255, 150), 0.14)
 
             task.defer(function()
-                ctx.Bus.Emit("Invisibility:Resume", "teleport")
+                if ctx and Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+                    ctx.Bus.Emit("Invisibility:Resume", "teleport")
+                end
             end)
         end)
     end
@@ -13717,11 +13596,11 @@ Modules.Spectate = (function()
 
     local function setSpySubject(targetPlayer, character)
         if not ctx or ctx.State.Get("spyTarget") ~= targetPlayer then return end
-        ctx.Maid:CleanTask("SpyTargetDied")
+        ctx.Maid:CleanTask("Signal_SpyTargetDied")
 
         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
         if humanoid and humanoid.Health > 0 then
-            ctx.Maid:GiveTask(humanoid.Died:Connect(function()
+            ctx.Diag.SafeConnect(ctx.Maid, humanoid.Died, "Spectate", "SpyTargetDied", function()
                 if ctx and ctx.State.Get("spyTarget") == targetPlayer then
                     targetAlive = false
                     restorePlayerCamera(false)
@@ -13729,7 +13608,7 @@ Modules.Spectate = (function()
                     ctx.Bus.Emit("Spectate:Changed", targetPlayer, targetPlayer.UserId, cameraMode)
                     ctx.Bus.Emit("PlayerList:RefreshButtons")
                 end
-            end), "SpyTargetDied")
+            end)
         end
 
         attachCameraForTarget(targetPlayer)
@@ -13742,7 +13621,7 @@ Modules.Spectate = (function()
         ctx.State.Set("spyUserId", nil)
         targetAlive = false
         ctx.Maid:CleanTask("Signal_SpyTargetCharAdded")
-        ctx.Maid:CleanTask("SpyTargetDied")
+        ctx.Maid:CleanTask("Signal_SpyTargetDied")
         ctx.Maid:CleanTask("Signal_SpyHeadPOVRender")
         restorePlayerCamera(true)
         restoreAudioListener()
@@ -13773,7 +13652,7 @@ Modules.Spectate = (function()
         restoreTargetHiddenParts()
         smoothedFirstPersonCF = nil
         ctx.Maid:CleanTask("Signal_SpyTargetCharAdded")
-        ctx.Maid:CleanTask("SpyTargetDied")
+        ctx.Maid:CleanTask("Signal_SpyTargetDied")
         ctx.Maid:CleanTask("Signal_SpyHeadPOVRender")
 
         ctx.State.Set("spyTarget", targetPlayer)
@@ -14420,7 +14299,7 @@ Modules.Fling = (function()
 
             restoreFPDH()
 
-            local restoreDeadline = tick() + 2
+            local restoreDeadline = os.clock() + 2
             repeat
                 if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
                 if not root or not root.Parent then break end
@@ -14433,8 +14312,8 @@ Modules.Fling = (function()
                 if character and character.Parent then
                     for _, part in ipairs(character:GetDescendants()) do
                         if part:IsA("BasePart") then
-                            part.Velocity = Vector3.zero
-                            part.RotVelocity = Vector3.zero
+                            part.AssemblyLinearVelocity = Vector3.zero
+                            part.AssemblyAngularVelocity = Vector3.zero
                         end
                     end
                 end
@@ -14442,7 +14321,7 @@ Modules.Fling = (function()
             until (root.Position - oldPos.Position).Magnitude < 25
                 or flingStopRequested
                 or not Core.Runtime.IsCurrentAlive(boundRuntimeId)
-                or tick() > restoreDeadline
+                or os.clock() > restoreDeadline
 
             if humanoid and humanoid.Parent then
                 humanoid.PlatformStand = false
@@ -14475,6 +14354,7 @@ Modules.Fling = (function()
             Mod.Stop()
             ctx.Bus.Emit("PlayerList:SetFlingState", previous, false)
             task.wait(0.05)
+            if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
         end
 
         ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, true)
@@ -14707,13 +14587,33 @@ Modules.PlayerList = (function()
         end)
     end
 
+    local function entryMatchesTarget(entry, targetPlayer, targetUid)
+        if not entry then return false end
+        if targetPlayer ~= nil and entry.player == targetPlayer then
+            return true
+        end
+        if targetUid ~= nil and targetUid > 0 and entry.userId == targetUid then
+            return true
+        end
+        return false
+    end
+
     local function findEntryByPlayer(targetPlayer)
         if not targetPlayer then return nil end
-        return entriesByUserId[targetPlayer.UserId]
+        for _, entry in ipairs(entries) do
+            if entry.player == targetPlayer then
+                return entry
+            end
+        end
+        local uid = targetPlayer.UserId
+        if uid and uid > 0 then
+            return entriesByUserId[uid]
+        end
+        return nil
     end
 
     local function findEntryByUserId(userId)
-        if not userId then return nil end
+        if not userId or userId <= 0 then return nil end
         return entriesByUserId[userId]
     end
 
@@ -15197,39 +15097,7 @@ Modules.PlayerList = (function()
             telemetryText = string.format("Rendu UI : %d FPS · %d carte(s) · Mode %s", localUiFps, n, modeLabel)
         end
 
-        local selUid = ctx.State.Get("selectedUserId")
-        local selEntry = selUid and findEntryByUserId(selUid) or nil
-        local selPlayer = selEntry and selEntry.player or ctx.State.Get("selectedPlayer")
-
-        if selPlayer and ctx.Services.Players and selPlayer.Parent == ctx.Services.Players then
-            local disp = selPlayer.DisplayName or selPlayer.Name
-            local titleStr = (disp ~= selPlayer.Name)
-                and string.format("SÉLECTION : %s (@%s) · ID %d", selPlayer.Name, disp, selPlayer.UserId or 0)
-                or string.format("SÉLECTION : %s · ID %d", selPlayer.Name, selPlayer.UserId or 0)
-
-            local lp = ctx.Env.LocalPlayer
-            local localRoot = lp and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-            local ch = selPlayer.Character
-            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-            local root = ch and ch:FindFirstChild("HumanoidRootPart")
-            local hpStr = hum and string.format("%d/%d", math.max(0, math.floor(hum.Health)), math.floor(hum.MaxHealth)) or "—"
-            local distStr = (localRoot and root) and string.format("%.1f st", (localRoot.Position - root.Position).Magnitude) or "—"
-            local velStr = root and string.format("%.1f st/s", (root.AssemblyLinearVelocity or Vector3.zero).Magnitude) or "0.0"
-            local povState = selEntry and selEntry.povState or nil
-            local previewHzStr = (povState and povState.renderFps > 0) and (tostring(povState.renderFps) .. " FPS") or "—"
-            local detailStr = string.format(
-                "PV:%s · Dist:%s · Vit:%s · Aperçu:%s",
-                hpStr, distStr, velStr, previewHzStr
-            )
-            UI.MainMenu.UpdatePlayersTelemetryHeader(telemetryText, titleStr, detailStr, true)
-        else
-            UI.MainMenu.UpdatePlayersTelemetryHeader(
-                telemetryText,
-                "SÉLECTION : Aucun joueur sélectionné",
-                "1 clic = sélectionner · Double-clic aperçu = mode Spy réel (" .. perspLabel .. ")",
-                false
-            )
-        end
+        UI.MainMenu.UpdatePlayersTelemetryHeader(telemetryText)
     end
 
     local function applySearchFilter()
@@ -15263,12 +15131,13 @@ Modules.PlayerList = (function()
             ctx.State.Set("selectedUserId", nil)
             Mod.RefreshActionButtons()
             updatePlayersTelemetryHeader()
+            ctx.Bus.Emit("PlayerList:SelectionChanged", nil, nil)
             return true
         end
         local Players = ctx.Services.Players
         if Players and targetPlayer.Parent ~= Players then return false end
         local uid = targetPlayer.UserId
-        local connected = uid and findConnectedPlayerByUserId(uid) or targetPlayer
+        local connected = (uid and uid > 0) and findConnectedPlayerByUserId(uid) or targetPlayer
         if not connected then return false end
 
         -- Sélection pure : aucune modification de Workspace.CurrentCamera ni activation de Spy
@@ -15426,8 +15295,8 @@ Modules.PlayerList = (function()
                 entry.stalkButton:SetAttribute("BaseColor", color)
             end
             if entry.SetSelectedState then
-                local isSelected = (selectedUid ~= nil and entry.userId == selectedUid) or (selectedPlayer ~= nil and entry.player == selectedPlayer)
-                local isSpyActive = (spyUserId ~= nil and entry.userId == spyUserId) or (spyTarget ~= nil and entry.player == spyTarget)
+                local isSelected = entryMatchesTarget(entry, selectedPlayer, selectedUid)
+                local isSpyActive = entryMatchesTarget(entry, spyTarget, spyUserId)
                 entry._lastSelState = isSelected
                 entry._lastSpyState = isSpyActive
                 entry.SetSelectedState(isSelected, isSpyActive)
@@ -15455,11 +15324,19 @@ Modules.PlayerList = (function()
 
     local function createRow(targetPlayer)
         if not targetPlayer or targetPlayer == ctx.Env.LocalPlayer then return end
+        if findEntryByPlayer(targetPlayer) then return end
         local uid = targetPlayer.UserId or 0
-        if entriesByUserId[uid] then return end
+        if uid > 0 and entriesByUserId[uid] then return end
 
         local function resolveLiveTarget()
-            return findConnectedPlayerByUserId(uid)
+            if uid and uid > 0 then
+                return findConnectedPlayerByUserId(uid)
+            end
+            local Players = ctx and ctx.Services.Players
+            if targetPlayer and (not Players or targetPlayer.Parent == Players) then
+                return targetPlayer
+            end
+            return nil
         end
 
         local cardEntry = UI.MainMenu.CreatePlayerCard(targetPlayer, {
@@ -15468,6 +15345,9 @@ Modules.PlayerList = (function()
                 if livePlayer then
                     Mod.SelectPlayer(livePlayer)
                 end
+            end,
+            onDeselect = function()
+                Mod.SelectPlayer(nil)
             end,
             onOpenSpy = function()
                 local livePlayer = resolveLiveTarget()
@@ -15514,7 +15394,9 @@ Modules.PlayerList = (function()
         if cardEntry then
             cardEntry.povState = createPovState()
             cardEntry.card.Visible = doesEntryMatchSearch(cardEntry, currentSearchQuery)
-            entriesByUserId[uid] = cardEntry
+            if uid > 0 then
+                entriesByUserId[uid] = cardEntry
+            end
             table.insert(entries, cardEntry)
             bindDynamicEntryListeners(cardEntry)
             applyEntryVisualAndPhysics(cardEntry)
@@ -15529,7 +15411,7 @@ Modules.PlayerList = (function()
         ctx.Bus.Emit("Player:Removing", targetPlayer)
         Core.RoleInspector.Remove(targetPlayer)
         local uid = targetPlayer and targetPlayer.UserId
-        if uid then
+        if uid and uid > 0 then
             entriesByUserId[uid] = nil
             UI.MainMenu.ClearCardDoubleClick(uid)
         end
@@ -15601,25 +15483,27 @@ Modules.PlayerList = (function()
         local visibleEntries = {}
         local selectedEntry = nil
         local selectedUid = ctx.State.Get("selectedUserId")
+        local selectedPlayer = ctx.State.Get("selectedPlayer")
         local activeSpyUidCheck = ctx.State.Get("spyUserId")
+        local activeSpyTargetCheck = ctx.State.Get("spyTarget")
 
         for _, entry in ipairs(entries) do
-            if entry.card and entry.card.Parent and entry.card.Visible then
-                local cy = entry.card.AbsolutePosition.Y
-                local ch = entry.card.AbsoluteSize.Y
-                local isVisible = (cy + ch) >= scrollTop and cy <= scrollBottom
-                if isVisible then
-                    table.insert(visibleEntries, entry)
-                    if selectedUid ~= nil and entry.userId == selectedUid then
-                        selectedEntry = entry
-                    end
-                    if entry.SetSelectedState then
-                        local isSel = (selectedUid ~= nil and entry.userId == selectedUid)
-                        local isSpy = (activeSpyUidCheck ~= nil and entry.userId == activeSpyUidCheck)
-                        if entry._lastSelState ~= isSel or entry._lastSpyState ~= isSpy then
-                            entry._lastSelState = isSel
-                            entry._lastSpyState = isSpy
-                            entry.SetSelectedState(isSel, isSpy)
+            if entry.card and entry.card.Parent then
+                local isSel = entryMatchesTarget(entry, selectedPlayer, selectedUid)
+                local isSpy = entryMatchesTarget(entry, activeSpyTargetCheck, activeSpyUidCheck)
+                if entry.SetSelectedState and (entry._lastSelState ~= isSel or entry._lastSpyState ~= isSpy) then
+                    entry._lastSelState = isSel
+                    entry._lastSpyState = isSpy
+                    entry.SetSelectedState(isSel, isSpy)
+                end
+                if entry.card.Visible then
+                    local cy = entry.card.AbsolutePosition.Y
+                    local ch = entry.card.AbsoluteSize.Y
+                    local isVisible = (cy + ch) >= scrollTop and cy <= scrollBottom
+                    if isVisible then
+                        table.insert(visibleEntries, entry)
+                        if isSel then
+                            selectedEntry = entry
                         end
                     end
                 end
@@ -15831,6 +15715,14 @@ Modules.PlayerList = (function()
             updatePlayersTelemetryHeader()
         end), "BusSpectateModeChanged")
 
+        for _, selKey in ipairs({ "selectedUserId", "selectedPlayer", "spyUserId", "spyTarget" }) do
+            local unsub = ctx.State.Subscribe(selKey, "PlayerList", function()
+                Mod.RefreshActionButtons()
+                updatePlayersTelemetryHeader()
+            end)
+            ctx.Maid:GiveTask(unsub, "StateSub_" .. selKey)
+        end
+
         applySearchFilter()
         syncSpyHeaderControls()
         return true
@@ -15906,7 +15798,7 @@ Modules.PlayerList = (function()
 end)()
 
 -- ============================================================================
--- 23 | MODULE : RADAR (DÉTECTION JOUEURS/PNJ, ZOOM MOLETTE & BIP DE PROXIMITÉ)
+-- 23 | MODULE : RADAR (CONFINEMENT CIRCULAIRE STRICT, ESTHÉTIQUE & ZOOM MOLETTE)
 -- ============================================================================
 
 Modules.Radar = (function()
@@ -15932,12 +15824,13 @@ Modules.Radar = (function()
 
     local function getRadarMetrics()
         local cfg = ctx and ctx.Config.Radar or {}
-        local mapSize = math.max(240, math.round(tonumber(cfg.Size) or 364))
+        local mapSize = math.max(240, math.round(tonumber(cfg.Size) or 348))
         local half = mapSize / 2
-        local outerMargin = math.clamp(tonumber(cfg.OuterRingMargin) or 26, 18, math.floor(half * 0.3))
+        local outerMargin = math.clamp(tonumber(cfg.OuterRingMargin) or 26, 20, math.floor(half * 0.3))
         local displayRadius = half - outerMargin
-        local compassRadius = half - 12
-        return mapSize, half, displayRadius, compassRadius
+        local compassRadius = half - 14
+        local dishRadius = half - 3
+        return mapSize, half, displayRadius, compassRadius, dishRadius
     end
 
     local function getActiveRange()
@@ -15956,6 +15849,14 @@ Modules.Radar = (function()
             return ctx.Config.Radar.DefaultSoundEnabled ~= false
         end
         return val == true
+    end
+
+    local function clampOffsetInsideCircle(offset, maxRadius)
+        local mag = offset.Magnitude
+        if mag > maxRadius and mag > 0.0001 then
+            return offset * (maxRadius / mag), true
+        end
+        return offset, false
     end
 
     local function createRadarUI()
@@ -15978,14 +15879,14 @@ Modules.Radar = (function()
         Core.Runtime.TagInstance(radarGui)
         radarGui.Parent = pg
 
-        -- Enveloppe circulaire stricte (largeur == hauteur)
+        -- Enveloppe circulaire stricte 1:1
         local shell = Instance.new("Frame")
         shell.Name = "RadarShell"
         shell.Size = UDim2.fromOffset(mapSize, mapSize)
-        shell.Position = UDim2.new(1, -24, 0, 24)
+        shell.Position = UDim2.new(1, -22, 0, 22)
         shell.AnchorPoint = Vector2.new(1, 0)
-        shell.BackgroundColor3 = C.PANEL
-        shell.BackgroundTransparency = 0.05
+        shell.BackgroundColor3 = Color3.fromRGB(10, 11, 17)
+        shell.BackgroundTransparency = 0.06
         shell.BorderSizePixel = 0
         shell.ClipsDescendants = true
         shell.Active = true
@@ -15996,14 +15897,7 @@ Modules.Radar = (function()
         shellCorner.CornerRadius = UDim.new(0.5, 0)
         shellCorner.Parent = shell
 
-        local border = Instance.new("UIStroke")
-        border.Name = "RadarBorder"
-        border.Thickness = 1.6
-        border.Color = C.ELECTRIC_VIOLET
-        border.Transparency = 0.16
-        border.Parent = shell
-
-        -- Masque circulaire réel (CanvasGroup + UICorner 0.5, fallback Frame si non supporté)
+        -- Masque circulaire réel (CanvasGroup + UICorner 0.5, repli Frame + bornage mathématique)
         local radar = nil
         local okCanvas, canvasObj = pcall(function()
             local cg = Instance.new("CanvasGroup")
@@ -16011,8 +15905,8 @@ Modules.Radar = (function()
             cg.Size = UDim2.fromScale(1, 1)
             cg.Position = UDim2.fromScale(0.5, 0.5)
             cg.AnchorPoint = Vector2.new(0.5, 0.5)
-            cg.BackgroundColor3 = C.DARK
-            cg.BackgroundTransparency = 0
+            cg.BackgroundColor3 = Color3.fromRGB(10, 11, 17)
+            cg.BackgroundTransparency = 0.04
             cg.GroupTransparency = 0
             cg.BorderSizePixel = 0
             cg.ClipsDescendants = true
@@ -16028,8 +15922,8 @@ Modules.Radar = (function()
             radar.Size = UDim2.fromScale(1, 1)
             radar.Position = UDim2.fromScale(0.5, 0.5)
             radar.AnchorPoint = Vector2.new(0.5, 0.5)
-            radar.BackgroundColor3 = C.DARK
-            radar.BackgroundTransparency = 0
+            radar.BackgroundColor3 = Color3.fromRGB(10, 11, 17)
+            radar.BackgroundTransparency = 0.04
             radar.BorderSizePixel = 0
             radar.ClipsDescendants = true
             radar.ZIndex = 2
@@ -16041,32 +15935,132 @@ Modules.Radar = (function()
         radarCorner.CornerRadius = UDim.new(0.5, 0)
         radarCorner.Parent = radar
 
-        -- Quadrillage minimaliste borné mathématiquement aux cordes du cercle
-        for _, frac in ipairs({ 0.25, 0.5, 0.75 }) do
-            local offsetFromCenter = (frac - 0.5) * mapSize
-            local chordLen = math.max(0, math.floor(2 * math.sqrt(math.max(0, half * half - offsetFromCenter * offsetFromCenter))))
+        -- Anneau de bordure au-dessus du disque clippé pour un contour net sans débordement
+        local borderOverlay = Instance.new("Frame")
+        borderOverlay.Name = "RadarBorderOverlay"
+        borderOverlay.Size = UDim2.fromScale(1, 1)
+        borderOverlay.Position = UDim2.fromScale(0.5, 0.5)
+        borderOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
+        borderOverlay.BackgroundTransparency = 1
+        borderOverlay.BorderSizePixel = 0
+        borderOverlay.ZIndex = 20
+        borderOverlay.Parent = shell
+
+        local borderOverlayCorner = Instance.new("UICorner")
+        borderOverlayCorner.CornerRadius = UDim.new(0.5, 0)
+        borderOverlayCorner.Parent = borderOverlay
+
+        local border = Instance.new("UIStroke")
+        border.Name = "RadarBorder"
+        border.Thickness = 1.8
+        border.Color = C.ELECTRIC_VIOLET
+        border.Transparency = 0.14
+        border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        border.Parent = borderOverlay
+
+        -- Disque tactique intérieur (confinement strict à displayRadius pour grille & géométrie)
+        local tacticalDisk = Instance.new("Frame")
+        tacticalDisk.Name = "TacticalDisk"
+        tacticalDisk.AnchorPoint = Vector2.new(0.5, 0.5)
+        tacticalDisk.Position = UDim2.fromScale(0.5, 0.5)
+        tacticalDisk.Size = UDim2.fromOffset(displayRadius * 2, displayRadius * 2)
+        tacticalDisk.BackgroundColor3 = Color3.fromRGB(14, 15, 24)
+        tacticalDisk.BackgroundTransparency = 0.28
+        tacticalDisk.BorderSizePixel = 0
+        tacticalDisk.ClipsDescendants = true
+        tacticalDisk.ZIndex = 2
+        tacticalDisk.Parent = radar
+
+        local tacticalCorner = Instance.new("UICorner")
+        tacticalCorner.CornerRadius = UDim.new(0.5, 0)
+        tacticalCorner.Parent = tacticalDisk
+
+        -- Axes centraux et cordes bornés mathématiquement à displayRadius
+        for _, axisOffset in ipairs({ -0.5, 0, 0.5 }) do
+            local distFromCenter = math.abs(axisOffset) * displayRadius
+            local chordLen = math.max(0, math.floor(2 * math.sqrt(math.max(0, displayRadius * displayRadius - distFromCenter * distFromCenter))) - 2)
+            local isCenter = (axisOffset == 0)
 
             local vLine = Instance.new("Frame")
-            vLine.Name = "GridV_" .. tostring(frac)
+            vLine.Name = "GridV_" .. tostring(axisOffset)
             vLine.AnchorPoint = Vector2.new(0.5, 0.5)
-            vLine.Position = UDim2.new(frac, 0, 0.5, 0)
+            vLine.Position = UDim2.fromOffset(displayRadius + axisOffset * displayRadius, displayRadius)
             vLine.Size = UDim2.fromOffset(1, chordLen)
-            vLine.BackgroundColor3 = C.BORDER
-            vLine.BackgroundTransparency = frac == 0.5 and 0.44 or 0.76
+            vLine.BackgroundColor3 = isCenter and C.ELECTRIC_VIOLET_SOFT or C.BORDER
+            vLine.BackgroundTransparency = isCenter and 0.62 or 0.80
             vLine.BorderSizePixel = 0
             vLine.ZIndex = 2
-            vLine.Parent = radar
+            vLine.Parent = tacticalDisk
 
             local hLine = Instance.new("Frame")
-            hLine.Name = "GridH_" .. tostring(frac)
+            hLine.Name = "GridH_" .. tostring(axisOffset)
             hLine.AnchorPoint = Vector2.new(0.5, 0.5)
-            hLine.Position = UDim2.new(0.5, 0, frac, 0)
+            hLine.Position = UDim2.fromOffset(displayRadius, displayRadius + axisOffset * displayRadius)
             hLine.Size = UDim2.fromOffset(chordLen, 1)
-            hLine.BackgroundColor3 = C.BORDER
-            hLine.BackgroundTransparency = frac == 0.5 and 0.44 or 0.76
+            hLine.BackgroundColor3 = isCenter and C.ELECTRIC_VIOLET_SOFT or C.BORDER
+            hLine.BackgroundTransparency = isCenter and 0.62 or 0.80
             hLine.BorderSizePixel = 0
             hLine.ZIndex = 2
-            hLine.Parent = radar
+            hLine.Parent = tacticalDisk
+        end
+
+        -- Couche géométrique d'environnement confinée dans un disque dédié CanvasGroup/Frame
+        local envLayer = nil
+        local okEnvCanvas, envCanvasObj = pcall(function()
+            local cg = Instance.new("CanvasGroup")
+            cg.Name = "EnvironmentLayer"
+            cg.AnchorPoint = Vector2.new(0.5, 0.5)
+            cg.Position = UDim2.fromScale(0.5, 0.5)
+            cg.Size = UDim2.fromScale(1, 1)
+            cg.BackgroundTransparency = 1
+            cg.GroupTransparency = 0
+            cg.BorderSizePixel = 0
+            cg.ClipsDescendants = true
+            cg.ZIndex = 3
+            return cg
+        end)
+        if okEnvCanvas and envCanvasObj then
+            envLayer = envCanvasObj
+        else
+            envLayer = Instance.new("Frame")
+            envLayer.Name = "EnvironmentLayer"
+            envLayer.AnchorPoint = Vector2.new(0.5, 0.5)
+            envLayer.Position = UDim2.fromScale(0.5, 0.5)
+            envLayer.Size = UDim2.fromScale(1, 1)
+            envLayer.BackgroundTransparency = 1
+            envLayer.BorderSizePixel = 0
+            envLayer.ClipsDescendants = true
+            envLayer.ZIndex = 3
+        end
+        envLayer.Parent = tacticalDisk
+
+        local envCorner = Instance.new("UICorner")
+        envCorner.CornerRadius = UDim.new(0.5, 0)
+        envCorner.Parent = envLayer
+
+        table.clear(envPool)
+        for i = 1, (cfg.MaxEnvParts or 45) do
+            local block = Instance.new("Frame")
+            block.Name = "EnvGeom_" .. tostring(i)
+            block.AnchorPoint = Vector2.new(0.5, 0.5)
+            block.BackgroundColor3 = Color3.fromRGB(38, 40, 62)
+            block.BackgroundTransparency = 0.28
+            block.BorderSizePixel = 0
+            block.Visible = false
+            block.ZIndex = 3
+            block.Parent = envLayer
+
+            local blockCorner = Instance.new("UICorner")
+            blockCorner.CornerRadius = UDim.new(0, 2)
+            blockCorner.Parent = block
+
+            local blockStroke = Instance.new("UIStroke")
+            blockStroke.Color = Color3.fromRGB(84, 86, 124)
+            blockStroke.Thickness = 1
+            blockStroke.Transparency = 0.45
+            blockStroke.Parent = block
+
+            envPool[i] = block
         end
 
         -- Anneaux de portée calibrés (1/3, 2/3, 3/3 de displayRadius)
@@ -16081,7 +16075,7 @@ Modules.Radar = (function()
             ring.Position = UDim2.fromScale(0.5, 0.5)
             ring.BackgroundTransparency = 1
             ring.BorderSizePixel = 0
-            ring.ZIndex = 3
+            ring.ZIndex = 4
             ring.Parent = radar
 
             local ringCorner = Instance.new("UICorner")
@@ -16091,55 +16085,41 @@ Modules.Radar = (function()
             local ringStroke = Instance.new("UIStroke")
             ringStroke.Color = idx == 3 and C.ELECTRIC_VIOLET or C.BORDER
             ringStroke.Thickness = idx == 3 and 1.2 or 1
-            ringStroke.Transparency = idx == 3 and 0.48 or 0.48
+            ringStroke.Transparency = idx == 3 and 0.34 or 0.56
             ringStroke.Parent = ring
 
             local rLbl = Instance.new("TextLabel")
             rLbl.Name = "RingScale_" .. tostring(idx)
             rLbl.AnchorPoint = Vector2.new(0.5, 0)
             rLbl.Position = UDim2.fromOffset(half, half - radius + 3)
-            rLbl.Size = UDim2.fromOffset(48, 13)
+            rLbl.Size = UDim2.fromOffset(44, 12)
             rLbl.BackgroundTransparency = 1
             rLbl.Text = tostring(math.round(activeRange * (idx / 3))) .. "st"
-            rLbl.TextColor3 = C.MUTED_DIM
-            rLbl.TextTransparency = 0.22
+            rLbl.TextColor3 = idx == 3 and C.ELECTRIC_VIOLET_SOFT or C.MUTED_DIM
+            rLbl.TextTransparency = idx == 3 and 0.14 or 0.28
             rLbl.Font = Enum.Font.Code
-            rLbl.TextSize = 10
+            rLbl.TextSize = 9
             rLbl.ZIndex = 5
             rLbl.Parent = radar
             table.insert(ringLabels, { label = rLbl, ratio = idx / 3 })
         end
 
-        -- Couche géométrique d'environnement (bâtiments / murs / obstacles réels Workspace)
-        local envLayer = Instance.new("Frame")
-        envLayer.Name = "EnvironmentLayer"
-        envLayer.Size = UDim2.fromScale(1, 1)
-        envLayer.BackgroundTransparency = 1
-        envLayer.ZIndex = 3
-        envLayer.Parent = radar
-
-        table.clear(envPool)
-        for i = 1, (cfg.MaxEnvParts or 45) do
-            local block = Instance.new("Frame")
-            block.Name = "EnvGeom_" .. tostring(i)
-            block.AnchorPoint = Vector2.new(0.5, 0.5)
-            block.BackgroundColor3 = Color3.fromRGB(36, 36, 52)
-            block.BackgroundTransparency = 0.28
-            block.BorderSizePixel = 0
-            block.Visible = false
-            block.ZIndex = 3
-            block.Parent = envLayer
-
-            local blockStroke = Instance.new("UIStroke")
-            blockStroke.Color = Color3.fromRGB(76, 76, 108)
-            blockStroke.Thickness = 1
-            blockStroke.Transparency = 0.42
-            blockStroke.Parent = block
-
-            envPool[i] = block
+        -- Cône discret de champ de vision caméra (strictement confiné au centre)
+        for _, angleSign in ipairs({ -1, 1 }) do
+            local fovRay = Instance.new("Frame")
+            fovRay.Name = angleSign < 0 and "CameraFovLeft" or "CameraFovRight"
+            fovRay.AnchorPoint = Vector2.new(0.5, 1)
+            fovRay.Position = UDim2.fromOffset(half, half)
+            fovRay.Size = UDim2.fromOffset(1, 34)
+            fovRay.BackgroundColor3 = C.ELECTRIC_VIOLET_SOFT
+            fovRay.BackgroundTransparency = 0.58
+            fovRay.BorderSizePixel = 0
+            fovRay.Rotation = angleSign * 34
+            fovRay.ZIndex = 5
+            fovRay.Parent = radar
         end
 
-        -- Ligne de balayage rotative centrée sur le pivot exact du disque
+        -- Ligne de balayage rotative strictement bornée à displayRadius - 1
         local sweep = Instance.new("Frame")
         sweep.Name = "SweepPivot"
         sweep.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -16147,67 +16127,62 @@ Modules.Radar = (function()
         sweep.Size = UDim2.fromScale(1, 1)
         sweep.BackgroundTransparency = 1
         sweep.BorderSizePixel = 0
-        sweep.ZIndex = 4
+        sweep.ZIndex = 5
         sweep.Parent = radar
 
         local sweepLine = Instance.new("Frame")
         sweepLine.Name = "SweepLine"
         sweepLine.AnchorPoint = Vector2.new(0.5, 1)
         sweepLine.Position = UDim2.fromScale(0.5, 0.5)
-        sweepLine.Size = UDim2.fromOffset(1, displayRadius)
+        sweepLine.Size = UDim2.fromOffset(1, math.max(10, displayRadius - 1))
         sweepLine.BackgroundColor3 = C.ELECTRIC_VIOLET
-        sweepLine.BackgroundTransparency = 0.25
+        sweepLine.BackgroundTransparency = 0.34
         sweepLine.BorderSizePixel = 0
-        sweepLine.ZIndex = 4
+        sweepLine.ZIndex = 5
         sweepLine.Parent = sweep
 
-        -- Indicateurs cardinaux dynamiques (N/E/S/O) sur la couronne circulaire
+        -- Indicateurs cardinaux N/E/S/O confinés dans la couronne circulaire
         local compassLabels = {}
         local cardinals = {
-            { id = "N", dir = Vector3.new(0, 0, -1), color = C.ELECTRIC_VIOLET_SOFT },
-            { id = "E", dir = Vector3.new(1, 0, 0), color = C.MUTED_DIM },
-            { id = "S", dir = Vector3.new(0, 0, 1), color = C.MUTED_DIM },
-            { id = "O", dir = Vector3.new(-1, 0, 0), color = C.MUTED_DIM },
+            { id = "N", dir = Vector3.new(0, 0, -1), color = C.ELECTRIC_VIOLET_SOFT, bold = true },
+            { id = "E", dir = Vector3.new(1, 0, 0), color = C.MUTED_DIM, bold = false },
+            { id = "S", dir = Vector3.new(0, 0, 1), color = C.MUTED_DIM, bold = false },
+            { id = "O", dir = Vector3.new(-1, 0, 0), color = C.MUTED_DIM, bold = false },
         }
         for _, cDef in ipairs(cardinals) do
             local cLbl = Instance.new("TextLabel")
             cLbl.Name = "Compass_" .. cDef.id
             cLbl.AnchorPoint = Vector2.new(0.5, 0.5)
-            cLbl.Size = UDim2.fromOffset(20, 18)
-            cLbl.BackgroundColor3 = C.PANEL
-            cLbl.BackgroundTransparency = 0.22
+            cLbl.Size = UDim2.fromOffset(16, 15)
+            cLbl.BackgroundColor3 = Color3.fromRGB(14, 15, 24)
+            cLbl.BackgroundTransparency = 0.16
             cLbl.Text = cDef.id
             cLbl.TextColor3 = cDef.color
-            cLbl.Font = Enum.Font.Code
-            cLbl.TextSize = 11
-            cLbl.ZIndex = 6
+            cLbl.Font = cDef.bold and Enum.Font.GothamBold or Enum.Font.Code
+            cLbl.TextSize = 10
+            cLbl.ZIndex = 7
             cLbl.Parent = radar
             local cCorner = Instance.new("UICorner")
             cCorner.CornerRadius = UDim.new(0.5, 0)
             cCorner.Parent = cLbl
+            if cDef.bold then
+                local cStroke = Instance.new("UIStroke")
+                cStroke.Color = C.ELECTRIC_VIOLET
+                cStroke.Thickness = 1
+                cStroke.Transparency = 0.45
+                cStroke.Parent = cLbl
+            end
             table.insert(compassLabels, { label = cLbl, worldDir = cDef.dir })
         end
 
         -- Position & orientation du personnage local au centre exact du radar
-        local playerHeadingArrow = Instance.new("TextLabel")
-        playerHeadingArrow.Name = "PlayerHeadingArrow"
-        playerHeadingArrow.AnchorPoint = Vector2.new(0.5, 0.5)
-        playerHeadingArrow.Position = UDim2.fromScale(0.5, 0.5)
-        playerHeadingArrow.Size = UDim2.fromOffset(20, 20)
-        playerHeadingArrow.BackgroundTransparency = 1
-        playerHeadingArrow.Text = "▲"
-        playerHeadingArrow.TextColor3 = C.WHITE
-        playerHeadingArrow.Font = Enum.Font.GothamBlack
-        playerHeadingArrow.TextSize = 14
-        playerHeadingArrow.ZIndex = 8
-        playerHeadingArrow.Parent = radar
-
         local centerRing = Instance.new("Frame")
         centerRing.Name = "PlayerCenterRing"
-        centerRing.Size = UDim2.fromOffset(18, 18)
+        centerRing.Size = UDim2.fromOffset(16, 16)
         centerRing.AnchorPoint = Vector2.new(0.5, 0.5)
         centerRing.Position = UDim2.fromScale(0.5, 0.5)
-        centerRing.BackgroundTransparency = 1
+        centerRing.BackgroundColor3 = Color3.fromRGB(22, 18, 38)
+        centerRing.BackgroundTransparency = 0.25
         centerRing.ZIndex = 7
         centerRing.Parent = radar
         local crCorner = Instance.new("UICorner")
@@ -16215,19 +16190,32 @@ Modules.Radar = (function()
         crCorner.Parent = centerRing
         local crStroke = Instance.new("UIStroke")
         crStroke.Color = C.ELECTRIC_VIOLET
-        crStroke.Thickness = 1.6
-        crStroke.Transparency = 0.14
+        crStroke.Thickness = 1.4
+        crStroke.Transparency = 0.16
         crStroke.Parent = centerRing
 
-        -- Barre compacte détachée sous le radar circulaire (préserve le disque pur 1:1)
-        local barW = math.min(mapSize - 24, 332)
-        local barH = 48
+        local playerHeadingArrow = Instance.new("TextLabel")
+        playerHeadingArrow.Name = "PlayerHeadingArrow"
+        playerHeadingArrow.AnchorPoint = Vector2.new(0.5, 0.5)
+        playerHeadingArrow.Position = UDim2.fromScale(0.5, 0.5)
+        playerHeadingArrow.Size = UDim2.fromOffset(16, 16)
+        playerHeadingArrow.BackgroundTransparency = 1
+        playerHeadingArrow.Text = "▲"
+        playerHeadingArrow.TextColor3 = C.WHITE
+        playerHeadingArrow.Font = Enum.Font.GothamBlack
+        playerHeadingArrow.TextSize = 11
+        playerHeadingArrow.ZIndex = 8
+        playerHeadingArrow.Parent = radar
+
+        -- Barre compacte harmonisée sous le radar circulaire
+        local barW = math.min(mapSize - 12, 336)
+        local barH = 44
         local infoBar = Instance.new("Frame")
         infoBar.Name = "RadarInfoBar"
         infoBar.Size = UDim2.fromOffset(barW, barH)
-        infoBar.Position = UDim2.new(1, -24 - math.floor((mapSize - barW) / 2), 0, 24 + mapSize + 8)
+        infoBar.Position = UDim2.new(1, -22 - math.floor((mapSize - barW) / 2), 0, 22 + mapSize + 8)
         infoBar.AnchorPoint = Vector2.new(1, 0)
-        infoBar.BackgroundColor3 = C.DARK
+        infoBar.BackgroundColor3 = Color3.fromRGB(12, 13, 20)
         infoBar.BackgroundTransparency = 0.08
         infoBar.BorderSizePixel = 0
         infoBar.ZIndex = 4
@@ -16241,20 +16229,20 @@ Modules.Radar = (function()
         local infoStroke = Instance.new("UIStroke")
         infoStroke.Color = C.BORDER
         infoStroke.Thickness = 1.1
-        infoStroke.Transparency = 0.22
+        infoStroke.Transparency = 0.20
         infoStroke.Parent = infoBar
 
         local headerAccent = Instance.new("Frame")
-        headerAccent.Position = UDim2.fromOffset(10, 8)
-        headerAccent.Size = UDim2.fromOffset(2, 12)
+        headerAccent.Position = UDim2.fromOffset(10, 7)
+        headerAccent.Size = UDim2.fromOffset(2, 11)
         headerAccent.BackgroundColor3 = C.ELECTRIC_VIOLET
         headerAccent.BorderSizePixel = 0
         headerAccent.ZIndex = 5
         headerAccent.Parent = infoBar
 
         local headerLabel = Instance.new("TextLabel")
-        headerLabel.Position = UDim2.fromOffset(17, 3)
-        headerLabel.Size = UDim2.fromOffset(50, 21)
+        headerLabel.Position = UDim2.fromOffset(17, 2)
+        headerLabel.Size = UDim2.fromOffset(48, 20)
         headerLabel.BackgroundTransparency = 1
         headerLabel.Text = "RADAR"
         headerLabel.TextColor3 = C.WHITE
@@ -16266,8 +16254,8 @@ Modules.Radar = (function()
 
         local soundBtn = Instance.new("TextButton")
         soundBtn.Name = "RadarSoundToggle"
-        soundBtn.Position = UDim2.fromOffset(68, 4)
-        soundBtn.Size = UDim2.fromOffset(68, 19)
+        soundBtn.Position = UDim2.fromOffset(66, 3)
+        soundBtn.Size = UDim2.fromOffset(66, 18)
         soundBtn.BackgroundColor3 = C.DEEP_VIOLET
         soundBtn.BackgroundTransparency = 0.12
         soundBtn.Text = "SON : ON"
@@ -16291,10 +16279,10 @@ Modules.Radar = (function()
 
         local geoStatusLabel = Instance.new("TextLabel")
         geoStatusLabel.Name = "GeoStatusLabel"
-        geoStatusLabel.Position = UDim2.fromOffset(142, 4)
-        geoStatusLabel.Size = UDim2.fromOffset(62, 19)
+        geoStatusLabel.Position = UDim2.fromOffset(138, 3)
+        geoStatusLabel.Size = UDim2.fromOffset(58, 18)
         geoStatusLabel.BackgroundColor3 = C.PANEL
-        geoStatusLabel.BackgroundTransparency = 0.25
+        geoStatusLabel.BackgroundTransparency = 0.22
         geoStatusLabel.Text = "GÉO : 0"
         geoStatusLabel.TextColor3 = C.MUTED_DIM
         geoStatusLabel.Font = Enum.Font.Code
@@ -16309,8 +16297,8 @@ Modules.Radar = (function()
 
         local title = Instance.new("TextLabel")
         title.Name = "RadarStatus"
-        title.Position = UDim2.fromOffset(208, 3)
-        title.Size = UDim2.fromOffset(barW - 218, 21)
+        title.Position = UDim2.fromOffset(200, 2)
+        title.Size = UDim2.fromOffset(barW - 210, 20)
         title.BackgroundTransparency = 1
         title.Text = "VEILLE"
         title.TextColor3 = C.ELECTRIC_VIOLET_SOFT
@@ -16322,18 +16310,18 @@ Modules.Radar = (function()
         title.Parent = infoBar
 
         local barSep = Instance.new("Frame")
-        barSep.Position = UDim2.fromOffset(10, 25)
+        barSep.Position = UDim2.fromOffset(10, 23)
         barSep.Size = UDim2.fromOffset(barW - 20, 1)
         barSep.BackgroundColor3 = C.BORDER
-        barSep.BackgroundTransparency = 0.45
+        barSep.BackgroundTransparency = 0.48
         barSep.BorderSizePixel = 0
         barSep.ZIndex = 5
         barSep.Parent = infoBar
 
         local coordsLabel = Instance.new("TextLabel")
         coordsLabel.Name = "RadarCoords"
-        coordsLabel.Position = UDim2.fromOffset(10, 27)
-        coordsLabel.Size = UDim2.fromOffset(barW - 118, 19)
+        coordsLabel.Position = UDim2.fromOffset(10, 24)
+        coordsLabel.Size = UDim2.fromOffset(barW - 116, 18)
         coordsLabel.BackgroundTransparency = 1
         coordsLabel.Text = "CAP 000°  ·  X 0  Z 0"
         coordsLabel.TextColor3 = C.MUTED
@@ -16345,10 +16333,10 @@ Modules.Radar = (function()
 
         local rangeLabel = Instance.new("TextLabel")
         rangeLabel.Name = "RadarRange"
-        rangeLabel.Position = UDim2.fromOffset(barW - 108, 27)
-        rangeLabel.Size = UDim2.fromOffset(98, 19)
+        rangeLabel.Position = UDim2.fromOffset(barW - 106, 24)
+        rangeLabel.Size = UDim2.fromOffset(96, 18)
         rangeLabel.BackgroundTransparency = 1
-        rangeLabel.Text = string.format("%d st · ZOOM", activeRange)
+        rangeLabel.Text = string.format("%d st · MOLETTE", activeRange)
         rangeLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         rangeLabel.Font = Enum.Font.Code
         rangeLabel.TextSize = 10
@@ -16447,7 +16435,7 @@ Modules.Radar = (function()
     end
 
     local function updateEnvironmentGeometry(origin, flatForward, flatRight, activeRange)
-        local _, half, displayRadius = getRadarMetrics()
+        local _, _, displayRadius = getRadarMetrics()
         local pxPerStud = displayRadius / math.max(activeRange, 1)
 
         local activeIndex = 0
@@ -16461,14 +16449,19 @@ Modules.Radar = (function()
                 local dy = -forwardDist * pxPerStud
                 local radialDist = math.sqrt(dx * dx + dy * dy)
 
-                local wPx = math.clamp(part.Size.X * pxPerStud, 3, 108)
-                local dPx = math.clamp(part.Size.Z * pxPerStud, 3, 108)
-                local boundPad = math.max(wPx, dPx) * 0.5
+                local wPx = math.clamp(part.Size.X * pxPerStud, 3, 96)
+                local dPx = math.clamp(part.Size.Z * pxPerStud, 3, 96)
+                local halfExtent = math.sqrt(wPx * wPx + dPx * dPx) * 0.5
 
-                -- Filtrage circulaire strict (complété par le masquage réel CanvasGroup + UICorner)
-                if radialDist <= (half + boundPad * 0.35) then
-                    local px = half + dx
-                    local py = half + dy
+                -- Filtrage circulaire strict dans TacticalDisk (displayRadius)
+                if radialDist <= (displayRadius + halfExtent * 0.45) then
+                    local maxClearance = math.max(4, (displayRadius - radialDist) * 2)
+                    if radialDist > (displayRadius - 8) then
+                        wPx = math.min(wPx, math.max(4, maxClearance + 14))
+                        dPx = math.min(dPx, math.max(4, maxClearance + 14))
+                    end
+                    local px = displayRadius + dx
+                    local py = displayRadius + dy
                     activeIndex += 1
                     local block = envPool[activeIndex]
                     if block then
@@ -16485,7 +16478,7 @@ Modules.Radar = (function()
                         block.Position = UDim2.fromOffset(px, py)
                         block.Size = UDim2.fromOffset(wPx, dPx)
                         block.Rotation = rotDeg
-                        block.BackgroundTransparency = part.CanCollide and 0.25 or 0.52
+                        block.BackgroundTransparency = part.CanCollide and 0.28 or 0.56
                         block.Visible = true
                     end
                 end
@@ -16507,23 +16500,23 @@ Modules.Radar = (function()
         if marker and marker.frame and marker.frame.Parent then
             marker.isPlayer = isPlayer
             marker.frame.BackgroundColor3 = isPlayer
-                and Color3.fromRGB(235, 75, 110)
-                or Color3.fromRGB(224, 178, 76)
+                and Color3.fromRGB(238, 76, 114)
+                or Color3.fromRGB(226, 180, 78)
             return marker
         end
 
         local _, half = getRadarMetrics()
-        local dotSize = isPlayer and 10 or 8
+        local dotSize = isPlayer and 10 or 7
         local frame = Instance.new("Frame")
         frame.Name = "TargetMarker"
         frame.Size = UDim2.fromOffset(dotSize, dotSize)
         frame.AnchorPoint = Vector2.new(0.5, 0.5)
         frame.BackgroundColor3 = isPlayer
-            and Color3.fromRGB(235, 75, 110)
-            or Color3.fromRGB(224, 178, 76)
-        frame.BackgroundTransparency = isPlayer and 0 or 0.12
+            and Color3.fromRGB(238, 76, 114)
+            or Color3.fromRGB(226, 180, 78)
+        frame.BackgroundTransparency = isPlayer and 0 or 0.08
         frame.BorderSizePixel = 0
-        frame.ZIndex = isPlayer and 9 or 8
+        frame.ZIndex = isPlayer and 10 or 9
         frame.Parent = radar
 
         local dotCorner = Instance.new("UICorner")
@@ -16533,32 +16526,78 @@ Modules.Radar = (function()
         local dotStroke = Instance.new("UIStroke")
         dotStroke.Color = isPlayer and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(255, 224, 150)
         dotStroke.Thickness = isPlayer and 1.3 or 1
-        dotStroke.Transparency = 0.18
+        dotStroke.Transparency = 0.16
         dotStroke.Parent = frame
 
+        -- Étiquette détachée dans le disque radar pour un confinement mathématique rigoureux
         local label = Instance.new("TextLabel")
         label.Name = "TargetName"
-        label.AnchorPoint = Vector2.new(0, 0.5)
-        label.Position = UDim2.fromOffset(dotSize + 4, math.floor(dotSize / 2))
-        label.Size = UDim2.fromOffset(124, 15)
-        label.BackgroundTransparency = 1
+        label.AnchorPoint = Vector2.new(0.5, 0.5)
+        label.Position = UDim2.fromOffset(half, half)
+        label.Size = UDim2.fromOffset(88, 14)
+        label.BackgroundColor3 = Color3.fromRGB(10, 11, 17)
+        label.BackgroundTransparency = 0.34
+        label.BorderSizePixel = 0
         label.Text = name
-        label.TextColor3 = isPlayer and Color3.fromRGB(246, 246, 252) or Color3.fromRGB(228, 206, 160)
-        label.TextStrokeTransparency = 0.35
+        label.TextColor3 = isPlayer and Color3.fromRGB(246, 246, 252) or Color3.fromRGB(232, 208, 152)
+        label.TextStrokeTransparency = 0.25
         label.Font = Enum.Font.Code
-        label.TextSize = 11
-        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.TextSize = 10
+        label.TextXAlignment = Enum.TextXAlignment.Center
         label.TextTruncate = Enum.TextTruncate.AtEnd
-        label.ZIndex = 9
-        label.Parent = frame
+        label.ZIndex = isPlayer and 11 or 9
+        label.Parent = radar
 
-        marker = { frame = frame, stroke = dotStroke, label = label, isPlayer = isPlayer, position = Vector2.new(half, half) }
+        local lblCorner = Instance.new("UICorner")
+        lblCorner.CornerRadius = UDim.new(0, 3)
+        lblCorner.Parent = label
+
+        marker = {
+            frame = frame,
+            stroke = dotStroke,
+            label = label,
+            isPlayer = isPlayer,
+            position = Vector2.new(half, half),
+        }
         radarDots[root] = marker
         return marker
     end
 
+    local function placeLabelInsideCircle(label, markerCenter, center, displayRadius, dotSize, labelText)
+        local textW = math.clamp(#labelText * 6 + 10, 44, 102)
+        local textH = 14
+        label.Size = UDim2.fromOffset(textW, textH)
+
+        local rel = markerCenter - center
+        local sideSign = (rel.X > 10) and -1 or 1
+        local yBias = 0
+        if math.abs(rel.Y) > displayRadius * 0.72 then
+            yBias = (rel.Y > 0) and -11 or 11
+        end
+
+        local candidateCenter = Vector2.new(
+            markerCenter.X + sideSign * (dotSize * 0.5 + 4 + textW * 0.5),
+            markerCenter.Y + yBias
+        )
+
+        -- Confinement strict des 4 coins du libellé à l'intérieur du cercle tactique
+        local safeCircleRadius = math.max(16, displayRadius - 3)
+        local halfW = textW * 0.5
+        local halfH = textH * 0.5
+        local maxVerticalOffset = math.max(0, safeCircleRadius - halfH)
+        local clampedY = math.clamp(candidateCenter.Y, center.Y - maxVerticalOffset, center.Y + maxVerticalOffset)
+        local dyFromCenter = clampedY - center.Y
+        local maxCenterX = math.max(0, math.sqrt(math.max(0, safeCircleRadius * safeCircleRadius - (math.abs(dyFromCenter) + halfH) ^ 2)) - halfW)
+        local clampedX = math.clamp(candidateCenter.X, center.X - maxCenterX, center.X + maxCenterX)
+
+        label.AnchorPoint = Vector2.new(0.5, 0.5)
+        label.Position = UDim2.fromOffset(math.round(clampedX), math.round(clampedY))
+        label.TextXAlignment = (sideSign < 0) and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left
+    end
+
     local function updateRadarDots(radar, targets, origin, flatForward, flatRight, deltaTime, activeRange, instantSnap)
         local cfg = ctx.Config.Radar
+        local C = ctx.Config.UI.Colors
         local closeDist = cfg.CloseAlertDistance or 10
         local _, half, displayRadius = getRadarMetrics()
         local center = Vector2.new(half, half)
@@ -16574,44 +16613,40 @@ Modules.Radar = (function()
                 local forwardDistance = offset:Dot(flatForward)
                 local rightDistance = offset:Dot(flatRight)
 
-                local raw = Vector2.new(rightDistance, -forwardDistance) / math.max(activeRange, 1) * displayRadius
-                if raw.Magnitude > displayRadius then
-                    raw = raw.Unit * displayRadius
-                end
+                local isClosePlayer = target.isPlayer and dist3d < closeDist
+                local dotSize = isClosePlayer and 12 or (target.isPlayer and 10 or 7)
+                local maxDotRadius = math.max(12, displayRadius - dotSize * 0.5 - 2)
 
-                local targetPosition = center + raw
+                local raw = Vector2.new(rightDistance, -forwardDistance) / math.max(activeRange, 1) * maxDotRadius
+                local clampedRaw, wasClamped = clampOffsetInsideCircle(raw, maxDotRadius)
+
+                local targetPosition = center + clampedRaw
                 if instantSnap then
                     marker.position = targetPosition
                 else
                     local alpha = 1 - math.exp(-math.max(deltaTime, 0) * 18)
-                    marker.position = marker.position:Lerp(targetPosition, alpha)
+                    local lerped = marker.position:Lerp(targetPosition, alpha)
+                    local lerpedRel = clampOffsetInsideCircle(lerped - center, maxDotRadius)
+                    marker.position = center + lerpedRel
                 end
                 marker.frame.Position = UDim2.fromOffset(marker.position.X, marker.position.Y)
-
-                local isClosePlayer = target.isPlayer and dist3d < closeDist
-                local dotSize = isClosePlayer and 12 or (target.isPlayer and 10 or 8)
                 marker.frame.Size = UDim2.fromOffset(dotSize, dotSize)
+
                 if target.isPlayer then
                     marker.frame.BackgroundColor3 = isClosePlayer
-                        and Color3.fromRGB(255, 62, 86)
-                        or Color3.fromRGB(235, 75, 110)
-                    marker.stroke.Color = isClosePlayer
-                        and Color3.fromRGB(255, 232, 235)
-                        or Color3.fromRGB(255, 255, 255)
+                        and Color3.fromRGB(255, 64, 92)
+                        or Color3.fromRGB(238, 76, 114)
+                    marker.frame.BackgroundTransparency = wasClamped and 0.22 or 0
+                    marker.stroke.Color = wasClamped
+                        and C.ELECTRIC_VIOLET_SOFT
+                        or (isClosePlayer and Color3.fromRGB(255, 232, 235) or Color3.fromRGB(255, 255, 255))
                     marker.label.TextColor3 = isClosePlayer
-                        and Color3.fromRGB(255, 190, 198)
-                        or Color3.fromRGB(246, 246, 252)
-                end
-
-                -- Bascule automatique du libellé vers l'intérieur près du bord droit pour éviter tout rognage
-                if marker.position.X > half + displayRadius * 0.30 then
-                    marker.label.AnchorPoint = Vector2.new(1, 0.5)
-                    marker.label.Position = UDim2.fromOffset(-4, math.floor(dotSize / 2))
-                    marker.label.TextXAlignment = Enum.TextXAlignment.Right
+                        and Color3.fromRGB(255, 194, 202)
+                        or (wasClamped and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(246, 246, 252))
                 else
-                    marker.label.AnchorPoint = Vector2.new(0, 0.5)
-                    marker.label.Position = UDim2.fromOffset(dotSize + 4, math.floor(dotSize / 2))
-                    marker.label.TextXAlignment = Enum.TextXAlignment.Left
+                    marker.frame.BackgroundTransparency = wasClamped and 0.35 or 0.08
+                    marker.stroke.Color = wasClamped and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(255, 224, 150)
+                    marker.label.TextColor3 = wasClamped and C.MUTED or Color3.fromRGB(232, 208, 152)
                 end
 
                 local elev = ""
@@ -16620,13 +16655,17 @@ Modules.Radar = (function()
                 elseif offset.Y < -6 then
                     elev = " ▼"
                 end
-                marker.label.Text = string.format("%s · %.0fst%s", target.name or "CIBLE", dist3d, elev)
+                local labelText = string.format("%s · %.0fst%s", target.name or "CIBLE", dist3d, elev)
+                marker.label.Text = labelText
+                placeLabelInsideCircle(marker.label, marker.position, center, displayRadius, dotSize, labelText)
                 marker.frame.Visible = true
+                marker.label.Visible = true
             end
         end
 
         for root, marker in pairs(radarDots) do
             if not seen[root] then
+                if marker.label then marker.label:Destroy() end
                 if marker.frame then marker.frame:Destroy() end
                 radarDots[root] = nil
             end
@@ -16695,7 +16734,7 @@ Modules.Radar = (function()
 
         local function syncZoomReadouts(newRange)
             if rangeLabel and rangeLabel.Parent then
-                rangeLabel.Text = string.format("%d st · ZOOM", newRange)
+                rangeLabel.Text = string.format("%d st · MOLETTE", newRange)
             end
             for _, item in ipairs(ringLabels) do
                 if item.label and item.label.Parent then
@@ -16813,7 +16852,6 @@ Modules.Radar = (function()
                 lastFlatForward = flatForward
                 lastFlatRight = flatRight
 
-                -- Orientation corps personnage vs direction caméra
                 local charLook = localRoot.CFrame.LookVector
                 local flatCharLook = Vector3.new(charLook.X, 0, charLook.Z)
                 if flatCharLook.Magnitude > 0.001 then
@@ -16821,7 +16859,6 @@ Modules.Radar = (function()
                     headingArrow.Rotation = math.deg(math.atan2(flatCharLook:Dot(flatRight), flatCharLook:Dot(flatForward)))
                 end
 
-                -- Boussole cardinale N/E/S/O autour de la carte circulaire
                 local _, half, _, compassRadius = getRadarMetrics()
                 for _, item in ipairs(compassLabels) do
                     local f = item.worldDir:Dot(flatForward)
@@ -16829,7 +16866,6 @@ Modules.Radar = (function()
                     item.label.Position = UDim2.fromOffset(half + r * compassRadius, half - f * compassRadius)
                 end
 
-                -- Télémétrie cap & position
                 local headingDeg = math.round((math.deg(math.atan2(flatForward.X, -flatForward.Z)) + 360) % 360)
                 coordsLabel.Text = string.format(
                     "CAP %03d°  ·  X %.0f  Z %.0f",
@@ -16858,6 +16894,7 @@ Modules.Radar = (function()
                     local playerCount = 0
                     local npcCount = 0
 
+                    -- Collecte de tous les joueurs actifs ; les joueurs hors portée restent bornés sur le périmètre avec direction exacte
                     if Players then
                         for _, targetPlayer in ipairs(Players:GetPlayers()) do
                             if targetPlayer ~= lp and targetPlayer.Character then
@@ -16866,15 +16903,13 @@ Modules.Radar = (function()
                                 local humanoid = model:FindFirstChildOfClass("Humanoid")
                                 if root and humanoid and humanoid.Health > 0 then
                                     local distance = (root.Position - localRoot.Position).Magnitude
-                                    if distance <= activeRange then
-                                        playerCount += 1
-                                        table.insert(targets, {
-                                            root = root,
-                                            distance = distance,
-                                            name = targetPlayer.DisplayName or targetPlayer.Name,
-                                            isPlayer = true,
-                                        })
-                                    end
+                                    playerCount += 1
+                                    table.insert(targets, {
+                                        root = root,
+                                        distance = distance,
+                                        name = targetPlayer.DisplayName or targetPlayer.Name,
+                                        isPlayer = true,
+                                    })
                                 end
                             end
                         end
@@ -16931,17 +16966,17 @@ Modules.Radar = (function()
                         title.Text = string.format("ALERTE %.0fst", nearestPlayerDist)
                         sweepLine.BackgroundColor3 = Color3.fromRGB(255, 68, 92)
                     elseif playerCount > 0 then
-                        border.Color = Color3.fromRGB(235, 75, 110)
+                        border.Color = Color3.fromRGB(238, 76, 114)
                         title.TextColor3 = Color3.fromRGB(245, 140, 165)
                         title.Text = npcCount > 0
                             and string.format("%d J · %d PNJ", playerCount, npcCount)
                             or string.format("%d JOUEUR%s", playerCount, playerCount > 1 and "S" or "")
-                        sweepLine.BackgroundColor3 = Color3.fromRGB(235, 75, 110)
+                        sweepLine.BackgroundColor3 = Color3.fromRGB(238, 76, 114)
                     elseif npcCount > 0 then
-                        border.Color = Color3.fromRGB(224, 178, 76)
+                        border.Color = Color3.fromRGB(226, 180, 78)
                         title.TextColor3 = Color3.fromRGB(240, 200, 110)
                         title.Text = string.format("%d PNJ", npcCount)
-                        sweepLine.BackgroundColor3 = Color3.fromRGB(224, 178, 76)
+                        sweepLine.BackgroundColor3 = Color3.fromRGB(226, 180, 78)
                     else
                         border.Color = C.ELECTRIC_VIOLET
                         title.TextColor3 = C.ELECTRIC_VIOLET_SOFT
@@ -16956,7 +16991,6 @@ Modules.Radar = (function()
                 end
                 updateRadarDots(radar, activeTargets, localRoot.Position, flatForward, flatRight, deltaTime, activeRange, false)
 
-                -- Système sonore adaptatif piloté uniquement par la proximité réelle des joueurs
                 local nearestPlayerDist = nil
                 for _, t in ipairs(activeTargets) do
                     if t.isPlayer and t.root and t.root.Parent then
@@ -16971,13 +17005,11 @@ Modules.Radar = (function()
                     local closeDist = cfg.CloseAlertDistance or 10
                     local beepInterval
                     if nearestPlayerDist < closeDist then
-                        -- < 10 studs : bips très rapides et urgents
                         local nearRatio = math.clamp(nearestPlayerDist / closeDist, 0, 1)
                         beepInterval = 0.08 + nearRatio * 0.06
                         radarSound.PlaybackSpeed = 1.26
                         radarSound.Volume = 0.24
                     else
-                        -- >= 10 studs : cadence espacée, calme et non intrusive
                         local farRatio = math.clamp((nearestPlayerDist - closeDist) / math.max(activeRange - closeDist, 1), 0, 1)
                         beepInterval = 0.36 + farRatio * 0.74
                         radarSound.PlaybackSpeed = 1.0
@@ -17037,6 +17069,7 @@ Modules.Radar = (function()
         table.clear(envPool)
         table.clear(cachedEnvParts)
         for root, marker in pairs(radarDots) do
+            if marker.label then pcall(function() marker.label:Destroy() end) end
             if marker.frame then pcall(function() marker.frame:Destroy() end) end
             radarDots[root] = nil
         end
@@ -17111,7 +17144,7 @@ Modules.Radar = (function()
 end)()
 
 -- ============================================================================
--- 24 | MODULE : MM2 (DÉTECTION DES RÔLES & RÉCUPÉRATION GUNDROP)
+-- 24 | MODULE : MM2 (DÉTECTION DES RÔLES & AUTO GUN RÉCUP AUTORISÉ)
 -- ============================================================================
 
 Modules.MM2 = (function()
@@ -17128,7 +17161,38 @@ Modules.MM2 = (function()
     local scanCount = 0
     local lastScanAt = 0
     local gunDropDetections = 0
-    local notifiedGunDrops = setmetatable({}, { __mode = "k" })
+    local activeGunDrop = nil
+    local autoGunSessionToken = 0
+    local autoGunLastAttemptAt = 0
+    local autoGunStatusText = "INACTIF"
+    local autoGunNoteText = "État : OFF · Aucune action automatique tant que le bouton reste sur OFF."
+    local processedGunDrops = setmetatable({}, { __mode = "k" })
+
+    local function findAuthorizedAutoGunRemote()
+        if not ctx then return nil end
+        local ReplicatedStorage = ctx.Services.ReplicatedStorage
+        if not ReplicatedStorage then return nil end
+
+        local remoteNames = (ctx.Config.MM2 and ctx.Config.MM2.AutoGunRemoteNames) or {}
+        for _, name in ipairs(remoteNames) do
+            local found = ReplicatedStorage:FindFirstChild(name, true)
+            if found and found:IsA("RemoteEvent") then
+                return found
+            end
+        end
+
+        for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+            if desc:IsA("RemoteEvent") then
+                local okAttr, isTagged = pcall(function()
+                    return desc:GetAttribute("PlayerControlAutoGunSync") == true
+                end)
+                if okAttr and isTagged then
+                    return desc
+                end
+            end
+        end
+        return nil
+    end
 
     local function syncMM2UI()
         if not ctx then return end
@@ -17142,6 +17206,7 @@ Modules.MM2 = (function()
         local showMurder = ctx.State.Get("mm2ShowMurderer") ~= false
         local showSheriff = ctx.State.Get("mm2ShowSheriff") ~= false
         local showGunDrop = ctx.State.Get("mm2GunDropESPEnabled") ~= false
+        local autoGunOn = ctx.State.Get("mm2AutoGunPickupEnabled") == true
         local murderColor = ctx.Config.MM2.DefaultMurderColor
         local sheriffColor = ctx.Config.MM2.DefaultSheriffColor
 
@@ -17165,6 +17230,25 @@ Modules.MM2 = (function()
         end
         if el.mm2GunDropButton then
             el.mm2GunDropButton.Text = showGunDrop and "GUN DROP ESP : ON" or "GUN DROP ESP : OFF"
+        end
+        if el.mm2AutoGunButton then
+            el.mm2AutoGunButton.Text = autoGunOn and "AUTO GUN RÉCUP : ON" or "AUTO GUN RÉCUP : OFF"
+        end
+        if el.mm2AutoGunStatusLabel then
+            el.mm2AutoGunStatusLabel.Text = autoGunOn and autoGunStatusText or "INACTIF"
+            local C = ctx.Config.UI.Colors
+            if not onMM2 then
+                el.mm2AutoGunStatusLabel.TextColor3 = C.DISABLED_TEXT
+            elseif autoGunOn and findAuthorizedAutoGunRemote() ~= nil then
+                el.mm2AutoGunStatusLabel.TextColor3 = C.SUCCESS_GREEN
+            elseif autoGunOn then
+                el.mm2AutoGunStatusLabel.TextColor3 = C.WARN_AMBER
+            else
+                el.mm2AutoGunStatusLabel.TextColor3 = C.MUTED_DIM
+            end
+        end
+        if el.mm2AutoGunNoteLabel then
+            el.mm2AutoGunNoteLabel.Text = autoGunNoteText
         end
 
         if el.mm2MurderTagLabel then
@@ -17231,7 +17315,7 @@ Modules.MM2 = (function()
             end
         end
 
-        -- 3. Indicateurs Workspace spécifiques MM2 (recherche récursive incluse)
+        -- 3. Indicateurs Workspace spécifiques MM2
         if Workspace then
             if Workspace:FindFirstChild("MM2") then
                 return true, "Workspace:MM2"
@@ -17290,6 +17374,105 @@ Modules.MM2 = (function()
         return nil
     end
 
+    local function attemptAuthorizedAutoGunPickup(gunInst)
+        if not ctx or not running or not watcherActive then return false end
+        if ctx.State.Get("onMM2") ~= true then return false end
+        if ctx.State.Get("mm2AutoGunPickupEnabled") ~= true then return false end
+        if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return false end
+        if not gunInst or not gunInst.Parent or gunInst.Name ~= "GunDrop" then return false end
+        if gunInst:FindFirstAncestor("GunDrop") then return false end
+        if processedGunDrops[gunInst] then return false end
+
+        local lp = ctx.Env.LocalPlayer
+        local chr = lp and lp.Character
+        local hum = chr and chr:FindFirstChildOfClass("Humanoid")
+        if not chr or not hum or hum.Health <= 0 then
+            autoGunStatusText = "EN ATTENTE (PERSO)"
+            autoGunNoteText = "État : ON · Personnage local indisponible pour récupérer l'arme."
+            syncMM2UI()
+            return false
+        end
+
+        if hasTool(lp, ctx.Config.MM2.SheriffTools) then
+            autoGunStatusText = "ARME DÉJÀ ÉQUIPÉE"
+            autoGunNoteText = "État : ON · Le joueur local possède déjà l'arme du Sheriff."
+            syncMM2UI()
+            return false
+        end
+
+        local now = os.clock()
+        local cooldown = (ctx.Config.MM2 and ctx.Config.MM2.AutoGunCooldown) or 0.6
+        if (now - autoGunLastAttemptAt) < cooldown then
+            return false
+        end
+        autoGunLastAttemptAt = now
+
+        local authRemote = findAuthorizedAutoGunRemote()
+        if not authRemote then
+            processedGunDrops[gunInst] = true
+            autoGunStatusText = "SERVEUR REQUIS"
+            autoGunNoteText = "État : ON · GunDrop détecté, mais aucun RemoteEvent serveur autorisé n'est présent (aucune action locale forcée)."
+            ctx.Diag.Warn("MM2", "AUTO_GUN_NO_SERVER_AUTH", "GunDrop détecté sans relais serveur autorisé ; aucune action locale effectuée.")
+            UI.Feedback.CyberFeedback("gunDrop", "AUTO GUN : AUTORISATION SERVEUR REQUISE", ctx.Config.UI.Colors.WARN_AMBER, 0.2)
+            syncMM2UI()
+            return false
+        end
+
+        processedGunDrops[gunInst] = true
+        local expectedSession = autoGunSessionToken
+        autoGunStatusText = "SYNCHRONISATION..."
+        autoGunNoteText = "État : ON · Demande autorisée transmise au serveur (" .. authRemote.Name .. ")."
+        syncMM2UI()
+
+        Core.Runtime.Spawn(function()
+            if not ctx or not running or autoGunSessionToken ~= expectedSession
+                or ctx.State.Get("mm2AutoGunPickupEnabled") ~= true
+                or not Core.Runtime.IsCurrentAlive(boundRuntimeId)
+                or not gunInst or not gunInst.Parent then
+                return
+            end
+            local okFire, errFire = pcall(function()
+                authRemote:FireServer({
+                    action = "RequestGunPickup",
+                    gunDrop = gunInst,
+                    sessionToken = expectedSession,
+                })
+            end)
+            if autoGunSessionToken ~= expectedSession or not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+                return
+            end
+            if okFire then
+                autoGunStatusText = "REQUÊTE ENVOYÉE"
+                autoGunNoteText = "État : ON · Demande acceptée par le relais serveur autorisé."
+                ctx.Diag.Info("MM2", "AUTO_GUN_SYNC_SENT", "Requête envoyée via " .. authRemote:GetFullName())
+            else
+                autoGunStatusText = "ERREUR RELAIS"
+                autoGunNoteText = "État : ON · Échec d'envoi vers le relais serveur : " .. tostring(errFire)
+                ctx.Diag.Warn("MM2", "AUTO_GUN_SYNC_ERROR", tostring(errFire))
+            end
+            syncMM2UI()
+        end)
+
+        return true
+    end
+
+    local function registerGunDropInstance(gunInst)
+        if not ctx or ctx.State.Get("onMM2") ~= true or not running then return end
+        if not gunInst or gunInst.Name ~= "GunDrop" then return end
+        if gunInst:FindFirstAncestor("GunDrop") then return end
+
+        if activeGunDrop ~= gunInst then
+            activeGunDrop = gunInst
+            gunDropDetections += 1
+            ctx.Diag.Info("MM2", "GUNDROP_DETECTED", "GunDrop détecté : " .. gunInst:GetFullName())
+            ctx.Bus.Emit("MM2:GunDropChanged", gunInst)
+        end
+
+        if ctx.State.Get("mm2AutoGunPickupEnabled") == true then
+            attemptAuthorizedAutoGunPickup(gunInst)
+        end
+    end
+
     local function scanRoles()
         if not ctx or ctx.State.Get("onMM2") ~= true then
             return
@@ -17345,61 +17528,19 @@ Modules.MM2 = (function()
         syncMM2UI()
     end
 
-    local function handleGunDropInstance(gunInst)
-        if not ctx or ctx.State.Get("onMM2") ~= true or not running then return end
-        if not gunInst or gunInst.Name ~= "GunDrop" then return end
-        if gunInst:FindFirstAncestor("GunDrop") then return end
-        if notifiedGunDrops[gunInst] then return end
-
-        notifiedGunDrops[gunInst] = true
-        gunDropDetections += 1
-        ctx.Diag.Info("MM2", "GUNDROP_DETECTED", "GunDrop détecté: " .. gunInst:GetFullName())
-
-        local myRuntimeId = boundRuntimeId
-        local cb = Instance.new("BindableFunction")
-        cb.OnInvoke = function(arg)
-            if not ctx or ctx.State.Get("onMM2") ~= true or not Core.Runtime.IsCurrentAlive(myRuntimeId) then
-                return
-            end
-            if arg == "Get gun!" then
-                local lp = ctx.Env.LocalPlayer
-                local chr = lp and lp.Character
-                local head = chr and chr:FindFirstChild("Head")
-                if head and gunInst and gunInst.Parent then
-                    if gunInst:IsA("BasePart") then
-                        gunInst.CFrame = CFrame.new(head.Position)
-                    elseif gunInst:IsA("Model") then
-                        gunInst:PivotTo(CFrame.new(head.Position))
-                    else
-                        local basePart = gunInst:FindFirstChildWhichIsA("BasePart", true)
-                        if basePart then
-                            basePart.CFrame = CFrame.new(head.Position)
-                        end
-                    end
-                end
-            end
-        end
-
-        UI.Feedback.ShowCustomNotification(
-            "Le sheriff est mort !",
-            "Prendre son arme ?",
-            5,
-            "Ignorer",
-            "Get gun!",
-            cb
-        )
-    end
-
     local function stopRoundWatcher()
         watcherActive = false
+        autoGunSessionToken += 1
         previousRoundState = "UNKNOWN"
         lastMurderPlayer = nil
         lastSheriffPlayer = nil
-        table.clear(notifiedGunDrops)
+        activeGunDrop = nil
+        table.clear(processedGunDrops)
         if ctx then
             if ctx.Maid then
                 ctx.Maid:CleanTask("RoleScanLoop")
                 ctx.Maid:CleanTask("Signal_GunDropAdded")
+                ctx.Maid:CleanTask("Signal_GunDropRemoving")
             end
             ctx.State.Set("roundState", "UNKNOWN")
             ctx.State.Set("inRound", false)
@@ -17436,15 +17577,72 @@ Modules.MM2 = (function()
         if Workspace then
             local existingGunDrop = Workspace:FindFirstChild("GunDrop", true)
             if existingGunDrop then
-                handleGunDropInstance(existingGunDrop)
+                registerGunDropInstance(existingGunDrop)
             end
 
             ctx.Diag.SafeConnect(ctx.Maid, Workspace.DescendantAdded, "MM2", "GunDropAdded", function(desc)
                 if desc and desc.Name == "GunDrop" then
-                    handleGunDropInstance(desc)
+                    registerGunDropInstance(desc)
+                end
+            end)
+
+            ctx.Diag.SafeConnect(ctx.Maid, Workspace.DescendantRemoving, "MM2", "GunDropRemoving", function(desc)
+                if desc and (desc == activeGunDrop or desc.Name == "GunDrop") then
+                    processedGunDrops[desc] = nil
+                    if desc == activeGunDrop then
+                        activeGunDrop = nil
+                        ctx.Bus.Emit("MM2:GunDropChanged", nil)
+                        if ctx.State.Get("mm2AutoGunPickupEnabled") == true then
+                            autoGunStatusText = findAuthorizedAutoGunRemote() and "VEILLE (PRÊT)" or "SERVEUR REQUIS"
+                            autoGunNoteText = findAuthorizedAutoGunRemote()
+                                and "État : ON · En attente d'un nouveau GunDrop (relais autorisé prêt)."
+                                or "État : ON · Aucun relais serveur autorisé détecté dans cette session."
+                            syncMM2UI()
+                        end
+                    end
                 end
             end)
         end
+    end
+
+    function Mod.SetAutoGunPickupEnabled(enabled)
+        if not ctx then return false end
+        local nextVal = (enabled == true)
+        autoGunSessionToken += 1
+        table.clear(processedGunDrops)
+        ctx.State.Set("mm2AutoGunPickupEnabled", nextVal)
+
+        if not nextVal then
+            autoGunStatusText = "INACTIF"
+            autoGunNoteText = "État : OFF · Récupération automatique arrêtée et annulée."
+            syncMM2UI()
+            return false
+        end
+
+        if ctx.State.Get("onMM2") ~= true then
+            autoGunStatusText = "VERROUILLÉ"
+            autoGunNoteText = "État : OFF · Section disponible uniquement dans Murder Mystery 2."
+            ctx.State.Set("mm2AutoGunPickupEnabled", false)
+            syncMM2UI()
+            return false
+        end
+
+        local hasAuth = (findAuthorizedAutoGunRemote() ~= nil)
+        autoGunStatusText = hasAuth and "VEILLE (PRÊT)" or "SERVEUR REQUIS"
+        autoGunNoteText = hasAuth
+            and "État : ON · Surveillance GunDrop active avec relais serveur autorisé."
+            or "État : ON · Surveillance prête ; un relais serveur autorisé est requis (aucune action locale forcée)."
+
+        local Workspace = ctx.Services.Workspace
+        if Workspace and (not activeGunDrop or not activeGunDrop.Parent) then
+            activeGunDrop = Workspace:FindFirstChild("GunDrop", true)
+        end
+        if activeGunDrop and activeGunDrop.Parent then
+            attemptAuthorizedAutoGunPickup(activeGunDrop)
+        else
+            syncMM2UI()
+        end
+        return true
     end
 
     function Mod.RefreshEnvironment()
@@ -17461,6 +17659,12 @@ Modules.MM2 = (function()
                     startRoundWatcher()
                 end
             else
+                if ctx.State.Get("mm2AutoGunPickupEnabled") == true then
+                    autoGunSessionToken += 1
+                    ctx.State.Set("mm2AutoGunPickupEnabled", false)
+                    autoGunStatusText = "INACTIF"
+                    autoGunNoteText = "État : OFF · Verrouillé automatiquement hors Murder Mystery 2."
+                end
                 stopRoundWatcher()
                 syncMM2UI()
             end
@@ -17480,11 +17684,12 @@ Modules.MM2 = (function()
         ctx.State.Set("mm2ShowMurderer", ctx.Config.MM2.DefaultShowMurderer ~= false)
         ctx.State.Set("mm2ShowSheriff", ctx.Config.MM2.DefaultShowSheriff ~= false)
         ctx.State.Set("mm2GunDropESPEnabled", ctx.Config.MM2.DefaultGunDropESP ~= false)
+        ctx.State.Set("mm2AutoGunPickupEnabled", false)
+        autoGunStatusText = "INACTIF"
+        autoGunNoteText = "État : OFF · Aucune action automatique tant que le bouton reste sur OFF."
 
         local onMM2, reason = detectMM2()
         detectionReason = reason
-        -- Laisser previousMM2State à nil jusqu'au premier Start/RefreshEnvironment
-        -- afin que startRoundWatcher() soit systématiquement lancé au démarrage.
         previousMM2State = nil
         ctx.State.Set("onMM2", onMM2)
 
@@ -17532,10 +17737,25 @@ Modules.MM2 = (function()
             end)
         end
 
+        if el.mm2AutoGunButton then
+            ctx.Diag.SafeConnect(ctx.Maid, el.mm2AutoGunButton.MouseButton1Click, "MM2", "ToggleAutoGunPickup", function()
+                if not ctx or ctx.State.Get("onMM2") ~= true then return end
+                local nextVal = not (ctx.State.Get("mm2AutoGunPickupEnabled") == true)
+                Mod.SetAutoGunPickupEnabled(nextVal)
+                UI.Feedback.CyberFeedback(
+                    "uiClick",
+                    nextVal and "AUTO GUN RÉCUP : ON" or "AUTO GUN RÉCUP : OFF",
+                    ctx.Config.UI.Colors.ELECTRIC_VIOLET,
+                    0.14
+                )
+            end)
+        end
+
         for _, stateKey in ipairs({
             "mm2ShowMurderer",
             "mm2ShowSheriff",
             "mm2GunDropESPEnabled",
+            "mm2AutoGunPickupEnabled",
             "inRound",
             "roundState",
             "onMM2",
@@ -17568,6 +17788,12 @@ Modules.MM2 = (function()
 
     function Mod.Stop()
         running = false
+        autoGunSessionToken += 1
+        if ctx then
+            ctx.State.Set("mm2AutoGunPickupEnabled", false)
+            autoGunStatusText = "INACTIF"
+            autoGunNoteText = "État : OFF · Module arrêté."
+        end
         previousMM2State = nil
         if ctx and ctx.Maid then
             ctx.Maid:CleanTask("MM2EnvWatchLoop")
@@ -17596,6 +17822,8 @@ Modules.MM2 = (function()
             showMurderer = ctx and (ctx.State.Get("mm2ShowMurderer") ~= false) or false,
             showSheriff = ctx and (ctx.State.Get("mm2ShowSheriff") ~= false) or false,
             gunDropESP = ctx and (ctx.State.Get("mm2GunDropESPEnabled") ~= false) or false,
+            autoGunPickup = ctx and (ctx.State.Get("mm2AutoGunPickupEnabled") == true) or false,
+            autoGunServerAuthorized = findAuthorizedAutoGunRemote() ~= nil,
         }
     end
 
@@ -17611,6 +17839,9 @@ Modules.MM2 = (function()
             sheriff = lastSheriffPlayer and lastSheriffPlayer.Name or nil,
             gunDropConnected = ctx and ctx.Maid:HasTask("Signal_GunDropAdded") or false,
             gunDropDetections = gunDropDetections,
+            autoGunPickup = ctx and (ctx.State.Get("mm2AutoGunPickupEnabled") == true) or false,
+            autoGunStatus = autoGunStatusText,
+            autoGunRemoteFound = findAuthorizedAutoGunRemote() ~= nil,
             placeId = game.PlaceId,
             gameId = game.GameId,
         }
