@@ -2172,7 +2172,12 @@ Core.ModuleManager = (function()
             Core.Diagnostics.SetSystemState("DEGRADED")
             return false, errMsg
         end
-        if meta.state == Manager.State.UNINITIALIZED then
+        if meta.state == Manager.State.UNINITIALIZED or meta.state == Manager.State.STOPPED then
+            -- Apres un Stop, le Maid a ete nettoye : Init doit etre rejoue.
+            if meta.state == Manager.State.STOPPED then
+                meta.state = Manager.State.UNINITIALIZED
+                meta.initSuccess = false
+            end
             local okInit, initErr = Manager.InitModule(name)
             if not okInit then return false, initErr end
         end
@@ -2207,6 +2212,14 @@ Core.ModuleManager = (function()
         if not meta then return end
         if type(meta.instance) == "table" and type(meta.instance.Stop) == "function" then
             Core.Diagnostics.SafeCall(name, "STOP", meta.instance.Stop)
+        end
+        -- AUDIT Lot 1 : Stop() ne suffisait pas (Plusieurs Stop etaient vides :
+        -- Respawn, ChatSender, PhysicsDiagnostics...). Le Maid du module est
+        -- nettoye ici, systematiquement. ATTENTION : un StartModule apres Stop
+        -- doit donc repasser par InitModule (voir StartModule) car Init connecte
+        -- les signaux qui viennent d'etre deconnectes.
+        if meta.maid then
+            meta.maid:DoCleaning()
         end
         if meta.state == Manager.State.RUNNING then
             meta.state = Manager.State.STOPPED
@@ -8997,6 +9010,15 @@ Modules.CameraFOV = (function()
 
     function Mod.Stop()
         dragging = false
+        -- AUDIT Lot 1 : restaurer le FOV par defaut au lieu de le laisser modifie.
+        if ctx then
+            local Workspace = ctx.Services.Workspace
+            local cam = Workspace and Workspace.CurrentCamera
+            if cam then
+                cam.FieldOfView = ctx.Config.CameraFOV.Default
+                lastAppliedFOV = ctx.Config.CameraFOV.Default
+            end
+        end
     end
 
     function Mod.Destroy()
@@ -10497,6 +10519,17 @@ Modules.WalkSpeed = (function()
         if ctx and ctx.Maid then
             ctx.Maid:CleanTask("Signal_HumanoidWalkSpeedProp")
         end
+        -- AUDIT Lot 1 : restaurer la vitesse par defaut et la valeur globale,
+        -- sinon le Stop laissait la vitesse modifiee indefiniment.
+        if ctx then
+            syncGlobalEnvSpeed(ctx.Config.WalkSpeed.Default)
+            local lp = ctx.Env.LocalPlayer
+            local character = lp and lp.Character
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            if humanoid and humanoid.Parent then
+                humanoid.WalkSpeed = ctx.Config.WalkSpeed.Default
+            end
+        end
     end
 
     function Mod.Destroy()
@@ -10531,6 +10564,7 @@ Modules.Noclip = (function()
     local Mod = {}
     local ctx = nil
     local collisionStates = {}
+    local noclipSteppedTick = 0
     local autoLease = {
         active = false,
         ownerModule = nil,
@@ -10570,18 +10604,34 @@ Modules.Noclip = (function()
 
         local RunService = ctx.Services.RunService
         if RunService then
+            local noclipLastCharacter = nil
             ctx.Diag.SafeConnect(ctx.Maid, RunService.Stepped, "Noclip", "SteppedLoop", function()
                 if not ctx.State.Get("noclipEnabled") then return end
                 local lp = ctx.Env.LocalPlayer
                 local character = lp and lp.Character
                 if not character then return end
 
-                for _, part in ipairs(character:GetDescendants()) do
-                    if part:IsA("BasePart") then
-                        if collisionStates[part] == nil then
-                            collisionStates[part] = part.CanCollide
+                -- AUDIT Lot 1 : GetDescendants() complet seulement si le
+                -- personnage a change ; sinon reappliquer sur les pieces deja
+                -- sauvegardees (nouvelle piece = prochain changement de perso,
+                -- ou re-scan toutes les 60 frames en filet de securite).
+                noclipSteppedTick += 1
+                local needRescan = (character ~= noclipLastCharacter) or (noclipSteppedTick % 60 == 0)
+                if needRescan then
+                    noclipLastCharacter = character
+                    for _, part in ipairs(character:GetDescendants()) do
+                        if part:IsA("BasePart") then
+                            if collisionStates[part] == nil then
+                                collisionStates[part] = part.CanCollide
+                            end
+                            part.CanCollide = false
                         end
-                        part.CanCollide = false
+                    end
+                else
+                    for part in pairs(collisionStates) do
+                        if part and part.Parent and part.CanCollide then
+                            part.CanCollide = false
+                        end
                     end
                 end
             end)
@@ -10793,6 +10843,8 @@ Modules.ESP = (function()
             espFolder = nil
         end
         table.clear(espObjects)
+        table.clear(espTextClock)
+        espLastTextAt = 0
     end
 
     local function createESPFolder()
@@ -10923,8 +10975,18 @@ Modules.ESP = (function()
         return nil, nil
     end
 
+    local espTextClock = {} -- cache texte/couleur par joueur (AUDIT Lot 1)
+    local espLastTextAt = 0
+
     local function updatePlayersESP()
         if not ctx.State.Get("espEnabled") or not espFolder then return end
+        -- AUDIT Lot 1 : limitation a ~7 Hz (l'Heartbeat 60fps reconstruisait
+        -- les labels chaque frame). Les HP edits et distance restent fluides
+        -- a 0.15s ; l'apparition/disparition reste immediate (creation ci-dessous
+        -- a chaque appel, mais les appels sont espaces).
+        local nowE = os.clock()
+        if nowE - espLastTextAt < 0.15 then return end
+        espLastTextAt = nowE
         local lp = ctx.Env.LocalPlayer
         local Players = ctx.Services.Players
         if not lp or not Players then return end
@@ -10968,7 +11030,10 @@ Modules.ESP = (function()
                         if mm2Tag then table.insert(tags, "[" .. mm2Tag .. "]") end
                         local tagPrefix = (#tags > 0) and (table.concat(tags, " ") .. " ") or ""
 
-                        objects.label.Text = string.format("%s%s | %.0f studs | HP %d", tagPrefix, target.Name, distance, health)
+                        local newText = string.format("%s%s | %.0f studs | HP %d", tagPrefix, target.Name, distance, health)
+                        if objects.label.Text ~= newText then
+                            objects.label.Text = newText
+                        end
 
                         if target == lockedTarget then
                             objects.highlight.FillColor = Color3.fromRGB(255, 0, 0)
@@ -10995,8 +11060,8 @@ Modules.ESP = (function()
                             objects.label.TextColor3 = C.WHITE
                         end
 
-                        objects.highlight.Enabled = true
-                        objects.billboard.Enabled = true
+                        if not objects.highlight.Enabled then objects.highlight.Enabled = true end
+                        if not objects.billboard.Enabled then objects.billboard.Enabled = true end
                     end
                 elseif objects then
                     if objects.highlight then objects.highlight:Destroy() end
@@ -20219,10 +20284,14 @@ Modules.CheatDetector = (function()
         if ctx and ctx.Maid then
             ctx.Maid:DoCleaning()
         end
-        for uid in pairs(playerConnsByUserId) do
-            cleanPlayerTracking(uid, true)
-        end
+        -- AUDIT Lot 1 : cleanPlayerTracking met les cles a nil -> snapshot des uid
+        -- avant iteration (mutation pendant pairs() = comportement indefini).
+        local uids = {}
+        for uid in pairs(playerConnsByUserId) do table.insert(uids, uid) end
         for uid in pairs(charConnsByUserId) do
+            if playerConnsByUserId[uid] == nil then table.insert(uids, uid) end
+        end
+        for _, uid in ipairs(uids) do
             cleanPlayerTracking(uid, true)
         end
         table.clear(samplesByUserId)
@@ -20290,6 +20359,8 @@ Modules.Respawn = (function()
     end
 
     function Mod.Stop()
+        -- Le nettoyage des connexions Maid est fait par Manager.StopModule ;
+        -- respawnCount est conserve volontairement (compteur de session).
     end
 
     function Mod.Destroy()
