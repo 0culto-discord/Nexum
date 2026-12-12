@@ -535,16 +535,36 @@ Core.Runtime = (function()
     end
 
     function Runtime.Spawn(fn)
+        if type(fn) ~= "function" then
+            return nil
+        end
+    
         local myId = Runtime.GetCurrentId()
         local th
-        th = task.spawn(function()
+    
+        th = task.defer(function()
             if not Runtime.IsCurrentAlive(myId) then
+                if th then
+                    activeThreads[th] = nil
+                end
                 return
             end
-            fn()
-            activeThreads[th] = nil
+    
+            local ok, err = pcall(fn)
+    
+            if th then
+                activeThreads[th] = nil
+            end
+    
+            if not ok then
+                warn("[PlayerControl][Runtime.Spawn] Erreur du thread : " .. tostring(err))
+            end
         end)
-        activeThreads[th] = true
+    
+        if th then
+            activeThreads[th] = true
+        end
+    
         return th
     end
 
