@@ -870,6 +870,11 @@ Core.Environment = (function()
             "Stats",
             "LogService",
             "Lighting",
+        
+            -- Services utilisés par EmotesSystem
+            "CoreGui",
+            "GuiService",
+            "HttpService",
         }
         for _, name in ipairs(requiredServices) do
             safeGetService(name)
