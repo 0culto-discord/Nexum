@@ -8781,1709 +8781,877 @@ Modules.CameraFOV = (function()
     return Mod
 end)()
 
-
 -- ============================================================================
--- 11 | MODULE : INVISIBILITY
--- CAMOUFLAGE LOCAL SANS DEPLACEMENT PHYSIQUE
--- ============================================================================
---
--- Contrat :
---   Init(ctx)                 -> boolean, string?
---   Start()                   -> boolean, string?
---   Stop()                    -> boolean
---   Destroy()                 -> boolean
---   Update(dt)                -> nil
---   SetEnabled(enabled,silent)-> boolean
---   Toggle()                  -> boolean
---   UpdateCharacter(character)-> boolean
---   SuspendMovement(reason)   -> nil
---   ResumeMovement(reason)   -> nil
---   IsDisplacementActive()    -> false
---   GetOriginalCFrame()       -> nil
---   GetStatus()               -> table
---   GetDiagnostics()          -> table
---
--- IMPORTANT :
---   - Aucune modification du CFrame ou des propriétés physiques.
---   - Aucune recherche ou invocation automatique de RemoteEvent.
---   - Transparence locale uniquement.
+-- 11 | MODULE : INVISIBILITY (CAMOUFLAGE IMMÉDIAT & SYNC SERVEUR AUTORISÉE)
 -- ============================================================================
 
 Modules.Invisibility = (function()
-
     local Mod = {}
-
-    -- ------------------------------------------------------------------------
-    -- 1. CONSTANTES ET ETAT INTERNE
-    -- ------------------------------------------------------------------------
-
-    local MODULE_NAME = "Invisibility"
-    local MAX_HISTORY = 60
-    local MAINTENANCE_INTERVAL = 0.25
-    local DEFAULT_ALPHA = 0.88
-
     local ctx = nil
-    local runtimeId = nil
+    local boundRuntimeId = nil
+    local RENDER_RESTORE_NAME = "PlayerControlInvisibilityRestore"
+    local SAFE_ALTITUDE_OFFSET = 50000
+    local MAX_RING_ENTRIES = 40
 
-    local lifecycle = "NEW"
-    local initialized = false
-    local initializing = false
-    local destroyed = false
-    local enabled = false
-
+    local originalTransparency = {}
+    local localHighlight = nil
     local characterRef = nil
     local humanoidRef = nil
     local rootPartRef = nil
-    local localHighlight = nil
-
-    -- Références faibles pour ne pas retenir artificiellement
-    -- les Instances supprimées par le jeu.
-    local originalTransparency = setmetatable({}, {
-        __mode = "k",
-    })
-
-    local suppressReasons = {}
-    local movementSuppressed = false
-
+    local syncRemote = nil
+    local syncMode = "local_only"
+    local lastReplicationError = nil
     local lastAppliedAt = nil
-    local lastMaintenanceAt = 0
-    local lastError = nil
-    local lastOperation = "Created"
+    local movementSuppressed = false
+    local suppressReasons = {}
+    local displacementActive = false
+    local renderRestoreBound = false
+    local originalCFrame = nil
+    local displacementTargetCFrame = nil
+    local originalCameraOffset = nil
+    local originalLinearVelocity = nil
+    local originalAngularVelocity = nil
 
-    local generation = 0
-    local activeCallbacks = 0
-
+    -- Diagnostics détaillés
+    local lastOperationName = "Idle"
+    local lastKnownHealth = nil
     local operationTrace = {}
     local triggeredEvents = {}
-    local anomalies = {}
     local healthHistory = {}
-
+    local anomalies = {}
     local snapshots = {
         beforeActivation = nil,
         afterActivation = nil,
-        beforeDeactivation = nil,
-        afterDeactivation = nil,
-        lastCharacterChange = nil,
+        lastDisplacement = nil,
+        lastRestore = nil,
+    }
+    local collisionAudit = {
+        before = nil,
+        after = nil,
+        modifiedByInvisibility = false,
     }
 
-    local statistics = {
-        initCalls = 0,
-        updateCalls = 0,
-        activationCount = 0,
-        deactivationCount = 0,
-        characterChanges = 0,
-        appliedObjects = 0,
-        restoredObjects = 0,
-        callbackErrors = 0,
-        cleanupErrors = 0,
-        skippedOperations = 0,
-    }
-
-    -- ------------------------------------------------------------------------
-    -- 2. OUTILS DE DIAGNOSTIC
-    -- ------------------------------------------------------------------------
-
-    local function pushHistory(target, entry)
-
-        table.insert(target, entry)
-
-        while #target > MAX_HISTORY do
-            table.remove(target, 1)
+    local function pushRing(tbl, entry)
+        table.insert(tbl, entry)
+        if #tbl > MAX_RING_ENTRIES then
+            table.remove(tbl, 1)
         end
-
     end
 
-    local function safeCall(label, callback, ...)
-
-        if type(callback) ~= "function" then
-            return false, "Invalid callback: " .. tostring(label)
-        end
-
-        local args = table.pack(...)
-
-        local ok, resultA, resultB, resultC = pcall(function()
-            return callback(table.unpack(args, 1, args.n))
-        end)
-
-        if not ok then
-
-            lastError = tostring(resultA)
-            statistics.callbackErrors += 1
-
-            pushHistory(anomalies, {
-                time = os.clock(),
-                type = "CALLBACK_ERROR",
-                operation = tostring(label),
-                error = lastError,
-            })
-
-            if ctx and ctx.Diag then
-                pcall(function()
-                    ctx.Diag.Error(
-                        MODULE_NAME,
-                        "CALLBACK_ERROR",
-                        tostring(label) .. ": " .. lastError
-                    )
-                end)
-            end
-
-            return false, lastError
-        end
-
-        return true, resultA, resultB, resultC
-    end
-
-    local function recordOperation(name, detail)
-
-        lastOperation = tostring(name)
-
-        pushHistory(operationTrace, {
+    local function recordOperation(opName, detail)
+        lastOperationName = tostring(opName)
+        pushRing(operationTrace, {
             time = os.clock(),
-            operation = lastOperation,
+            operation = lastOperationName,
             detail = detail,
-            lifecycle = lifecycle,
-            enabled = enabled,
         })
-
     end
 
-    local function recordEvent(name, detail)
-
-        pushHistory(triggeredEvents, {
-            time = os.clock(),
-            event = tostring(name),
-            detail = detail,
-            lastOperation = lastOperation,
-        })
-
-    end
-
-    local function recordAnomaly(name, detail)
-
-        local entry = {
-            time = os.clock(),
-            type = tostring(name),
-            detail = detail,
-            firstOperationBeforeAnomaly = lastOperation,
-            lifecycle = lifecycle,
-            enabled = enabled,
-        }
-
-        pushHistory(anomalies, entry)
-
-        if ctx and ctx.Diag then
-            pcall(function()
-                ctx.Diag.Warn(
-                    MODULE_NAME,
-                    "ANOMALY",
-                    tostring(name) .. ": " .. tostring(detail),
-                    entry
-                )
-            end)
-        end
-
-    end
-
-    local function setState(key, value)
-
-        if not ctx or not ctx.State then
-            return false
-        end
-
-        local ok, err = pcall(function()
-            ctx.State.Set(key, value)
-        end)
-
-        if not ok then
-            lastError = tostring(err)
-            return false
-        end
-
-        return true
-    end
-
-    local function getState(key)
-
-        if not ctx or not ctx.State then
-            return nil
-        end
-
-        local ok, value = pcall(function()
-            return ctx.State.Get(key)
-        end)
-
-        if not ok then
-            lastError = tostring(value)
-            return nil
-        end
-
-        return value
-    end
-
-    -- ------------------------------------------------------------------------
-    -- 3. VALIDATION DE L'ENVIRONNEMENT
-    -- ------------------------------------------------------------------------
-
-    local function isRuntimeAlive()
-
-        if destroyed or not initialized or not ctx then
-            return false
-        end
-
-        if not runtimeId then
-            return false
-        end
-
-        local ok, alive = pcall(function()
-            return Core.Runtime.IsCurrentAlive(runtimeId)
-        end)
-
-        return ok and alive == true
-    end
-
-    local function getAlpha()
-
-        local alpha = DEFAULT_ALPHA
-
-        if ctx and ctx.Config and ctx.Config.Invisibility then
-            local configured = ctx.Config.Invisibility.Alpha
-
-            if type(configured) == "number" then
-                alpha = configured
-            end
-        end
-
-        return math.clamp(alpha, 0, 1)
-    end
-
-    local function isValidCharacter(character)
-
-        return character ~= nil
-            and character.Parent ~= nil
-            and character:IsA("Model")
-    end
-
-    local function isValidVisualObject(object, character)
-
-        if not object or not character then
-            return false
-        end
-
-        if object.Name == "HumanoidRootPart" then
-            return false
-        end
-
-        if not object.Parent then
-            return false
-        end
-
-        if not object:IsDescendantOf(character) then
-            return false
-        end
-
-        return object:IsA("BasePart")
-            or object:IsA("Decal")
-            or object:IsA("Texture")
-    end
-
-    -- ------------------------------------------------------------------------
-    -- 4. SNAPSHOTS
-    -- ------------------------------------------------------------------------
-
-    local function captureSnapshot(label)
-
-        local character = characterRef
-        local humanoid = humanoidRef
-        local root = rootPartRef
-
-        local totalObjects = 0
-        local trackedObjects = 0
-
-        if character and character.Parent then
-
-            for _, object in ipairs(character:GetDescendants()) do
-
-                if isValidVisualObject(object, character) then
-                    totalObjects += 1
-
-                    if originalTransparency[object] ~= nil then
-                        trackedObjects += 1
-                    end
+    local function countCollidableParts(character)
+        if not character or not character.Parent then return 0, 0 end
+        local collidable, total = 0, 0
+        for _, desc in ipairs(character:GetDescendants()) do
+            if desc:IsA("BasePart") then
+                total += 1
+                if desc.CanCollide then
+                    collidable += 1
                 end
-
             end
+        end
+        return collidable, total
+    end
 
+    local function captureCharacterSnapshot(stageLabel)
+        local Workspace = ctx and ctx.Services.Workspace
+        local lp = ctx and ctx.Env.LocalPlayer
+        local char = characterRef or (lp and lp.Character)
+        local hum = (char and char:FindFirstChildOfClass("Humanoid")) or humanoidRef
+        local root = (char and char:FindFirstChild("HumanoidRootPart")) or rootPartRef
+        local collCount, totalParts = countCollidableParts(char)
+
+        local fpdh = nil
+        if Workspace then
+            pcall(function()
+                fpdh = Workspace.FallenPartsDestroyHeight
+            end)
         end
 
         return {
-            stage = label,
+            stage = stageLabel,
             time = os.clock(),
-
-            lifecycle = lifecycle,
-            enabled = enabled,
-
-            characterExists = isValidCharacter(character),
-            characterName = character and character.Name or nil,
-
-            humanoidExists = humanoid ~= nil and humanoid.Parent ~= nil,
-            humanoidHealth = humanoid and humanoid.Parent and humanoid.Health or nil,
-            humanoidState = humanoid and humanoid.Parent
-                and tostring(humanoid:GetState().Name) or nil,
-
-            rigType = humanoid and humanoid.Parent
-                and tostring(humanoid.RigType.Name) or "N/A",
-
+            characterExists = char ~= nil and char.Parent ~= nil,
+            characterName = char and char.Name or nil,
+            rigType = (hum and hum.Parent) and tostring(hum.RigType.Name) or "N/A",
+            humanoidExists = hum ~= nil and hum.Parent ~= nil,
+            humanoidHealth = (hum and hum.Parent) and hum.Health or nil,
+            humanoidMaxHealth = (hum and hum.Parent) and hum.MaxHealth or nil,
+            humanoidState = (hum and hum.Parent) and tostring(hum:GetState().Name) or "N/A",
+            platformStand = (hum and hum.Parent) and hum.PlatformStand or nil,
+            seatPart = (hum and hum.Parent and hum.SeatPart) and hum.SeatPart.Name or nil,
             rootPartExists = root ~= nil and root.Parent ~= nil,
-            rootPartPosition = root and root.Parent
-                and tostring(root.Position) or nil,
-
-            rootPartAnchored = root and root.Parent
-                and root.Anchored or nil,
-
-            rootPartCanCollide = root and root.Parent
-                and root.CanCollide or nil,
-
-            cameraOffset = humanoid and humanoid.Parent
-                and tostring(humanoid.CameraOffset) or nil,
-
-            totalVisualObjects = totalObjects,
-            trackedVisualObjects = trackedObjects,
-
-            movementSuppressed = movementSuppressed,
-            displacementActive = false,
+            rootPartParent = (root and root.Parent) and root.Parent.Name or nil,
+            rootPartAnchored = (root and root.Parent) and root.Anchored or nil,
+            rootPartCanCollide = (root and root.Parent) and root.CanCollide or nil,
+            collidablePartsCount = collCount,
+            totalBaseParts = totalParts,
+            position = (root and root.Parent) and tostring(root.Position) or nil,
+            velocity = (root and root.Parent) and tostring(root.AssemblyLinearVelocity) or nil,
+            fallenPartsDestroyHeight = fpdh,
+            displacementActive = displacementActive,
         }
-
     end
 
-    -- ------------------------------------------------------------------------
-    -- 5. GESTION DU CAMOUFLAGE
-    -- ------------------------------------------------------------------------
-
-    local function captureOriginalTransparency(object)
-
-        if originalTransparency[object] ~= nil then
-            return originalTransparency[object]
-        end
-
-        local ok, value = pcall(function()
-            return object.Transparency
-        end)
-
-        if not ok or type(value) ~= "number" then
-            return nil
-        end
-
-        originalTransparency[object] = value
-
-        return value
+    local function recordEvent(evtName, detail)
+        pushRing(triggeredEvents, {
+            time = os.clock(),
+            event = evtName,
+            detail = detail,
+            lastOperation = lastOperationName,
+        })
     end
 
-    local function applyObjectCamouflage(object)
-
-        if not isValidVisualObject(object, characterRef) then
-            return false
+    local function recordAnomaly(cause, detail)
+        local snap = captureCharacterSnapshot("onAnomaly")
+        local entry = {
+            time = os.clock(),
+            cause = cause,
+            detail = detail,
+            firstOperationBeforeAnomaly = lastOperationName,
+            snapshot = snap,
+        }
+        pushRing(anomalies, entry)
+        if ctx and ctx.Diag then
+            ctx.Diag.Warn(
+                "Invisibility",
+                "ANOMALY",
+                string.format("%s (%s) | Dernière opération: %s", tostring(cause), tostring(detail), tostring(lastOperationName)),
+                entry
+            )
         end
-
-        local original = captureOriginalTransparency(object)
-
-        if original == nil then
-            return false
-        end
-
-        local target = math.max(original, getAlpha())
-
-        local ok, err = pcall(function()
-
-            if math.abs(object.Transparency - target) > 0.001 then
-                object.Transparency = target
-            end
-
-        end)
-
-        if not ok then
-            recordAnomaly("TransparencyApplyFailed", tostring(err))
-            return false
-        end
-
-        return true
     end
 
-    local function applyCamouflage(character)
+    local function getCamouflageAlpha()
+        return (ctx and ctx.Config.Invisibility and ctx.Config.Invisibility.Alpha) or 0.88
+    end
 
-        if not isValidCharacter(character) then
-            return false, "Invalid character"
+    local function isEligibleVisualObject(object, character)
+        if not object or not object.Parent then return false end
+        if object.Name == "HumanoidRootPart" then return false end
+        if object:IsA("BasePart") or object:IsA("Decal") or object:IsA("Texture") then
+            return character == nil or object:IsDescendantOf(character)
         end
+        return false
+    end
 
-        local applied = 0
-        local failed = 0
+    local function setVisualState(enabled)
+        if not ctx then return end
+        local el = UI.MainMenu.GetElements()
+        local C = ctx.Config.UI.Colors
+        if el.invisibilityButton then
+            el.invisibilityButton.Text = enabled and "INVISIBLE : ON" or "INVISIBLE : OFF"
+            el.invisibilityButton.BackgroundColor3 = enabled and C.GREEN or C.RED
+        end
+    end
+
+    local function setLocalHighlight(enabled)
+        if localHighlight then
+            pcall(function() localHighlight:Destroy() end)
+            localHighlight = nil
+        end
+        if not enabled or not characterRef or not characterRef.Parent then return end
+
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "LocalInvisibilityOutline"
+        highlight.Adornee = characterRef
+        highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+        highlight.FillTransparency = 1
+        highlight.OutlineColor = Color3.fromRGB(90, 235, 220)
+        highlight.OutlineTransparency = 0.48
+        highlight.Parent = characterRef
+        Core.Runtime.TagInstance(highlight)
+        localHighlight = highlight
+    end
+
+    local function applyCamouflageNow(character)
+        if not character or not character.Parent then return 0 end
+        local alpha = getCamouflageAlpha()
+        local appliedCount = 0
 
         for _, object in ipairs(character:GetDescendants()) do
-
-            if isValidVisualObject(object, character) then
-
-                if applyObjectCamouflage(object) then
-                    applied += 1
-                else
-                    failed += 1
+            if isEligibleVisualObject(object, character) then
+                if originalTransparency[object] == nil then
+                    local attrOrig = object:GetAttribute("PC_OrigTransparency")
+                    if type(attrOrig) == "number" then
+                        originalTransparency[object] = attrOrig
+                    else
+                        originalTransparency[object] = object.Transparency
+                        pcall(function()
+                            object:SetAttribute("PC_OrigTransparency", object.Transparency)
+                        end)
+                    end
                 end
-
+                local orig = originalTransparency[object] or 0
+                local targetTrans = math.max(orig, alpha)
+                if math.abs(object.Transparency - targetTrans) > 0.005 then
+                    object.Transparency = targetTrans
+                end
+                appliedCount += 1
             end
-
-        end
-
-        statistics.appliedObjects = applied
-        lastAppliedAt = os.clock()
-
-        return failed == 0, {
-            applied = applied,
-            failed = failed,
-        }
-
-    end
-
-    local function restoreObjectTransparency(object)
-
-        local original = originalTransparency[object]
-
-        if original == nil then
-            return true
-        end
-
-        if not object then
-            originalTransparency[object] = nil
-            return true
-        end
-
-        local ok, err = pcall(function()
-
-            if object.Parent then
-                object.Transparency = original
-            end
-
-        end)
-
-        originalTransparency[object] = nil
-
-        if not ok then
-            recordAnomaly("TransparencyRestoreFailed", tostring(err))
-            return false
-        end
-
-        statistics.restoredObjects += 1
-
-        return true
-    end
-
-    local function restoreCamouflage()
-
-        recordOperation(
-            "RestoreCamouflage",
-            "Restauration des transparences originales"
-        )
-
-        local restored = 0
-        local failed = 0
-
-        for object in pairs(originalTransparency) do
-
-            if restoreObjectTransparency(object) then
-                restored += 1
-            else
-                failed += 1
-            end
-
-        end
-
-        if characterRef and characterRef.Parent then
-
-            pcall(function()
-                characterRef:SetAttribute(
-                    "PC_LocalInvisibilityActive",
-                    nil
-                )
-            end)
-
-        end
-
-        return failed == 0, {
-            restored = restored,
-            failed = failed,
-        }
-
-    end
-
-    -- ------------------------------------------------------------------------
-    -- 6. EFFET VISUEL LOCAL
-    -- ------------------------------------------------------------------------
-
-    local function destroyHighlight()
-
-        if not localHighlight then
-            return true
-        end
-
-        local oldHighlight = localHighlight
-        localHighlight = nil
-
-        local ok, err = pcall(function()
-            oldHighlight:Destroy()
-        end)
-
-        if not ok then
-            statistics.cleanupErrors += 1
-            lastError = tostring(err)
-            return false
-        end
-
-        return true
-    end
-
-    local function createHighlight()
-
-        destroyHighlight()
-
-        if not isValidCharacter(characterRef) then
-            return false
-        end
-
-        local ok, result = pcall(function()
-
-            local highlight = Instance.new("Highlight")
-
-            highlight.Name = "LocalInvisibilityOutline"
-            highlight.Adornee = characterRef
-            highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-
-            highlight.FillTransparency = 1
-            highlight.OutlineColor = Color3.fromRGB(90, 235, 220)
-            highlight.OutlineTransparency = 0.48
-
-            highlight.Parent = characterRef
-
-            Core.Runtime.TagInstance(highlight)
-
-            return highlight
-
-        end)
-
-        if not ok then
-            recordAnomaly("HighlightCreationFailed", tostring(result))
-            return false
-        end
-
-        localHighlight = result
-
-        return true
-    end
-
-    local function updateVisualState()
-
-        if not ctx then
-            return
-        end
-
-        local ok, elements = pcall(function()
-            return UI.MainMenu.GetElements()
-        end)
-
-        if not ok or type(elements) ~= "table" then
-            return
-        end
-
-        local button = elements.invisibilityButton
-
-        if not button or not button.Parent then
-            return
-        end
-
-        local colors = ctx.Config
-            and ctx.Config.UI
-            and ctx.Config.UI.Colors
-
-        if not colors then
-            return
         end
 
         pcall(function()
-
-            button.Text = enabled
-                and "INVISIBLE : ON"
-                or "INVISIBLE : OFF"
-
-            button.BackgroundColor3 = enabled
-                and colors.GREEN
-                or colors.RED
-
+            character:SetAttribute("PC_LocalInvisibilityActive", true)
         end)
-
+        lastAppliedAt = os.clock()
+        return appliedCount
     end
 
-    -- ------------------------------------------------------------------------
-    -- 7. CONNEXIONS ET OBSERVATEURS
-    -- ------------------------------------------------------------------------
-
-    local function cleanTask(key)
-
-        if not ctx or not ctx.Maid then
-            return
-        end
-
-        local ok, err = pcall(function()
-            ctx.Maid:CleanTask(key)
-        end)
-
-        if not ok then
-            statistics.cleanupErrors += 1
-            lastError = tostring(err)
-        end
-
-    end
-
-    local function safeConnect(signal, key, callback)
-
-        if not ctx or not ctx.Maid or not ctx.Diag then
-            return false
-        end
-
-        if not signal then
-            recordAnomaly("MissingSignal", key)
-            return false
-        end
-
-        local callbackGeneration = generation
-
-        local ok, result = pcall(function()
-
-            return ctx.Diag.SafeConnect(
-                ctx.Maid,
-                signal,
-                MODULE_NAME,
-                key,
-                function(...)
-
-                    if destroyed or callbackGeneration ~= generation then
-                        return
-                    end
-
-                    if not isRuntimeAlive() then
-                        return
-                    end
-
-                    activeCallbacks += 1
-
-                    local success, err = safeCall(
-                        "Signal:" .. key,
-                        callback,
-                        ...
-                    )
-
-                    activeCallbacks -= 1
-
-                    if not success then
-                        lastError = tostring(err)
-                    end
-
-                end
-            )
-
-        end)
-
-        if not ok then
-            recordAnomaly("ConnectionFailed", tostring(result))
-            return false
-        end
-
-        return true
-    end
-
-    local function clearCharacterWatchers()
-
-        local keys = {
-            "Signal_InvisHealthChanged",
-            "Signal_InvisStateChanged",
-            "Signal_InvisDied",
-            "Signal_InvisRootAncestry",
-            "Signal_InvisDescAdded",
-            "Signal_InvisDescRemoved",
-        }
-
-        for _, key in ipairs(keys) do
-            cleanTask(key)
-        end
-
-    end
-
-    local function bindCharacterWatchers(character)
-
-        clearCharacterWatchers()
-
-        if not isValidCharacter(character) then
-            return false
-        end
-
-        local humanoid = character:FindFirstChildOfClass("Humanoid")
-        local root = character:FindFirstChild("HumanoidRootPart")
-
-        if humanoid then
-
-            lastKnownHealth = humanoid.Health
-
-            safeConnect(
-                humanoid.HealthChanged,
-                "InvisHealthChanged",
-                function(newHealth)
-
-                    local previous = lastKnownHealth
-                    lastKnownHealth = newHealth
-
-                    if not enabled then
-                        return
-                    end
-
-                    pushHistory(healthHistory, {
-                        time = os.clock(),
-                        previousHealth = previous,
-                        newHealth = newHealth,
-                        lastOperation = lastOperation,
-                    })
-
-                    if previous and newHealth < previous then
-                        recordAnomaly(
-                            "HealthDropped",
-                            tostring(previous) .. " -> " .. tostring(newHealth)
-                        )
-                    end
-
-                end
-            )
-
-            safeConnect(
-                humanoid.StateChanged,
-                "InvisStateChanged",
-                function(oldState, newState)
-
-                    if not enabled then
-                        return
-                    end
-
-                    recordEvent(
-                        "Humanoid.StateChanged",
-                        tostring(oldState.Name) .. " -> " .. tostring(newState.Name)
-                    )
-
-                    if newState == Enum.HumanoidStateType.Dead then
-                        recordAnomaly("HumanoidDead", tostring(newState.Name))
-                        Mod.SetEnabled(false, true)
-                    end
-
-                end
-            )
-
-            safeConnect(
-                humanoid.Died,
-                "InvisDied",
-                function()
-
-                    recordEvent("Humanoid.Died", "Personnage mort")
-
-                    if enabled then
-                        recordAnomaly("HumanoidDied", "Camouflage désactivé")
-                        Mod.SetEnabled(false, true)
-                    end
-
-                end
-            )
-
-        end
-
-        if root then
-
-            safeConnect(
-                root.AncestryChanged,
-                "InvisRootAncestry",
-                function(_, newParent)
-
-                    if newParent == nil then
-                        recordAnomaly(
-                            "RootPartRemoved",
-                            "HumanoidRootPart détaché"
-                        )
-                    end
-
-                end
-            )
-
-        end
-
-        safeConnect(
-            character.DescendantAdded,
-            "InvisDescAdded",
-            function(object)
-
-                if not isValidVisualObject(object, character) then
-                    return
-                end
-
-                if enabled then
-                    applyObjectCamouflage(object)
-                end
-
+    local function restoreCamouflageNow()
+        recordOperation("restoreCamouflageNow", "Restauration transparence locale")
+        for object, orig in pairs(originalTransparency) do
+            if object and object.Parent then
+                pcall(function()
+                    object.Transparency = orig
+                    object:SetAttribute("PC_OrigTransparency", nil)
+                end)
             end
-        )
-
-        safeConnect(
-            character.DescendantRemoving,
-            "InvisDescRemoved",
-            function(object)
-
-                if originalTransparency[object] ~= nil then
-                    restoreObjectTransparency(object)
-                end
-
-            end
-        )
-
-        return true
-    end
-
-    -- ------------------------------------------------------------------------
-    -- 8. GESTION DU PERSONNAGE
-    -- ------------------------------------------------------------------------
-
-    local function bindCharacter(character)
-
-        if not isValidCharacter(character) then
-            return false, "Invalid character"
         end
-
-        if characterRef == character then
-            return true
-        end
-
-        local previousCharacter = characterRef
-
-        if enabled and previousCharacter then
-            restoreCamouflage()
-        end
-
-        clearCharacterWatchers()
-        destroyHighlight()
-
-        characterRef = character
-        humanoidRef = character:FindFirstChildOfClass("Humanoid")
-        rootPartRef = character:FindFirstChild("HumanoidRootPart")
-
         table.clear(originalTransparency)
 
-        statistics.characterChanges += 1
+        if characterRef and characterRef.Parent then
+            for _, object in ipairs(characterRef:GetDescendants()) do
+                local attrOrig = object:GetAttribute("PC_OrigTransparency")
+                if type(attrOrig) == "number" then
+                    pcall(function()
+                        object.Transparency = attrOrig
+                        object:SetAttribute("PC_OrigTransparency", nil)
+                    end)
+                end
+            end
+            pcall(function()
+                characterRef:SetAttribute("PC_LocalInvisibilityActive", nil)
+            end)
+        end
+    end
 
-        snapshots.lastCharacterChange = captureSnapshot(
-            "CharacterChanged"
-        )
-
-        bindCharacterWatchers(character)
-
-        if enabled then
-
-            if not humanoidRef or not rootPartRef then
-                recordAnomaly(
-                    "CharacterIncomplete",
-                    "Humanoid ou HumanoidRootPart indisponible"
-                )
+    local function restoreDisplacementNow()
+        if displacementActive then
+            recordOperation("restoreDisplacementNow", "Restauration position et caméra avant rendu")
+            if rootPartRef and rootPartRef.Parent and originalCFrame then
+                local matchesTarget = displacementTargetCFrame ~= nil
+                    and (rootPartRef.Position - displacementTargetCFrame.Position).Magnitude < 250
+                if matchesTarget then
+                    pcall(function()
+                        rootPartRef.CFrame = originalCFrame
+                        if originalLinearVelocity then
+                            rootPartRef.AssemblyLinearVelocity = originalLinearVelocity
+                        end
+                        if originalAngularVelocity then
+                            rootPartRef.AssemblyAngularVelocity = originalAngularVelocity
+                        end
+                    end)
+                else
+                    recordAnomaly(
+                        "DisplacementDrift",
+                        string.format(
+                            "Position HRP décalée par rapport à la cible temporaire (dist=%s)",
+                            displacementTargetCFrame and tostring((rootPartRef.Position - displacementTargetCFrame.Position).Magnitude) or "nil"
+                        )
+                    )
+                end
+            elseif originalCFrame then
+                recordAnomaly("RootPartMissingOnRestore", "HumanoidRootPart absent ou détruit avant restauration")
             end
 
-            applyCamouflage(character)
-            createHighlight()
+            if humanoidRef and humanoidRef.Parent and originalCameraOffset then
+                pcall(function()
+                    humanoidRef.CameraOffset = originalCameraOffset
+                end)
+            end
 
+            snapshots.lastRestore = captureCharacterSnapshot("afterRestore")
         end
 
-        recordEvent("CharacterBound", character.Name)
-
-        return true
+        displacementActive = false
+        originalCFrame = nil
+        displacementTargetCFrame = nil
+        originalCameraOffset = nil
+        originalLinearVelocity = nil
+        originalAngularVelocity = nil
+        if ctx and ctx.State then
+            ctx.State.Set("invisibilityDisplacementActive", false)
+            ctx.State.Set("invisibilityOriginalCFrame", nil)
+        end
     end
 
-    local function ensureCharacterReferences()
-
-        if not ctx or not ctx.Env or not ctx.Env.LocalPlayer then
-            return false
+    local function unbindRenderRestore()
+        if ctx and ctx.Maid then
+            ctx.Maid:CleanTask("Signal_InvisRenderRestoreFallback")
         end
-
-        local player = ctx.Env.LocalPlayer
-        local character = player.Character
-
-        if not isValidCharacter(character) then
-            return false
+        local RunService = ctx and ctx.Services.RunService
+        if renderRestoreBound and RunService then
+            pcall(function()
+                RunService:UnbindFromRenderStep(RENDER_RESTORE_NAME)
+            end)
         end
-
-        if characterRef ~= character then
-            bindCharacter(character)
-        end
-
-        humanoidRef = character:FindFirstChildOfClass("Humanoid")
-        rootPartRef = character:FindFirstChild("HumanoidRootPart")
-
-        return humanoidRef ~= nil
-            and humanoidRef.Parent ~= nil
-            and rootPartRef ~= nil
-            and rootPartRef.Parent ~= nil
+        renderRestoreBound = false
     end
 
-    function Mod.UpdateCharacter(character)
+    local function bindRenderRestore()
+        if renderRestoreBound then return end
+        local RunService = ctx and ctx.Services.RunService
+        if not RunService then return end
 
-        if destroyed or not initialized then
-            return false
+        local myRuntimeId = boundRuntimeId
+        if ctx.Env.Capabilities.Optional.BindToRenderStep then
+            pcall(function()
+                RunService:UnbindFromRenderStep(RENDER_RESTORE_NAME)
+            end)
+            Core.Runtime.RegisterRenderStep(RENDER_RESTORE_NAME)
+            local okBind = pcall(function()
+                RunService:BindToRenderStep(RENDER_RESTORE_NAME, Enum.RenderPriority.First.Value, function()
+                    if not Core.Runtime.IsCurrentAlive(myRuntimeId) then
+                        pcall(function() RunService:UnbindFromRenderStep(RENDER_RESTORE_NAME) end)
+                        renderRestoreBound = false
+                        return
+                    end
+                    if displacementActive then
+                        restoreDisplacementNow()
+                    end
+                end)
+            end)
+            if okBind then
+                renderRestoreBound = true
+                return
+            end
         end
 
-        if not isValidCharacter(character) then
-            return false
-        end
-
-        local player = ctx.Env.LocalPlayer
-
-        if not player or player.Character ~= character then
-            recordAnomaly(
-                "CharacterUpdateRejected",
-                "Le personnage ne correspond pas au LocalPlayer actuel"
-            )
-            return false
-        end
-
-        local currentGeneration = generation
-
-        local humanoid = character:FindFirstChildOfClass("Humanoid")
-            or character:WaitForChild("Humanoid", 10)
-
-        local root = character:FindFirstChild("HumanoidRootPart")
-            or character:WaitForChild("HumanoidRootPart", 10)
-
-        if destroyed or currentGeneration ~= generation then
-            return false
-        end
-
-        if player.Character ~= character or not character.Parent then
-            return false
-        end
-
-        if not humanoid or not root then
-            recordAnomaly(
-                "CharacterIncomplete",
-                "Humanoid ou HumanoidRootPart absent après attente"
-            )
-            return false
-        end
-
-        local ok, err = bindCharacter(character)
-
-        if not ok then
-            recordAnomaly("CharacterBindingFailed", tostring(err))
-            return false
-        end
-
-        humanoidRef = humanoid
-        rootPartRef = root
-
-        if enabled then
-            applyCamouflage(character)
-            createHighlight()
-        end
-
-        return true
+        ctx.Diag.SafeConnect(ctx.Maid, RunService.RenderStepped, "Invisibility", "InvisRenderRestoreFallback", function()
+            if displacementActive then
+                restoreDisplacementNow()
+            end
+        end)
+        renderRestoreBound = true
     end
 
-    -- ------------------------------------------------------------------------
-    -- 9. COMPATIBILITE AVEC LES AUTRES MODULES
-    -- ------------------------------------------------------------------------
-
-    function Mod.SuspendMovement(reason)
-
-        local key = tostring(reason or "default")
-
-        suppressReasons[key] = true
-        movementSuppressed = true
-
-        recordEvent("MovementSuppressed", key)
-
-    end
-
-    function Mod.ResumeMovement(reason)
-
-        local key = tostring(reason or "default")
-
-        suppressReasons[key] = nil
-
-        movementSuppressed = false
-
+    local function refreshSuppression()
+        local suppressed = false
         for _, active in pairs(suppressReasons) do
             if active then
-                movementSuppressed = true
+                suppressed = true
                 break
             end
         end
+        movementSuppressed = suppressed
 
-        recordEvent("MovementResumed", key)
-
+        if movementSuppressed and displacementActive then
+            restoreDisplacementNow()
+        end
     end
 
-    -- Ces deux méthodes sont conservées pour compatibilité.
-    -- Le nouveau module ne déplace jamais le personnage.
-
-    function Mod.IsDisplacementActive()
-        return false
-    end
-
-    function Mod.GetOriginalCFrame()
+    local function findAuthorizedRemote()
+        local ReplicatedStorage = ctx and ctx.Services.ReplicatedStorage
+        if not ReplicatedStorage then return nil end
+        local names = (ctx.Config.Invisibility and ctx.Config.Invisibility.RemoteNames) or {}
+        for _, name in ipairs(names) do
+            local candidate = ReplicatedStorage:FindFirstChild(name, true)
+            if candidate and candidate:IsA("RemoteEvent") then
+                return candidate
+            end
+        end
+        for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+            if desc:IsA("RemoteEvent") and desc:GetAttribute("PlayerControlInvisibilitySync") == true then
+                return desc
+            end
+        end
         return nil
     end
 
-    -- ------------------------------------------------------------------------
-    -- 10. ACTIVATION ET DESACTIVATION
-    -- ------------------------------------------------------------------------
+    local function notifyServerVisibility(enabled)
+        if syncRemote and syncRemote.Parent then
+            local ok, err = pcall(function()
+                syncRemote:FireServer(enabled)
+            end)
+            if ok then
+                syncMode = "server_replicated_authorized"
+                lastReplicationError = nil
+            else
+                syncMode = "replication_error"
+                lastReplicationError = tostring(err)
+            end
+        else
+            syncMode = "local_only"
+        end
+    end
 
-    function Mod.SetEnabled(targetEnabled, silent)
+    local function clearCharacterDiagnosticWatchers()
+        if not ctx or not ctx.Maid then return end
+        ctx.Maid:CleanTask("Signal_InvisHealthChanged")
+        ctx.Maid:CleanTask("Signal_InvisStateChanged")
+        ctx.Maid:CleanTask("Signal_InvisDied")
+        ctx.Maid:CleanTask("Signal_InvisRootAncestry")
+        ctx.Maid:CleanTask("Signal_InvisRootCollide")
+    end
 
-        if not initialized or destroyed or not ctx then
+    local function bindCharacterHealthAndStateWatch(character)
+        clearCharacterDiagnosticWatchers()
+        if not ctx or not ctx.Maid or not character or not character.Parent then return end
+
+        local hum = character:FindFirstChildOfClass("Humanoid")
+        local root = character:FindFirstChild("HumanoidRootPart")
+
+        if hum then
+            lastKnownHealth = hum.Health
+            ctx.Diag.SafeConnect(ctx.Maid, hum.HealthChanged, "Invisibility", "InvisHealthChanged", function(newHealth)
+                local prev = lastKnownHealth
+                lastKnownHealth = newHealth
+                if ctx.State.Get("invisibilityEnabled") == true then
+                    pushRing(healthHistory, {
+                        time = os.clock(),
+                        previousHealth = prev,
+                        newHealth = newHealth,
+                        lastOperation = lastOperationName,
+                        displacementActive = displacementActive,
+                    })
+                    recordEvent("Humanoid.HealthChanged", string.format("%.2f -> %.2f", tonumber(prev or 0), tonumber(newHealth or 0)))
+                    if prev ~= nil and newHealth < prev then
+                        recordAnomaly("HealthDroppedWhileInvisible", string.format("%.2f -> %.2f", prev, newHealth))
+                    end
+                end
+            end)
+
+            ctx.Diag.SafeConnect(ctx.Maid, hum.StateChanged, "Invisibility", "InvisStateChanged", function(oldState, newState)
+                if ctx.State.Get("invisibilityEnabled") == true then
+                    recordEvent("Humanoid.StateChanged", string.format("%s -> %s", tostring(oldState.Name), tostring(newState.Name)))
+                    if newState == Enum.HumanoidStateType.Dead or newState == Enum.HumanoidStateType.FallingDown then
+                        recordAnomaly("CriticalHumanoidState", tostring(oldState.Name) .. " -> " .. tostring(newState.Name))
+                    end
+                end
+            end)
+
+            ctx.Diag.SafeConnect(ctx.Maid, hum.Died, "Invisibility", "InvisDied", function()
+                if ctx.State.Get("invisibilityEnabled") == true then
+                    recordEvent("Humanoid.Died", "Mort détectée pendant l'invisibilité")
+                    recordAnomaly("HumanoidDied", "Mort pendant invisibilité active")
+                    restoreDisplacementNow()
+                    unbindRenderRestore()
+                end
+            end)
+        end
+
+        if root then
+            ctx.Diag.SafeConnect(ctx.Maid, root.AncestryChanged, "Invisibility", "InvisRootAncestry", function(_, newParent)
+                if ctx.State.Get("invisibilityEnabled") == true and newParent == nil then
+                    recordEvent("HumanoidRootPart.AncestryChanged", "Parent=nil")
+                    recordAnomaly("RootPartDestroyed", "HumanoidRootPart détaché (Parent=nil)")
+                end
+            end)
+
+            ctx.Diag.SafeConnect(ctx.Maid, root:GetPropertyChangedSignal("CanCollide"), "Invisibility", "InvisRootCollide", function()
+                if ctx.State.Get("invisibilityEnabled") == true then
+                    recordEvent("HumanoidRootPart.CanCollide", tostring(root.CanCollide))
+                end
+            end)
+        end
+    end
+
+    local function bindCharacterDescendantWatch(character)
+        if not ctx or not ctx.Maid then return end
+        ctx.Maid:CleanTask("Signal_InvisDescAdded")
+        ctx.Maid:CleanTask("Signal_InvisDescRemoved")
+        if not character or not character.Parent then return end
+
+        ctx.Diag.SafeConnect(ctx.Maid, character.DescendantAdded, "Invisibility", "InvisDescAdded", function(desc)
+            if not isEligibleVisualObject(desc, character) then return end
+            if originalTransparency[desc] == nil then
+                local attrOrig = desc:GetAttribute("PC_OrigTransparency")
+                originalTransparency[desc] = (type(attrOrig) == "number") and attrOrig or desc.Transparency
+                pcall(function()
+                    desc:SetAttribute("PC_OrigTransparency", originalTransparency[desc])
+                end)
+            end
+            if ctx.State.Get("invisibilityEnabled") == true then
+                desc.Transparency = math.max(originalTransparency[desc] or 0, getCamouflageAlpha())
+            end
+        end)
+
+        ctx.Diag.SafeConnect(ctx.Maid, character.DescendantRemoving, "Invisibility", "InvisDescRemoved", function(desc)
+            local orig = originalTransparency[desc]
+            originalTransparency[desc] = nil
+            if orig ~= nil and desc and desc.Parent ~= nil then
+                pcall(function()
+                    desc.Transparency = orig
+                    desc:SetAttribute("PC_OrigTransparency", nil)
+                end)
+            end
+        end)
+    end
+
+    local function ensureCharacterRefs(allowShortWait)
+        local lp = ctx and ctx.Env.LocalPlayer
+        local char = lp and lp.Character
+        if not char or not char.Parent then
             return false
         end
 
-        targetEnabled = targetEnabled == true
-
-        if targetEnabled == enabled then
-            updateVisualState()
-            return enabled
+        if characterRef ~= char then
+            characterRef = char
+            table.clear(originalTransparency)
+            bindCharacterDescendantWatch(char)
+            bindCharacterHealthAndStateWatch(char)
         end
 
-        if targetEnabled then
+        local prevHum = humanoidRef
+        local prevRoot = rootPartRef
+        humanoidRef = char:FindFirstChildOfClass("Humanoid")
+        rootPartRef = char:FindFirstChild("HumanoidRootPart")
 
-            recordOperation(
-                "SetEnabled",
-                "Activation du camouflage local"
-            )
+        if allowShortWait and (not humanoidRef or not rootPartRef) then
+            if not humanoidRef then
+                humanoidRef = char:WaitForChild("Humanoid", 2)
+            end
+            if not rootPartRef then
+                rootPartRef = char:WaitForChild("HumanoidRootPart", 2)
+            end
+        end
 
-            if not ensureCharacterReferences() then
+        if (humanoidRef ~= prevHum or rootPartRef ~= prevRoot) and humanoidRef and rootPartRef then
+            bindCharacterHealthAndStateWatch(char)
+        end
 
-                recordAnomaly(
-                    "ActivationRejected",
-                    "Personnage incomplet ou indisponible"
-                )
+        return characterRef ~= nil and characterRef.Parent ~= nil
+            and humanoidRef ~= nil and humanoidRef.Parent ~= nil
+            and rootPartRef ~= nil and rootPartRef.Parent ~= nil
+    end
 
-                setState("invisibilityEnabled", false)
-                enabled = false
-                updateVisualState()
+    function Mod.UpdateCharacter(character)
+        if not character or not character.Parent then return end
+        characterRef = character
+        table.clear(originalTransparency)
+        local hum = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 10)
+        local root = character:FindFirstChild("HumanoidRootPart") or character:WaitForChild("HumanoidRootPart", 10)
+        if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
+        local lp = ctx.Env.LocalPlayer
+        if not lp or lp.Character ~= character or not character.Parent then return end
+        humanoidRef = hum
+        rootPartRef = root
+        bindCharacterDescendantWatch(character)
+        bindCharacterHealthAndStateWatch(character)
+        if ctx.State.Get("invisibilityEnabled") == true then
+            applyCamouflageNow(character)
+            setLocalHighlight(true)
+        end
+    end
 
+    function Mod.SuspendMovement(reason)
+        suppressReasons[reason or "default"] = true
+        refreshSuppression()
+    end
+
+    function Mod.ResumeMovement(reason)
+        suppressReasons[reason or "default"] = nil
+        refreshSuppression()
+    end
+
+    function Mod.IsDisplacementActive()
+        return displacementActive
+    end
+
+    function Mod.GetOriginalCFrame()
+        return originalCFrame
+    end
+
+    function Mod.SetEnabled(enabled, silent)
+        if not ctx then return false end
+        local targetState = (enabled == true)
+
+        if targetState then
+            recordOperation("SetEnabled(true):CheckRefs", "Vérification des références avant activation")
+            if not ensureCharacterRefs(false) then
+                recordAnomaly("ActivationAborted", "Personnage, Humanoid ou HumanoidRootPart indisponible")
+                ctx.State.Set("invisibilityEnabled", false)
+                setVisualState(false)
                 return false
             end
 
-            snapshots.beforeActivation = captureSnapshot(
-                "BeforeActivation"
-            )
+            snapshots.beforeActivation = captureCharacterSnapshot("beforeActivation")
+            local beforeColCount, beforeTotal = countCollidableParts(characterRef)
+            collisionAudit.before = {
+                collidablePartsCount = beforeColCount,
+                totalBaseParts = beforeTotal,
+                rootCanCollide = rootPartRef and rootPartRef.CanCollide or nil,
+            }
+            recordEvent("Invisibility.Activating", string.format("Pos=%s Rig=%s", tostring(snapshots.beforeActivation.position), tostring(snapshots.beforeActivation.rigType)))
 
-            enabled = true
-            setState("invisibilityEnabled", true)
+            ctx.State.Set("invisibilityEnabled", true)
+            recordOperation("SetEnabled(true):ApplyCamouflage", "Application de la transparence locale")
+            applyCamouflageNow(characterRef)
+            setLocalHighlight(true)
+            setVisualState(true)
+            bindRenderRestore()
+            notifyServerVisibility(true)
 
-            local ok, result = applyCamouflage(characterRef)
+            snapshots.afterActivation = captureCharacterSnapshot("afterActivation")
+            local afterColCount, afterTotal = countCollidableParts(characterRef)
+            collisionAudit.after = {
+                collidablePartsCount = afterColCount,
+                totalBaseParts = afterTotal,
+                rootCanCollide = rootPartRef and rootPartRef.CanCollide or nil,
+            }
+            collisionAudit.modifiedByInvisibility = (beforeColCount ~= afterColCount)
+                or (collisionAudit.before.rootCanCollide ~= collisionAudit.after.rootCanCollide)
+            recordEvent("Invisibility.Activated", string.format("Pos=%s Health=%s", tostring(snapshots.afterActivation.position), tostring(snapshots.afterActivation.humanoidHealth)))
 
-            if not ok then
-
-                recordAnomaly(
-                    "PartialCamouflage",
-                    result
-                )
-
+            if not silent then
+                UI.Feedback.CyberFeedback("invisibilityOn", "CAMOUFLAGE ACTIVÉ", Color3.fromRGB(70, 235, 190))
             end
-
-            createHighlight()
-
-            pcall(function()
-                characterRef:SetAttribute(
-                    "PC_LocalInvisibilityActive",
-                    true
-                )
-            end)
-
-            snapshots.afterActivation = captureSnapshot(
-                "AfterActivation"
-            )
-
-            statistics.activationCount += 1
-
-            updateVisualState()
-
-            recordEvent(
-                "InvisibilityEnabled",
-                result
-            )
-
-            if not silent and UI.Feedback then
-
-                safeCall(
-                    "CyberFeedbackOn",
-                    UI.Feedback.CyberFeedback,
-                    "invisibilityOn",
-                    "CAMOUFLAGE LOCAL ACTIVÉ",
-                    Color3.fromRGB(70, 235, 190)
-                )
-
-            end
-
             return true
-
+        else
+            local wasActive = ctx.State.Get("invisibilityEnabled") == true
+            recordOperation("SetEnabled(false)", "Désactivation de l'invisibilité")
+            ctx.State.Set("invisibilityEnabled", false)
+            restoreDisplacementNow()
+            unbindRenderRestore()
+            restoreCamouflageNow()
+            setLocalHighlight(false)
+            setVisualState(false)
+            if wasActive then
+                recordEvent("Invisibility.Deactivated", "Désactivation propre")
+                notifyServerVisibility(false)
+                if not silent then
+                    UI.Feedback.CyberFeedback("invisibilityOff", "CAMOUFLAGE DÉSACTIVÉ", Color3.fromRGB(70, 235, 190))
+                end
+            end
+            return false
         end
-
-        -- Désactivation
-
-        recordOperation(
-            "SetEnabled",
-            "Désactivation du camouflage local"
-        )
-
-        snapshots.beforeDeactivation = captureSnapshot(
-            "BeforeDeactivation"
-        )
-
-        enabled = false
-        setState("invisibilityEnabled", false)
-
-        local ok, result = restoreCamouflage()
-
-        destroyHighlight()
-
-        if characterRef and characterRef.Parent then
-
-            pcall(function()
-                characterRef:SetAttribute(
-                    "PC_LocalInvisibilityActive",
-                    nil
-                )
-            end)
-
-        end
-
-        snapshots.afterDeactivation = captureSnapshot(
-            "AfterDeactivation"
-        )
-
-        statistics.deactivationCount += 1
-
-        updateVisualState()
-
-        recordEvent(
-            "InvisibilityDisabled",
-            result
-        )
-
-        if not ok then
-            recordAnomaly("PartialRestore", result)
-        end
-
-        if not silent and UI.Feedback then
-
-            safeCall(
-                "CyberFeedbackOff",
-                UI.Feedback.CyberFeedback,
-                "invisibilityOff",
-                "CAMOUFLAGE LOCAL DÉSACTIVÉ",
-                Color3.fromRGB(70, 235, 190)
-            )
-
-        end
-
-        return false
     end
 
     function Mod.Toggle()
-
-        if not initialized or destroyed then
-            return false
-        end
-
-        return Mod.SetEnabled(not enabled, false)
-
+        if not ctx then return false end
+        local nextVal = not (ctx.State.Get("invisibilityEnabled") == true)
+        return Mod.SetEnabled(nextVal, false)
     end
 
     function Mod.Stop()
-
-        if not initialized then
-            return true
-        end
-
-        Mod.SetEnabled(false, true)
-
-        lifecycle = "STOPPED"
-
-        return true
+        if not ctx then return end
+        Mod.SetEnabled(false, false)
     end
 
-    -- ------------------------------------------------------------------------
-    -- 11. MAINTENANCE PERIODIQUE
-    -- ------------------------------------------------------------------------
+    function Mod.Update()
+        if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
+        local enabled = ctx.State.Get("invisibilityEnabled") == true
+        if not enabled then return end
 
-    function Mod.Update(dt)
-
-        if not isRuntimeAlive() or not enabled then
+        if not ensureCharacterRefs(false) then
             return
         end
 
-        statistics.updateCalls += 1
+        recordOperation("Update:ApplyCamouflage", "Maintien transparence locale")
+        applyCamouflageNow(characterRef)
+        if not localHighlight or not localHighlight.Parent or localHighlight.Adornee ~= characterRef then
+            setLocalHighlight(true)
+        end
 
-        local now = os.clock()
-
-        if now - lastMaintenanceAt < MAINTENANCE_INTERVAL then
+        if movementSuppressed or displacementActive then
             return
         end
 
-        lastMaintenanceAt = now
-
-        if not ensureCharacterReferences() then
-            recordAnomaly(
-                "CharacterUnavailable",
-                "Références du personnage indisponibles"
-            )
+        local rootPart = rootPartRef
+        local humanoid = humanoidRef
+        if not rootPart or not rootPart.Parent or not humanoid or not humanoid.Parent then
+            return
+        end
+        if humanoid.Health <= 0 or rootPart.Anchored or humanoid.SeatPart ~= nil then
             return
         end
 
-        -- Réapplique le camouflage uniquement si nécessaire.
-        -- Aucun déplacement, aucune écriture physique.
-        local ok, result = applyCamouflage(characterRef)
-
-        if not ok then
-            recordAnomaly("MaintenancePartialFailure", result)
+        if not renderRestoreBound then
+            bindRenderRestore()
         end
 
-        if not localHighlight
-            or not localHighlight.Parent
-            or localHighlight.Adornee ~= characterRef then
+        recordOperation("Update:ApplySafeDisplacement", "Décalage temporaire positif hors FallenPartsDestroyHeight")
+        local origCF = rootPart.CFrame
+        local origCamOffset = humanoid.CameraOffset
+        local origLinVel = rootPart.AssemblyLinearVelocity
+        local origAngVel = rootPart.AssemblyAngularVelocity
 
-            createHighlight()
+        -- Décalage monde positif (+Y) : reste strictement au-dessus de Workspace.FallenPartsDestroyHeight
+        local safeTargetPos = Vector3.new(
+            origCF.Position.X,
+            math.max(origCF.Position.Y + SAFE_ALTITUDE_OFFSET, SAFE_ALTITUDE_OFFSET),
+            origCF.Position.Z
+        )
+        local tempCF = CFrame.new(safeTargetPos) * origCF.Rotation
 
-        end
+        originalCFrame = origCF
+        displacementTargetCFrame = tempCF
+        originalCameraOffset = origCamOffset
+        originalLinearVelocity = origLinVel
+        originalAngularVelocity = origAngVel
+        displacementActive = true
+        ctx.State.Set("invisibilityOriginalCFrame", origCF)
+        ctx.State.Set("invisibilityDisplacementActive", true)
 
+        rootPart.CFrame = tempCF
+        humanoid.CameraOffset = tempCF:ToObjectSpace(CFrame.new(origCF.Position)).Position
+        snapshots.lastDisplacement = {
+            time = os.clock(),
+            origPos = tostring(origCF.Position),
+            tempPos = tostring(tempCF.Position),
+        }
     end
-
-    -- ------------------------------------------------------------------------
-    -- 12. INITIALISATION
-    -- ------------------------------------------------------------------------
 
     function Mod.Init(context)
-
-        statistics.initCalls += 1
-
-        if initialized and not destroyed then
-            recordOperation("InitIgnored", "Module déjà initialisé")
-            return true
-        end
-
-        if initializing then
-            return false, "Initialization already in progress"
-        end
-
-        if type(context) ~= "table" then
-            return false, "Invalid context"
-        end
-
-        if not context.Services
-            or not context.Services.RunService
-            or not context.Env
-            or not context.Env.LocalPlayer
-            or not context.Maid
-            or not context.State
-            or not context.Bus
-            or not context.Diag then
-
-            return false, "Missing required context dependency"
-        end
-
-        initializing = true
-        destroyed = false
-        generation += 1
-
         ctx = context
-        runtimeId = Core.Runtime.GetCurrentId()
-
-        lifecycle = "INITIALIZING"
-        enabled = false
-
-        table.clear(suppressReasons)
+        boundRuntimeId = Core.Runtime.GetCurrentId()
         movementSuppressed = false
+        table.clear(suppressReasons)
+        displacementActive = false
+        renderRestoreBound = false
+        originalCFrame = nil
+        displacementTargetCFrame = nil
+        originalCameraOffset = nil
+        originalLinearVelocity = nil
+        originalAngularVelocity = nil
+        lastOperationName = "Init"
+        lastKnownHealth = nil
+        table.clear(operationTrace)
+        table.clear(triggeredEvents)
+        table.clear(healthHistory)
+        table.clear(anomalies)
 
-        characterRef = nil
-        humanoidRef = nil
-        rootPartRef = nil
+        local el = UI.MainMenu.GetElements()
+        local RunService = ctx.Services.RunService
+        local lp = ctx.Env.LocalPlayer
 
-        table.clear(originalTransparency)
+        syncRemote = findAuthorizedRemote()
+        syncMode = (syncRemote and syncRemote.Parent) and "server_replicated_authorized" or "local_only"
 
-        lastOperation = "Init"
-        lastError = nil
-        lastMaintenanceAt = 0
+        ctx.State.Set("invisibilityEnabled", false)
+        ctx.State.Set("invisibilityDisplacementActive", false)
+        ctx.State.Set("invisibilityOriginalCFrame", nil)
+        setVisualState(false)
+        setLocalHighlight(false)
 
-        local success, initError = pcall(function()
+        if el.invisibilityButton then
+            ctx.Diag.SafeConnect(ctx.Maid, el.invisibilityButton.MouseButton1Click, "Invisibility", "ButtonToggle", function()
+                Mod.Toggle()
+            end)
+        end
 
-            setState("invisibilityEnabled", false)
+        if RunService then
+            ctx.Diag.SafeConnect(ctx.Maid, RunService.Heartbeat, "Invisibility", "Heartbeat", Mod.Update)
+        end
 
-            -- Compatibilité avec Stalk.
-            -- Ces valeurs indiquent explicitement qu'aucun déplacement
-            -- temporaire n'est effectué.
-            setState("invisibilityDisplacementActive", false)
-            setState("invisibilityOriginalCFrame", nil)
-
-            updateVisualState()
-
-            -- Bouton d'interface.
-            local elements = UI.MainMenu.GetElements()
-            local button = elements and elements.invisibilityButton
-
-            if button then
-
-                safeConnect(
-                    button.MouseButton1Click,
-                    "ButtonToggle",
-                    function()
-                        Mod.Toggle()
+        local ReplicatedStorage = ctx.Services.ReplicatedStorage
+        if ReplicatedStorage then
+            ctx.Diag.SafeConnect(ctx.Maid, ReplicatedStorage.DescendantAdded, "Invisibility", "RemoteAdded", function()
+                if not syncRemote or not syncRemote.Parent then
+                    syncRemote = findAuthorizedRemote()
+                    if syncRemote then
+                        syncMode = "server_replicated_authorized"
                     end
-                )
+                end
+            end)
+        end
 
+        ctx.Maid:GiveTask(ctx.Bus.On("Invisibility:Suspend", "Invisibility", function(reason)
+            Mod.SuspendMovement(reason)
+        end), "BusSuspend")
+
+        ctx.Maid:GiveTask(ctx.Bus.On("Invisibility:Resume", "Invisibility", function(reason)
+            Mod.ResumeMovement(reason)
+        end), "BusResume")
+
+        ctx.Maid:GiveTask(ctx.Bus.On("Character:Added", "Invisibility", function(char)
+            Mod.SetEnabled(false, true)
+            Mod.UpdateCharacter(char)
+        end), "BusCharAdded")
+
+        if lp and lp.Character then
+            if not ensureCharacterRefs(false) then
+                Core.Runtime.Spawn(function()
+                    Mod.UpdateCharacter(lp.Character)
+                end)
             end
+        end
 
-            -- Maintenance légère et non physique.
-            safeConnect(
-                context.Services.RunService.Heartbeat,
-                "Heartbeat",
-                function(dt)
-                    Mod.Update(dt)
-                end
-            )
-
-            -- Événements de compatibilité avec les autres modules.
-            context.Maid:GiveTask(
-                context.Bus.On(
-                    "Invisibility:Suspend",
-                    MODULE_NAME,
-                    function(reason)
-                        Mod.SuspendMovement(reason)
-                    end
-                ),
-                "BusSuspend"
-            )
-
-            context.Maid:GiveTask(
-                context.Bus.On(
-                    "Invisibility:Resume",
-                    MODULE_NAME,
-                    function(reason)
-                        Mod.ResumeMovement(reason)
-                    end
-                ),
-                "BusResume"
-            )
-
-            context.Maid:GiveTask(
-                context.Bus.On(
-                    "Character:Added",
-                    MODULE_NAME,
-                    function(character)
-
-                        Mod.SetEnabled(false, true)
-
-                        Mod.UpdateCharacter(character)
-
-                    end
-                ),
-                "BusCharacterAdded"
-            )
-
-            -- Personnage initial.
-            local player = context.Env.LocalPlayer
-
-            if player.Character then
-
-                if not ensureCharacterReferences() then
-
-                    Core.Runtime.Spawn(function()
-
-                        if destroyed then
-                            return
-                        end
-
-                        Mod.UpdateCharacter(player.Character)
-
-                    end)
-
-                end
-
-            end
-
-            -- Restauration globale du camouflage.
-            Core.Runtime.RegisterStateRestorer(
-                MODULE_NAME,
-                function()
-
-                    if destroyed then
-                        return
-                    end
-
-                    enabled = false
-
-                    setState("invisibilityEnabled", false)
-
-                    restoreCamouflage()
-                    destroyHighlight()
-
-                    updateVisualState()
-
-                end
-            )
-
+        Core.Runtime.RegisterStateRestorer("Invisibility", function()
+            restoreDisplacementNow()
+            unbindRenderRestore()
+            restoreCamouflageNow()
+            setLocalHighlight(false)
         end)
 
-        initializing = false
-
-        if not success then
-
-            lastError = tostring(initError)
-
-            recordAnomaly(
-                "InitializationFailed",
-                lastError
-            )
-
-            pcall(function()
-                context.Maid:DoCleaning()
-            end)
-
-            restoreCamouflage()
-            destroyHighlight()
-
-            initialized = false
-            lifecycle = "FAULTED"
-
-            return false, lastError
-
-        end
-
-        initialized = true
-        lifecycle = "INITIALIZED"
-
-        recordOperation(
-            "InitComplete",
-            "Initialisation terminée"
-        )
-
-        if ctx.Diag then
-            pcall(function()
-                ctx.Diag.Info(
-                    MODULE_NAME,
-                    "INIT_COMPLETE",
-                    "Camouflage local initialisé sans déplacement physique"
-                )
-            end)
-        end
-
         return true
     end
-
-    -- ------------------------------------------------------------------------
-    -- 13. DEMARRAGE
-    -- ------------------------------------------------------------------------
 
     function Mod.Start()
-
-        if destroyed or not initialized then
-            return false, "Module not initialized"
-        end
-
-        if lifecycle == "RUNNING" then
-            return true
-        end
-
-        lifecycle = "RUNNING"
-
-        recordOperation(
-            "Start",
-            "Module démarré"
-        )
-
         return true
     end
 
-    -- ------------------------------------------------------------------------
-    -- 14. DESTRUCTION ET NETTOYAGE
-    -- ------------------------------------------------------------------------
-
     function Mod.Destroy()
-
-        if destroyed then
-            return true
-        end
-
-        recordOperation(
-            "Destroy",
-            "Destruction complète du module"
-        )
-
-        destroyed = true
-        generation += 1
-
-        enabled = false
-
-        setState("invisibilityEnabled", false)
-        setState("invisibilityDisplacementActive", false)
-        setState("invisibilityOriginalCFrame", nil)
-
-        local restoreOk, restoreResult = restoreCamouflage()
-
-        destroyHighlight()
-        clearCharacterWatchers()
-
-        local maid = ctx and ctx.Maid
-
-        if maid then
-
-            local ok, err = pcall(function()
-                maid:DoCleaning()
-            end)
-
-            if not ok then
-
-                statistics.cleanupErrors += 1
-                lastError = tostring(err)
-
-                recordAnomaly(
-                    "MaidCleanupFailed",
-                    lastError
-                )
-
-            end
-
-        end
-
+        Mod.SetEnabled(false, true)
+        restoreDisplacementNow()
+        unbindRenderRestore()
+        clearCharacterDiagnosticWatchers()
+        table.clear(originalTransparency)
         table.clear(suppressReasons)
         movementSuppressed = false
-
         characterRef = nil
         humanoidRef = nil
         rootPartRef = nil
-
-        table.clear(originalTransparency)
-
-        initialized = false
-        initializing = false
-        lifecycle = "DESTROYED"
-
-        updateVisualState()
-
-        if not restoreOk then
-            recordAnomaly("DestroyRestoreFailed", restoreResult)
+        syncRemote = nil
+        if ctx and ctx.Maid then
+            ctx.Maid:DoCleaning()
         end
-
-        recordEvent(
-            "ModuleDestroyed",
-            "Ressources libérées"
-        )
-
-        return true
     end
 
-    -- ------------------------------------------------------------------------
-    -- 15. ETAT ET DIAGNOSTICS
-    -- ------------------------------------------------------------------------
-
     function Mod.GetStatus()
-
         return {
-            name = MODULE_NAME,
-
-            lifecycle = lifecycle,
-            initialized = initialized,
-            initializing = initializing,
-            destroyed = destroyed,
-
-            enabled = enabled,
-
-            hasCharacter = isValidCharacter(characterRef),
-            hasHumanoid = humanoidRef ~= nil
-                and humanoidRef.Parent ~= nil,
-
-            hasRootPart = rootPartRef ~= nil
-                and rootPartRef.Parent ~= nil,
-
+            enabled = ctx and (ctx.State.Get("invisibilityEnabled") == true) or false,
+            displacementActive = displacementActive,
             movementSuppressed = movementSuppressed,
-
-            -- Compatibilité : toujours false.
-            displacementActive = false,
-
-            camouflageMode = "LOCAL_ONLY",
-
-            lastAppliedAt = lastAppliedAt,
-            lastError = lastError,
-
-            activeCallbacks = activeCallbacks,
+            syncMode = syncMode,
+            renderRestoreBound = renderRestoreBound,
+            anomaliesCount = #anomalies,
         }
-
     end
 
     function Mod.GetDiagnostics()
-
-        local trackedCount = 0
-
-        for _ in pairs(originalTransparency) do
-            trackedCount += 1
-        end
-
-        local maidStats = nil
-
-        if ctx and ctx.Maid then
-
-            local ok, result = pcall(function()
-                return ctx.Maid:GetStats()
+        local count = 0
+        for _ in pairs(originalTransparency) do count += 1 end
+        local Workspace = ctx and ctx.Services.Workspace
+        local fpdh = nil
+        if Workspace then
+            pcall(function()
+                fpdh = Workspace.FallenPartsDestroyHeight
             end)
-
-            if ok then
-                maidStats = result
-            end
-
         end
-
         return {
-
-            status = Mod.GetStatus(),
-
-            character = captureSnapshot("Diagnostics"),
-
-            trackedObjects = trackedCount,
-
-            alpha = getAlpha(),
-
+            trackedPartsCount = count,
+            hasCharacter = characterRef ~= nil and characterRef.Parent ~= nil,
+            rigType = (humanoidRef and humanoidRef.Parent) and tostring(humanoidRef.RigType.Name) or "N/A",
+            displacementActive = displacementActive,
+            displacementMode = string.format("+%dY world-space (above FallenPartsDestroyHeight)", SAFE_ALTITUDE_OFFSET),
+            fallenPartsDestroyHeight = fpdh,
+            renderRestoreBound = renderRestoreBound,
             movementSuppressed = movementSuppressed,
-            suppressReasons = table.clone(suppressReasons),
-
-            displacementMode = "DISABLED",
-            renderRestoreBound = false,
-
-            syncMode = "LOCAL_ONLY",
-            remoteName = nil,
-            lastReplicationError = nil,
-
-            statistics = table.clone(statistics),
-
-            maid = maidStats,
-
-            snapshots = table.clone(snapshots),
-
-            healthHistory = table.clone(healthHistory),
-            triggeredEvents = table.clone(triggeredEvents),
-            operationTrace = table.clone(operationTrace),
-            anomalies = table.clone(anomalies),
-
-            lastOperation = lastOperation,
-            lastError = lastError,
-
-            timestamp = os.clock(),
-
+            syncMode = syncMode,
+            remoteName = syncRemote and syncRemote.Name or nil,
+            lastReplicationError = lastReplicationError,
+            lastAppliedAt = lastAppliedAt,
+            suppressReasons = suppressReasons,
+            snapshots = snapshots,
+            collisionAudit = collisionAudit,
+            healthHistory = healthHistory,
+            triggeredEvents = triggeredEvents,
+            operationTrace = operationTrace,
+            anomalies = anomalies,
         }
-
     end
 
     return Mod
-
 end)()
 
 -- ============================================================================
