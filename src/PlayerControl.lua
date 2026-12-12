@@ -14484,19 +14484,38 @@ Modules.Fling = (function()
         local root = character and character:FindFirstChild("HumanoidRootPart")
         local targetCharacter = targetPlayer.Character
         local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
-        local targetRoot = targetCharacter and targetCharacter:FindFirstChild("HumanoidRootPart")
+        -- Repli : n'importe quelle pièce de la cible suffit à viser le geste.
+        local function findTargetPart()
+            if not targetCharacter then return nil end
+            local hrp = targetCharacter:FindFirstChild("HumanoidRootPart")
+            if hrp then return hrp end
+            local head = targetCharacter:FindFirstChild("Head")
+            if head then return head end
+            local torso = targetCharacter:FindFirstChild("Torso") or targetCharacter:FindFirstChild("UpperTorso")
+            if torso then return torso end
+            for _, d in ipairs(targetCharacter:GetDescendants()) do
+                if d:IsA("BasePart") then return d end
+            end
+            return nil
+        end
+        local targetRoot = findTargetPart()
         local targetHead = targetCharacter and targetCharacter:FindFirstChild("Head")
 
-        if not character or not humanoid or not root or not targetRoot or not targetHumanoid then
-            ctx.Diag.Warn("Fling", "CHAR_UNAVAILABLE", "Personnage ou cible indisponible.")
+        -- Seul arrêt dur : impossible de bouger SANS corps local, ou rien à viser.
+        -- Tout le reste (collision bloquée, ForceField, ancré, CanCollide=false,
+        -- cible morte) reste une tentative lancée quand même.
+        if not character or not humanoid or not root then
+            ctx.Diag.Warn("Fling", "CHAR_UNAVAILABLE", "[OBJECTIF1] corps local indisponible -> aucun mouvement possible.")
             ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
             return
         end
-
-        if targetHumanoid.Health <= 0 then
-            ctx.Diag.Warn("Fling", "TARGET_DEAD", "La cible est déjà morte.")
+        if not targetRoot then
+            ctx.Diag.Warn("Fling", "NO_TARGET_PART", "[OBJECTIF1] cible sans aucune pièce (personnage absent) -> rien à viser.")
             ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
             return
+        end
+        if targetHumanoid and targetHumanoid.Health <= 0 then
+            ctx.Diag.Warn("Fling", "TARGET_DEAD_BYPASSED", "[OBJECTIF1] cible déjà morte (PV=0) -> mouvement lancé quand même sur " .. tostring(targetPlayer.Name))
         end
 
         -- OBJECTIF 1 (suite) : le verdict PhysicsDiagnostics (tag OFF) est un
@@ -14563,7 +14582,10 @@ Modules.Fling = (function()
                 if not basePart or not basePart.Parent then break end
                 if not targetRoot or not targetRoot.Parent then break end
                 if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
-                if targetHumanoid.Health <= 0 or targetPlayer.Parent ~= Players then break end
+                if targetPlayer.Parent ~= Players then break end
+                -- NB: pas d'arret sur PV=0 : le mouvement se lance quand meme (OBJECTIF 1).
+                local moveDir = (targetHumanoid and targetHumanoid.MoveDirection) or Vector3.zero
+                local walkSpeed = (targetHumanoid and targetHumanoid.WalkSpeed) or 16
 
                 if basePart.Velocity.Magnitude < 500 then
                     angle += 100
@@ -14575,15 +14597,15 @@ Modules.Fling = (function()
                     task.wait(0.01)
                     flingAt(basePart, CFrame.new(-2.25, -1.5, 2.25), CFrame.Angles(math.rad(angle), 0, 0))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, 1.5, 0) + targetHumanoid.MoveDirection, CFrame.Angles(math.rad(angle), 0, 0))
+                    flingAt(basePart, CFrame.new(0, 1.5, 0) + moveDir, CFrame.Angles(math.rad(angle), 0, 0))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0) + targetHumanoid.MoveDirection, CFrame.Angles(math.rad(angle), 0, 0))
+                    flingAt(basePart, CFrame.new(0, -1.5, 0) + moveDir, CFrame.Angles(math.rad(angle), 0, 0))
                     task.wait(0.01)
                 else
                     local spd = targetRoot.Velocity.Magnitude
-                    flingAt(basePart, CFrame.new(0, 1.5, targetHumanoid.WalkSpeed), CFrame.Angles(math.rad(90), 0, 0))
+                    flingAt(basePart, CFrame.new(0, 1.5, walkSpeed), CFrame.Angles(math.rad(90), 0, 0))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, -targetHumanoid.WalkSpeed), CFrame.Angles(0, 0, 0))
+                    flingAt(basePart, CFrame.new(0, -1.5, -walkSpeed), CFrame.Angles(0, 0, 0))
                     task.wait(0.01)
                     flingAt(basePart, CFrame.new(0, 1.5, spd / 1.25), CFrame.Angles(math.rad(90), 0, 0))
                     task.wait(0.01)
@@ -14594,7 +14616,6 @@ Modules.Fling = (function()
                 end
             until flingStopRequested
                 or not Core.Runtime.IsCurrentAlive(boundRuntimeId)
-                or targetHumanoid.Health <= 0
                 or targetPlayer.Parent ~= Players
                 or targetCharacter ~= targetPlayer.Character
         end
@@ -14620,7 +14641,10 @@ Modules.Fling = (function()
             if not basePart then basePart = targetRoot end
 
             if basePart then
+                ctx.Diag.Warn("Fling", "MOVEMENT_STARTED", "[OBJECTIF1] séquence de mouvement lancée, basePart=" .. tostring(basePart.Name) .. " cible=" .. tostring(targetPlayer.Name))
                 ctx.Diag.SafeCall("Fling", "SEQUENCE", runFlingSequence, basePart)
+            else
+                ctx.Diag.Warn("Fling", "MOVEMENT_SKIPPED", "[OBJECTIF1] aucune basePart cible -> geste non lancé")
             end
 
             if bodyVelocity then
@@ -15742,10 +15766,16 @@ Modules.PlayerList = (function()
             end,
             onFling = function()
                 local livePlayer = resolveLiveTarget()
-                if not livePlayer then return end
+                if not livePlayer then
+                    ctx.Diag.Warn("PlayerList", "CARD_FLING_NO_TARGET", "[OBJECTIF1] KILL pressé mais aucune cible vivante résolue (joueur déconnecté ?)")
+                    return
+                end
                 local fling = ctx.GetModule("Fling")
                 if fling and fling.Toggle then
+                    ctx.Diag.Warn("Fling", "ATTEMPT", "[OBJECTIF1] KILL pressé -> tentative de Fling sur " .. tostring(livePlayer.Name))
                     fling.Toggle(livePlayer)
+                else
+                    ctx.Diag.Warn("PlayerList", "CARD_FLING_NO_MODULE", "[OBJECTIF1] KILL pressé mais module Fling indisponible")
                 end
             end,
         })
