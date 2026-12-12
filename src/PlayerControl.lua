@@ -4632,9 +4632,10 @@ UI.MainMenu = (function()
             systemsCard, "NoclipToggle", "NOCLIP : OFF",
             UDim2.fromOffset(16, 194), UDim2.fromOffset(btnW, 46), "F3"
         )
-        local invisibilityButton = createToggleButton(
-            systemsCard, "InvisibilityToggle", "INVISIBLE : OFF",
-            UDim2.fromOffset(16, 252), UDim2.fromOffset(btnW, 46), "F4"
+        local invisibilityParameterInput = createTextBox(
+            systemsCard, "InvisibilityParameter",
+            UDim2.fromOffset(16 + btnW - 108, 252), UDim2.fromOffset(108, 46),
+            "50000"
         )
         local clickTeleportButton = createToggleButton(
             systemsCard, "ClickTeleportToggle", "CLIC-TP : OFF",
