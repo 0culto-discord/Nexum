@@ -1605,6 +1605,472 @@ Core.EventBus = (function()
 end)()
 
 -- ============================================================================
+-- 06A | CORE.I18N : INTERNATIONALISATION FR/EN CENTRALISÉE
+-- ============================================================================
+-- Architecture : toutes les chaînes visibles passent par Core.I18n.T(key, params).
+-- Clés stables identiques en FR et EN ; paramètres via {name = ...} -> {name}.
+-- Une clé manquante ne lève jamais d'erreur : repli FR, puis clé brute, et un
+-- avertissement unique par clé/langue (Core.I18n.Validate() pour l'audit).
+-- La langue est un état d'affichage pur : elle ne touche ni aux identifiants,
+-- ni aux callbacks, ni aux clés de config, ni aux valeurs fonctionnelles.
+-- Persistance : via la config existante quand dispo (writefile/readfile),
+-- sinon mémoire de session uniquement.
+Core.I18n = (function()
+    local I18n = {}
+    local LANGS = { fr = true, en = true }
+    local current = "fr"
+    local warned = {}
+    local bindings = {} -- {instance=..., kind="Text"|"PlaceholderText", key=..., params=table|fn}
+    local listeners = {}
+
+    local function fmt(template, params)
+        if type(template) ~= "string" then return tostring(template or "") end
+        if type(params) ~= "table" then return template end
+        return (string.gsub(template, "{(%w+)}", function(k)
+            local v = params[k]
+            if v == nil then return "{" .. k .. "}" end
+            return tostring(v)
+        end))
+    end
+    I18n.Format = fmt
+
+    local STRINGS = {
+        fr = {
+            on = "ON", off = "OFF",
+            nav_general = "Général", nav_players = "Liste des joueurs", nav_mm2 = "MM2",
+            nav_server_scan = "Scan serveur", nav_commands = "Commandes",
+            sub_general = "SYSTÈMES, PARAMÈTRES & CHAT",
+            sub_players = "SURVEILLANCE POV & ACTIONS",
+            sub_mm2 = "MURDER MYSTERY 2 · ESP RÔLES",
+            sub_server_scan = "DIAGNOSTIC DÉFENSIF & DÉTECTION CHEATS",
+            sub_commands = "DOCUMENTATION & RÉFÉRENCE",
+            section_prefix = "// {name}",
+            camera_title = "CAMÉRA (FOV) & HEAD TRACKING",
+            camera_reset = "RESET",
+            camera_range = "{min}° — {max}°  ·  Défaut : {def}°",
+            headtrack_idle = "Inactif · R6 / R15 (Neck)",
+            headtrack_off = "Head Track : inactif ({rig})",
+            headtrack_on_fe = "Actif ({rig}) · Sync FE : {remote}",
+            headtrack_on_local = "Actif local ({rig}) · Sans Remote serveur",
+            flight_header = "PROPULSION AÉRIENNE",
+            flight_speed = "VITESSE VOL : {speed}",
+            fly_label = "VOL",
+            walk_title = "VITESSE DE MARCHE",
+            walk_value = "Valeur : {value}",
+            walk_manual = "VALEUR MANUELLE (0 — 500)",
+            walk_hint = "Entrée pour valider. Vitesse maintenue après chaque réapparition.",
+            presets = "PRÉRÉGLAGES RAPIDES",
+            systems_title = "MODULES SYSTÈME",
+            systems_sub = "Activation directe & état en temps réel",
+            esp_label = "ESP", aimbot_label = "AIMBOT", noclip_label = "NOCLIP",
+            invisibility_label = "INVISIBLE", clickteleport_label = "CLIC-TP",
+            headtrack_label = "HEAD TRACK",
+            chat_title = "MESSAGE DE CHAT",
+            chat_placeholder = Core.I18n.T("chat_placeholder"),
+            chat_send = Core.I18n.T("chat_send"),
+            chat_counter = "{n} / {max} CAR.",
+            chat_ready = "Prêt · Cliquez sur ENVOYER pour publier",
+            chat_refused_empty = "MESSAGE REFUSÉ : champ vide (saisissez un texte).",
+            chat_sent = "DEMANDE ENVOYÉE (#{seq}) : \"{snippet}\"",
+            chat_accepted = "MESSAGE ACCEPTÉ (#{seq} · {transport}) : \"{snippet}\"",
+            chat_rate_limited = "ENVOI TEMPORAIREMENT LIMITÉ (#{seq}) : {detail}",
+            chat_refused = "MESSAGE REFUSÉ (#{seq}) : {detail}",
+            chat_error = "ERREUR TECHNIQUE (#{seq}) : {detail}",
+            players_header = "CENTRE DE SURVEILLANCE · JOUEURS",
+            players_count_search = "{visible} / {total} AFFICHÉ(S) · RECHERCHE ACTIVE",
+            players_count_many = "{total} JOUEURS ACTIFS · APERÇU POV EN DIRECT",
+            players_count_one = "{total} JOUEUR ACTIF · APERÇU POV EN DIRECT",
+            players_searching = "{visible} / {total}",
+            players_word_many = "{total} joueurs",
+            players_word_one = "{total} joueur",
+            players_empty = "Aucun autre joueur détecté dans cette session.",
+            players_no_match = "Aucun joueur ne correspond à « {query} ».",
+            players_search_placeholder = "Rechercher un joueur...",
+            players_legend = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = Fling  ·  Miniatures toujours en 1re pers.",
+            persp_first = Core.I18n.T("persp_first"), persp_third = Core.I18n.T("persp_third"),
+            spy_stop = "✕ ARRÊTER SPY", spy_inactive = Core.I18n.T("spy_inactive"),
+            telemetry_default = "Rendu UI : — FPS · Budget POV adaptatif",
+            telemetry_spy = "UI {fps} FPS · SPY : {name} ({persp})",
+            telemetry_search = "Rendu UI : {fps} FPS · {visible}/{total} affiché(s) · {mode}",
+            telemetry_cards = "Rendu UI : {fps} FPS · {total} carte(s) · Mode {mode}",
+            persp_1st = "1re pers.", persp_3rd = "3e pers.",
+            mode_eco = "Éco charge", mode_adaptive = "Adaptatif", mode_fluid = "Fluide",
+            card_selected = "● SÉLECTIONNÉ", card_spy_active = "● SPY ACTIF", card_spy_selected = "● SPY · SÉLECT.",
+            card_live = "● DIRECT", card_offscreen = "● HORS CHAMP",
+            card_no_signal = "Signal indisponible\n(personnage absent/mort)",
+            card_metrics_blocked = "Interaction physique bloquée",
+            kill_unavailable_title = "KILL indisponible",
+            kill_unavailable_body = "Action bloquée : {reason}",
+            kill_reason_invalid = "Cible invalide",
+            kill_reason_local = "Personnage local indisponible",
+            kill_reason_target = "Personnage cible absent",
+            kill_reason_local_inactive = "Personnage local inactif",
+            kill_reason_target_incomplete = "Humanoid/HRP cible absent",
+            kill_reason_dead = "Cible déjà hors combat (PV=0)",
+            kill_reason_forcefield = "Protection ForceField active",
+            kill_reason_anchored = "Cible ancrée par le jeu (Anchored)",
+            kill_reason_collide = "Collisions personnage désactivées (CanCollide=false)",
+            kill_reason_group = "Collision bloquée ({local} <-> {target})",
+            kill_reason_ok = "Collisions actives · Soumis à l'autorité physique serveur",
+            mm2_env = "ENVIRONNEMENT : {state}",
+            mm2_env_on = "MM2 DÉTECTÉ", mm2_env_off = "HORS MM2 (VERROUILLÉ)",
+            mm2_round_off = "MANCHE : SECTION DÉSACTIVÉE HORS MM2",
+            mm2_round_on = "MANCHE : EN COURS", mm2_round_unknown = "MANCHE : ÉTAT INCONNU",
+            mm2_murder_detected = "MURDERER DÉTECTÉ", mm2_sheriff_detected = "SHERIFF DÉTECTÉ",
+            mm2_lock_notice = "Section disponible uniquement dans Murder Mystery 2 — les contrôles MM2 sont verrouillés hors du jeu.",
+            mm2_murder_esp = Core.I18n.T("mm2_murder_esp"), mm2_murder_esp_desc = Core.I18n.T("mm2_murder_esp_desc"),
+            mm2_murder_esp_note = Core.I18n.T("mm2_murder_esp_note"),
+            mm2_sheriff_esp = Core.I18n.T("mm2_sheriff_esp"), mm2_sheriff_esp_desc = Core.I18n.T("mm2_sheriff_esp_desc"),
+            mm2_sheriff_esp_note = Core.I18n.T("mm2_sheriff_esp_note"),
+            mm2_gundrop_esp = Core.I18n.T("mm2_gundrop_esp"), mm2_gundrop_esp_desc = Core.I18n.T("mm2_gundrop_esp_desc"),
+            mm2_gundrop_esp_note = Core.I18n.T("mm2_gundrop_esp_note"),
+            mm2_autogun = Core.I18n.T("mm2_autogun"), mm2_autogun_desc = Core.I18n.T("mm2_autogun_desc"),
+            mm2_autogun_note_off = Core.I18n.T("mm2_autogun_note_off"),
+            mm2_autogun_status_inactive = "INACTIF",
+            mm2_info_title = "FONCTIONNEMENT & SÉCURITÉ MM2",
+            mm2_info_text = "La détection des rôles, l'overlay de manche et la surveillance GunDrop s'appuient sur les conteneurs Workspace/ReplicatedStorage et se verrouillent hors MM2. Auto Gun Récup suspend le décalage d'invisibilité, sauvegarde la position d'origine, récupère le GunDrop, puis revient exactement à la position initiale et restaure l'état d'invisibilité.",
+            murderer_esp_label = "MURDERER ESP", sheriff_esp_label = "SHERIFF ESP", gundrop_esp_label = "GUN DROP ESP", autogun_label = "AUTO GUN RÉCUP",
+            commands_title = "DOCUMENTATION DES COMMANDES",
+            commands_count = "{cats} CATÉGORIES · FONCTIONS IMPLÉMENTÉES",
+            commands_count_real = "{cats} CATÉGORIES · {total} COMMANDES RÉELLES",
+            commands_count_filtered = "{cats} CATÉGORIES · {visible} / {total} COMMANDES",
+            commands_search_placeholder = Core.I18n.T("commands_search_placeholder"),
+            shortcut_prefix = "Raccourci : {key}",
+            entries_many = "{n} ENTRÉES", entries_one = "{n} ENTRÉE",
+            scan_title = "SCAN SERVEUR · DIAGNOSTIC & SURVEILLANCE",
+            scan_subtitle = Core.I18n.T("scan_subtitle"),
+            security_unknown = Core.I18n.T("security_unknown"),
+            security_prefix = "SÉCURITÉ : {verdict}",
+            anticheat_unavailable = Core.I18n.T("anticheat_unavailable"),
+            anticheat_prefix = "ANTI-CHEAT : {status}",
+            cheat_title = "Détecter les cheats",
+            cheat_activate = Core.I18n.T("cheat_activate"),
+            cheat_active = "SURVEILLANCE ACTIVE",
+            cheat_active_count = "SURVEILLANCE ACTIVE ({count})",
+            scan_analyze = Core.I18n.T("scan_analyze"),
+            scan_tab_general = Core.I18n.T("scan_tab_general"), scan_tab_defensive = Core.I18n.T("scan_tab_defensive"), scan_tab_anticheat = "ANTI-CHEAT",
+            scan_tab_physics = Core.I18n.T("scan_tab_physics"), scan_tab_fe = Core.I18n.T("scan_tab_fe"), scan_tab_surveillance = Core.I18n.T("scan_tab_surveillance"),
+            cheat_clear_history = Core.I18n.T("cheat_clear_history"),
+            suspect_scope = Core.I18n.T("suspect_scope"),
+            suspect_select = Core.I18n.T("suspect_select"),
+            suspect_spy = Core.I18n.T("suspect_spy"),
+            suspect_spy_stop = "✕ Arrêter Spy",
+            suspect_details = Core.I18n.T("suspect_details"),
+            suspect_none = Core.I18n.T("suspect_none"),
+            spy_mode_inactive = Core.I18n.T("spy_mode_inactive"),
+            spy_mode_active = "MODE SPY : {name} (UserId {uid}, {persp})",
+            spy_mode_inactive_persp = "MODE SPY : INACTIF · Perspective conservée : {persp} · Cliquez « Observer (Spy) » sur un suspect",
+            notif_on = "{title} : ON", notif_off = "{title} : OFF",
+            menu_opened = Core.I18n.T("menu_opened"), menu_closed = Core.I18n.T("menu_closed"),
+            version_changed_title = Core.I18n.T("version_changed_title"),
+            version_changed_sub = "Remplacement propre ({prev} → {new})",
+            version_new_sub = "Nouvelle version active : {new}",
+            version_error_title = Core.I18n.T("version_error_title"),
+            version_error_default = "Le nettoyage complet de l'ancienne instance a échoué.",
+            reload_clean = "Script rechargé proprement ({version}, {count} instance(s) nettoyée(s))",
+            script_loaded = "Script chargé ({version}) !",
+            language_label = "Langue",
+            fling_started = "FLING ACTIVÉ : {name}",
+            fling_stopped = "FLING ARRÊTÉ : {name}",
+            player_disconnected = Core.I18n.T("player_disconnected"),
+        },
+        en = {
+            on = "ON", off = "OFF",
+            nav_general = "General", nav_players = "Player list", nav_mm2 = "MM2",
+            nav_server_scan = "Server scan", nav_commands = "Commands",
+            sub_general = "SYSTEMS, SETTINGS & CHAT",
+            sub_players = "POV MONITORING & ACTIONS",
+            sub_mm2 = "MURDER MYSTERY 2 · ROLE ESP",
+            sub_server_scan = "DEFENSIVE DIAGNOSTIC & CHEAT DETECTION",
+            sub_commands = "DOCUMENTATION & REFERENCE",
+            section_prefix = "// {name}",
+            camera_title = "CAMERA (FOV) & HEAD TRACKING",
+            camera_reset = "RESET",
+            camera_range = "{min}° — {max}°  ·  Default: {def}°",
+            headtrack_idle = "Inactive · R6 / R15 (Neck)",
+            headtrack_off = "Head Track: inactive ({rig})",
+            headtrack_on_fe = "Active ({rig}) · FE sync: {remote}",
+            headtrack_on_local = "Active local ({rig}) · No server Remote",
+            flight_header = "AERIAL PROPULSION",
+            flight_speed = "FLIGHT SPEED: {speed}",
+            fly_label = "FLY",
+            walk_title = "WALK SPEED",
+            walk_value = "Value: {value}",
+            walk_manual = "MANUAL VALUE (0 — 500)",
+            walk_hint = "Press Enter to apply. Speed is kept after each respawn.",
+            presets = "QUICK PRESETS",
+            systems_title = "SYSTEM MODULES",
+            systems_sub = "Direct activation & live state",
+            esp_label = "ESP", aimbot_label = "AIMBOT", noclip_label = "NOCLIP",
+            invisibility_label = "INVISIBLE", clickteleport_label = "CLICK-TP",
+            headtrack_label = "HEAD TRACK",
+            chat_title = "CHAT MESSAGE",
+            chat_placeholder = "Type a message to send...",
+            chat_send = "SEND",
+            chat_counter = "{n} / {max} CHARS",
+            chat_ready = "Ready · Click SEND to post",
+            chat_refused_empty = "MESSAGE REFUSED: empty field (type some text).",
+            chat_sent = "REQUEST SENT (#{seq}): \"{snippet}\"",
+            chat_accepted = "MESSAGE ACCEPTED (#{seq} · {transport}): \"{snippet}\"",
+            chat_rate_limited = "SENDING TEMPORARILY LIMITED (#{seq}): {detail}",
+            chat_refused = "MESSAGE REFUSED (#{seq}): {detail}",
+            chat_error = "TECHNICAL ERROR (#{seq}): {detail}",
+            players_header = "MONITORING CENTER · PLAYERS",
+            players_count_search = "{visible} / {total} SHOWN · SEARCH ACTIVE",
+            players_count_many = "{total} ACTIVE PLAYERS · LIVE POV PREVIEW",
+            players_count_one = "{total} ACTIVE PLAYER · LIVE POV PREVIEW",
+            players_searching = "{visible} / {total}",
+            players_word_many = "{total} players",
+            players_word_one = "{total} player",
+            players_empty = "No other player detected in this session.",
+            players_no_match = "No player matches “{query}”.",
+            players_search_placeholder = "Search a player...",
+            players_legend = "1 click = Select / Deselect  ·  Double-click preview = Real Spy mode (keeps 1st/3rd person)  ·  KILL = Fling  ·  Thumbnails always 1st person",
+            persp_first = "1ST PERSON", persp_third = "3RD PERSON",
+            spy_stop = "✕ STOP SPY", spy_inactive = "SPY: INACTIVE",
+            telemetry_default = "UI render: — FPS · Adaptive POV budget",
+            telemetry_spy = "UI {fps} FPS · SPY: {name} ({persp})",
+            telemetry_search = "UI render: {fps} FPS · {visible}/{total} shown · {mode}",
+            telemetry_cards = "UI render: {fps} FPS · {total} card(s) · Mode {mode}",
+            persp_1st = "1st pers.", persp_3rd = "3rd pers.",
+            mode_eco = "Eco load", mode_adaptive = "Adaptive", mode_fluid = "Fluid",
+            card_selected = "● SELECTED", card_spy_active = "● SPY ACTIVE", card_spy_selected = "● SPY · SELECTED",
+            card_live = "● LIVE", card_offscreen = "● OFF-SCREEN",
+            card_no_signal = "Signal unavailable\n(character absent/dead)",
+            card_metrics_blocked = "Physical interaction blocked",
+            kill_unavailable_title = "KILL unavailable",
+            kill_unavailable_body = "Action blocked: {reason}",
+            kill_reason_invalid = "Invalid target",
+            kill_reason_local = "Local character unavailable",
+            kill_reason_target = "Target character absent",
+            kill_reason_local_inactive = "Local character inactive",
+            kill_reason_target_incomplete = "Target Humanoid/HRP missing",
+            kill_reason_dead = "Target already out of combat (HP=0)",
+            kill_reason_forcefield = "ForceField protection active",
+            kill_reason_anchored = "Target anchored by the game (Anchored)",
+            kill_reason_collide = "Character collisions disabled (CanCollide=false)",
+            kill_reason_group = "Collision blocked ({local} <-> {target})",
+            kill_reason_ok = "Collisions active · Subject to server physics authority",
+            mm2_env = "ENVIRONMENT: {state}",
+            mm2_env_on = "MM2 DETECTED", mm2_env_off = "NOT MM2 (LOCKED)",
+            mm2_round_off = "ROUND: SECTION DISABLED OUTSIDE MM2",
+            mm2_round_on = "ROUND: IN PROGRESS", mm2_round_unknown = "ROUND: UNKNOWN STATE",
+            mm2_murder_detected = "MURDERER DETECTED", mm2_sheriff_detected = "SHERIFF DETECTED",
+            mm2_lock_notice = "Section available only in Murder Mystery 2 — MM2 controls are locked outside the game.",
+            mm2_murder_esp = "MURDERER ESP", mm2_murder_esp_desc = "Enables or disables the Murderer's specific ESP coloring.",
+            mm2_murder_esp_note = "Enabled: distinctive coloring and [MURDER] tag. Disabled: standard ESP rendering.",
+            mm2_sheriff_esp = "SHERIFF ESP", mm2_sheriff_esp_desc = "Enables or disables the Sheriff's specific ESP coloring.",
+            mm2_sheriff_esp_note = "Enabled: blue coloring and [SHERIFF] tag. Disabled: standard ESP rendering.",
+            mm2_gundrop_esp = "GUN DROP ESP", mm2_gundrop_esp_desc = "Shows or hides the GunDrop ground marker in live ESP.",
+            mm2_gundrop_esp_note = "Synchronized with Modules.ESP without affecting Murderer/Sheriff ESP.",
+            mm2_autogun = "AUTO GUN PICKUP", mm2_autogun_desc = "Enables invisibility, automatically picks up the GunDrop, then returns to the initial position.",
+            mm2_autogun_note_off = "State: OFF · Waiting for user activation.",
+            mm2_autogun_status_inactive = "INACTIVE",
+            mm2_info_title = "MM2 OPERATION & SECURITY",
+            mm2_info_text = "Role detection, round overlay and GunDrop monitoring rely on Workspace/ReplicatedStorage containers and lock outside MM2. Auto Gun Pickup suspends the invisibility offset, saves the original position, picks up the GunDrop, then returns exactly to the initial position and restores the invisibility state.",
+            murderer_esp_label = "MURDERER ESP", sheriff_esp_label = "SHERIFF ESP", gundrop_esp_label = "GUN DROP ESP", autogun_label = "AUTO GUN PICKUP",
+            commands_title = "COMMAND DOCUMENTATION",
+            commands_count = "{cats} CATEGORIES · IMPLEMENTED FEATURES",
+            commands_count_real = "{cats} CATEGORIES · {total} REAL COMMANDS",
+            commands_count_filtered = "{cats} CATEGORIES · {visible} / {total} COMMANDS",
+            commands_search_placeholder = "Search a command, key or module...",
+            shortcut_prefix = "Shortcut: {key}",
+            entries_many = "{n} ENTRIES", entries_one = "{n} ENTRY",
+            scan_title = "SERVER SCAN · DIAGNOSTIC & MONITORING",
+            scan_subtitle = "Authorized client analysis · No privileged server access",
+            security_unknown = "SECURITY: UNKNOWN",
+            security_prefix = "SECURITY: {verdict}",
+            anticheat_unavailable = "ANTI-CHEAT: INFORMATION UNAVAILABLE",
+            anticheat_prefix = "ANTI-CHEAT: {status}",
+            cheat_title = "Detect cheats",
+            cheat_activate = "ENABLE DETECTION",
+            cheat_active = "MONITORING ACTIVE",
+            cheat_active_count = "MONITORING ACTIVE ({count})",
+            scan_analyze = "ANALYZE",
+            scan_tab_general = "GENERAL", scan_tab_defensive = "DEFENSIVE", scan_tab_anticheat = "ANTI-CHEAT",
+            scan_tab_physics = "PHYSICS & KILL", scan_tab_fe = "FE CAPABILITIES", scan_tab_surveillance = "MONITORING",
+            cheat_clear_history = "Clear history",
+            suspect_scope = "Suspects only · Dynamic refresh",
+            suspect_select = "Select",
+            suspect_spy = "👁️ Watch (Spy)",
+            suspect_spy_stop = "✕ Stop Spy",
+            suspect_details = "▼ Details & History",
+            suspect_none = "  └ No suspect event recorded for this player.",
+            spy_mode_inactive = "SPY MODE: INACTIVE",
+            spy_mode_active = "SPY MODE: {name} (UserId {uid}, {persp})",
+            spy_mode_inactive_persp = "SPY MODE: INACTIVE · Kept perspective: {persp} · Click “Watch (Spy)” on a suspect",
+            notif_on = "{title}: ON", notif_off = "{title}: OFF",
+            menu_opened = "INTERFACE CONNECTED", menu_closed = "INTERFACE STANDBY",
+            version_changed_title = "Different version loaded!",
+            version_changed_sub = "Clean replacement ({prev} → {new})",
+            version_new_sub = "New active version: {new}",
+            version_error_title = "Version loading error",
+            version_error_default = "Full cleanup of the previous instance failed.",
+            reload_clean = "Script cleanly reloaded ({version}, {count} instance(s) cleaned)",
+            script_loaded = "Script loaded ({version})!",
+            language_label = "Language",
+            fling_started = "FLING STARTED: {name}",
+            fling_stopped = "FLING STOPPED: {name}",
+            player_disconnected = "PLAYER DISCONNECTED",
+        },
+    }
+
+    function I18n.GetLanguage()
+        return current
+    end
+
+    function I18n.T(key, params)
+        if type(key) ~= "string" then return "" end
+        local dict = STRINGS[current]
+        local template = dict and dict[key]
+        if template == nil then
+            local wkey = current .. ":" .. key
+            if not warned[wkey] then
+                warned[wkey] = true
+                if Core.Diagnostics and Core.Diagnostics.Warn then
+                    Core.Diagnostics.Warn("I18n", "MISSING_KEY", "Missing translation " .. wkey)
+                end
+            end
+            template = STRINGS.fr and STRINGS.fr[key]
+        end
+        if template == nil then return key end
+        return fmt(template, params)
+    end
+
+    function I18n.SwitchSuffix(enabled)
+        return I18n.T(enabled and "on" or "off")
+    end
+
+    function I18n.ToggleText(key, enabled)
+        return tostring(key) .. " : " .. I18n.SwitchSuffix(enabled)
+    end
+
+    function I18n.Validate()
+        local missing = {}
+        local frCount = 0
+        for k in pairs(STRINGS.fr or {}) do frCount += 1 end
+        for lang, dict in pairs(STRINGS) do
+            for k in pairs(STRINGS.fr or {}) do
+                if dict[k] == nil then
+                    table.insert(missing, lang .. ":" .. k)
+                end
+            end
+            for k in pairs(dict) do
+                if (STRINGS.fr or {})[k] == nil then
+                    table.insert(missing, lang .. ":orphan:" .. k)
+                end
+            end
+        end
+        return #missing == 0, missing, frCount
+    end
+
+    function I18n.Bind(instance, kind, key, paramsFn)
+        if not instance or (kind ~= "Text" and kind ~= "PlaceholderText") then return nil end
+        local entry = { instance = instance, kind = kind, key = key, paramsFn = paramsFn }
+        table.insert(bindings, entry)
+        I18n.ApplyBinding(entry)
+        return entry
+    end
+
+    function I18n.ApplyBinding(entry)
+        if not entry or not entry.instance or not entry.instance.Parent then return end
+        local params = nil
+        if type(entry.paramsFn) == "function" then
+            local ok, res = pcall(entry.paramsFn)
+            if ok then params = res end
+        elseif type(entry.paramsFn) == "table" then
+            params = entry.paramsFn
+        end
+        local text = I18n.T(entry.key, params)
+        pcall(function()
+            if entry.kind == "Text" then
+                entry.instance.Text = text
+            else
+                entry.instance.PlaceholderText = text
+            end
+        end)
+    end
+
+    function I18n.ReapplyAll()
+        for _, entry in ipairs(bindings) do
+            if entry.instance and entry.instance.Parent then
+                I18n.ApplyBinding(entry)
+            end
+        end
+    end
+
+    function I18n.OnLanguageChanged(callback)
+        if type(callback) ~= "function" then return nil end
+        local entry = { callback = callback }
+        table.insert(listeners, entry)
+        return function()
+            for i, e in ipairs(listeners) do
+                if e == entry then table.remove(listeners, i); break end
+            end
+        end
+    end
+
+    -- Persistance best-effort via le mécanisme de fichiers existant (writefile/readfile)
+    local PERSIST_PATH = "PlayerControl/lang.json"
+    function I18n.LoadPersisted()
+        local ok, decoded = pcall(function()
+            if type(readfile) ~= "function" then return nil end
+            local HttpService = Core.Environment and Core.Environment.Services and Core.Environment.Services.HttpService
+            if not HttpService then return nil end
+            return HttpService:JSONDecode(readfile(PERSIST_PATH))
+        end)
+        if ok and type(decoded) == "table" and LANGS[decoded.language] then
+            current = decoded.language
+        end
+        return current
+    end
+
+    function I18n.SavePersisted()
+        pcall(function()
+            if type(writefile) ~= "function" then return end
+            local HttpService = Core.Environment and Core.Environment.Services and Core.Environment.Services.HttpService
+            if not HttpService then return end
+            writefile(PERSIST_PATH, HttpService:JSONEncode({ language = current }))
+        end)
+    end
+
+    function I18n.SetLanguage(lang, opts)
+        if not LANGS[lang] then return false end
+        if lang == current and not (opts and opts.force) then return true end
+        current = lang
+        if Core.StateStore then
+            Core.StateStore.Set("language", current)
+        end
+        I18n.ReapplyAll()
+        for _, entry in ipairs(listeners) do
+            local ok, err = pcall(entry.callback, current)
+            if not ok and Core.Diagnostics and Core.Diagnostics.Warn then
+                Core.Diagnostics.Warn("I18n", "LISTENER_ERROR", tostring(err))
+            end
+        end
+        if Core.EventBus then
+            Core.EventBus.Emit("I18n:LanguageChanged", current)
+        end
+        if not (opts and opts.skipPersist) then
+            I18n.SavePersisted()
+        end
+        return true
+    end
+
+    -- Changement de langue sans effet de bord persistance (chargement initial)
+    function I18n.Init(initial)
+        if LANGS[initial] then current = initial end
+        if Core.StateStore then
+            Core.StateStore.Set("language", current)
+        end
+        return current
+    end
+
+    return I18n
+end)()
+
+
+-- ============================================================================
 -- 06 | CORE.STATESTORE : ÉTAT GLOBAL RÉACTIF & CENTRALISÉ
 -- ============================================================================
 
@@ -1612,6 +2078,7 @@ Core.StateStore = (function()
     local Store = {}
     local state = {
         menuOpen = false,
+        language = "fr",
         espEnabled = false,
         aimbotEnabled = false,
         aimbotTargetPart = Core.Config.Aimbot.DefaultTargetPart,
@@ -1728,6 +2195,7 @@ Core.StateStore = (function()
         state.flingActiveTarget = nil
         state.cheatDetectionEnabled = false
         state.menuOpen = false
+        -- language volontairement préservée (préférence utilisateur, pas un état fonctionnel)
     end
 
     function Store.ClearSubscribers()
@@ -2680,13 +3148,15 @@ UI.Feedback = (function()
         trail.LightInfluence = 0.4
         trail.Lifetime = 0.28
         trail.MinLength = 0.12
-        trail.MaxWidth = 0.26
+        -- Trail n'expose pas de propriete MaxWidth (Lucide/Roblox Trail) : la largeur est
+        -- pilotée uniquement par WidthScale (NumberSequence). Valeur 0.26 studs d'origine
+        -- transcrite dans la clé initiale de WidthScale ci-dessous.
         trail.Color = ColorSequence.new({
             ColorSequenceKeypoint.new(0, Color3.fromRGB(149, 102, 255)),
             ColorSequenceKeypoint.new(1, Color3.fromRGB(198, 176, 255)),
         })
         trail.WidthScale = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.9),
+            NumberSequenceKeypoint.new(0, 0.26),
             NumberSequenceKeypoint.new(1, 0),
         })
         trail.Transparency = NumberSequence.new({
@@ -3061,8 +3531,8 @@ UI.Feedback = (function()
     function Feedback.ShowVersionChangedNotification(previousLabel, newVersion)
         local instanceId = Core.Runtime and Core.Runtime.GetCurrentId() or "current"
         local sub = (previousLabel and previousLabel ~= "")
-            and string.format("Remplacement propre (%s → %s)", tostring(previousLabel), tostring(newVersion))
-            or string.format("Nouvelle version active : %s", tostring(newVersion))
+            and Core.I18n.T("version_changed_sub", {prev = tostring(previousLabel), new = tostring(newVersion)})
+            or Core.I18n.T("version_new_sub", {new = tostring(newVersion)})
         return Feedback.ShowToastNotification(
             "Version différente bien chargée !",
             sub,
@@ -3077,7 +3547,7 @@ UI.Feedback = (function()
         local instanceId = Core.Runtime and Core.Runtime.GetCurrentId() or "current"
         return Feedback.ShowToastNotification(
             "Erreur de chargement de version",
-            tostring(reasonText or "Le nettoyage complet de l'ancienne instance a échoué."),
+            tostring(reasonText or Core.I18n.T("version_error_default")),
             "error",
             6.0,
             "version_error_" .. tostring(instanceId),
@@ -3093,7 +3563,7 @@ UI.Feedback = (function()
         local ok, err = pcall(function()
             StarterGui:SetCore("SendNotification", {
                 Title = title,
-                Text = title .. " : " .. (enabled and "ON" or "OFF"),
+                Text = Core.I18n.T(enabled and "notif_on" or "notif_off", {title = title}),
                 Duration = 3,
             })
         end)
@@ -4159,7 +4629,8 @@ UI.MainMenu = (function()
 
         local activeSec = activeSectionId and sectionRegistry[activeSectionId]
         if sectionBadge and activeSec then
-            sectionBadge.Text = "// " .. string.upper(activeSec.subtitle or activeSec.label)
+            local dispSub = activeSec.subtitleKey and Core.I18n.T(activeSec.subtitleKey) or (activeSec.subtitle or activeSec.label)
+            sectionBadge.Text = "// " .. string.upper(dispSub)
         end
     end
 
@@ -4219,7 +4690,7 @@ UI.MainMenu = (function()
         navLabel.Position = UDim2.fromOffset(18, 0)
         navLabel.Size = UDim2.new(1, sectionDef.hasBadge and -58 or -26, 1, 0)
         navLabel.BackgroundTransparency = 1
-        navLabel.Text = sectionDef.label or id
+        navLabel.Text = sectionDef.labelKey and Core.I18n.T(sectionDef.labelKey) or (sectionDef.label or id)
         navLabel.TextColor3 = C.MUTED
         navLabel.Font = Enum.Font.GothamBold
         navLabel.TextSize = 14
@@ -4255,7 +4726,9 @@ UI.MainMenu = (function()
         local entry = {
             id = id,
             label = sectionDef.label or id,
+            labelKey = sectionDef.labelKey,
             subtitle = sectionDef.subtitle or sectionDef.label or id,
+            subtitleKey = sectionDef.subtitleKey,
             order = order,
             disabled = (sectionDef.disabled == true),
             container = container,
@@ -4321,6 +4794,21 @@ UI.MainMenu = (function()
         return activeSectionId
     end
 
+    function Menu.RefreshSectionLabels()
+        for _, id in ipairs(sectionOrder) do
+            local sec = sectionRegistry[id]
+            if sec then
+                if sec.labelKey and sec.navLabel then
+                    sec.navLabel.Text = Core.I18n.T(sec.labelKey)
+                end
+                if sec.subtitleKey then
+                    sec.subtitle = Core.I18n.T(sec.subtitleKey)
+                end
+            end
+        end
+        refreshSidebarVisuals()
+    end
+
     function Menu.GetSections()
         local list = {}
         for _, id in ipairs(sectionOrder) do
@@ -4374,7 +4862,7 @@ UI.MainMenu = (function()
         fovTitle.Position = UDim2.fromOffset(16, 12)
         fovTitle.Size = UDim2.fromOffset(245, 20)
         fovTitle.BackgroundTransparency = 1
-        fovTitle.Text = "CAMÉRA (FOV) & HEAD TRACKING"
+        fovTitle.Text = Core.I18n.T("camera_title"); Core.I18n.Bind(fovTitle, "Text", "camera_title")
         fovTitle.TextColor3 = C.WHITE
         fovTitle.Font = Enum.Font.GothamBold
         fovTitle.TextSize = 14
@@ -4420,7 +4908,7 @@ UI.MainMenu = (function()
         fovRangeLabel.Position = UDim2.fromOffset(16, 72)
         fovRangeLabel.Size = UDim2.fromOffset(leftW - 32, 18)
         fovRangeLabel.BackgroundTransparency = 1
-        fovRangeLabel.Text = tostring(fovCfg.Min) .. "° — " .. tostring(fovCfg.Max) .. "°  ·  Défaut : " .. tostring(fovCfg.Default) .. "°"
+        fovRangeLabel.Text = Core.I18n.T("camera_range", {min = fovCfg.Min, max = fovCfg.Max, def = fovCfg.Default}); Core.I18n.Bind(fovRangeLabel, "Text", "camera_range", function() return {min = fovCfg.Min, max = fovCfg.Max, def = fovCfg.Default} end)
         fovRangeLabel.TextColor3 = C.MUTED_DIM
         fovRangeLabel.Font = Enum.Font.Code
         fovRangeLabel.TextSize = 12
@@ -4439,7 +4927,7 @@ UI.MainMenu = (function()
         local headTrackingButton = createToggleButton(
             cameraCard,
             "HeadTrackingToggle",
-            "HEAD TRACK : OFF",
+            Core.I18n.ToggleText(Core.I18n.T("headtrack_label"), false),
             UDim2.fromOffset(16, 110),
             UDim2.fromOffset(172, 40),
             nil
@@ -4451,7 +4939,7 @@ UI.MainMenu = (function()
         headTrackStatusLabel.Position = UDim2.fromOffset(198, 108)
         headTrackStatusLabel.Size = UDim2.fromOffset(leftW - 214, 44)
         headTrackStatusLabel.BackgroundTransparency = 1
-        headTrackStatusLabel.Text = "Inactif · R6 / R15 (Neck)"
+        headTrackStatusLabel.Text = Core.I18n.T("headtrack_idle"); Core.I18n.Bind(headTrackStatusLabel, "Text", "headtrack_idle")
         headTrackStatusLabel.TextColor3 = C.MUTED_DIM
         headTrackStatusLabel.Font = Enum.Font.Code
         headTrackStatusLabel.TextSize = 12
@@ -4468,7 +4956,7 @@ UI.MainMenu = (function()
         flightHeader.Position = UDim2.fromOffset(16, 12)
         flightHeader.Size = UDim2.fromOffset(leftW - 32, 20)
         flightHeader.BackgroundTransparency = 1
-        flightHeader.Text = "PROPULSION AÉRIENNE"
+        flightHeader.Text = Core.I18n.T("flight_header"); Core.I18n.Bind(flightHeader, "Text", "flight_header")
         flightHeader.TextColor3 = C.WHITE
         flightHeader.Font = Enum.Font.GothamBold
         flightHeader.TextSize = 14
@@ -4479,7 +4967,7 @@ UI.MainMenu = (function()
         local flyButton = createToggleButton(
             flightCard,
             "FlyToggle",
-            "VOL : OFF",
+            Core.I18n.ToggleText(Core.I18n.T("fly_label"), false),
             UDim2.fromOffset(16, 38),
             UDim2.fromOffset(leftW - 32, 42),
             "F5"
@@ -4489,7 +4977,7 @@ UI.MainMenu = (function()
         speedLabel.Position = UDim2.fromOffset(16, 90)
         speedLabel.Size = UDim2.fromOffset(leftW - 32, 20)
         speedLabel.BackgroundTransparency = 1
-        speedLabel.Text = "VITESSE VOL : " .. Core.Config.Flight.DefaultSpeed
+        speedLabel.Text = Core.I18n.T("flight_speed", {speed = Core.Config.Flight.DefaultSpeed})
         speedLabel.TextColor3 = C.MUTED
         speedLabel.Font = Enum.Font.GothamBold
         speedLabel.TextSize = 13
@@ -4518,7 +5006,7 @@ UI.MainMenu = (function()
         walkTitle.Position = UDim2.fromOffset(16, 12)
         walkTitle.Size = UDim2.fromOffset(200, 20)
         walkTitle.BackgroundTransparency = 1
-        walkTitle.Text = "VITESSE DE MARCHE"
+        walkTitle.Text = Core.I18n.T("walk_title"); Core.I18n.Bind(walkTitle, "Text", "walk_title")
         walkTitle.TextColor3 = C.WHITE
         walkTitle.Font = Enum.Font.GothamBold
         walkTitle.TextSize = 14
@@ -4530,7 +5018,7 @@ UI.MainMenu = (function()
         walkSpeedLabel.Position = UDim2.fromOffset(leftW - 156, 12)
         walkSpeedLabel.Size = UDim2.fromOffset(140, 20)
         walkSpeedLabel.BackgroundTransparency = 1
-        walkSpeedLabel.Text = "Valeur : 16"
+        walkSpeedLabel.Text = Core.I18n.T("walk_value", {value = 16})
         walkSpeedLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         walkSpeedLabel.Font = Enum.Font.Code
         walkSpeedLabel.TextSize = 15
@@ -4551,7 +5039,7 @@ UI.MainMenu = (function()
         walkInputLabel.Position = UDim2.fromOffset(16, 66)
         walkInputLabel.Size = UDim2.fromOffset(leftW - 32, 18)
         walkInputLabel.BackgroundTransparency = 1
-        walkInputLabel.Text = "VALEUR MANUELLE (0 — 500)"
+        walkInputLabel.Text = Core.I18n.T("walk_manual"); Core.I18n.Bind(walkInputLabel, "Text", "walk_manual")
         walkInputLabel.TextColor3 = C.MUTED_DIM
         walkInputLabel.Font = Enum.Font.GothamBold
         walkInputLabel.TextSize = 12
@@ -4581,7 +5069,7 @@ UI.MainMenu = (function()
         presetsLabel.Position = UDim2.fromOffset(16, 144)
         presetsLabel.Size = UDim2.fromOffset(leftW - 32, 18)
         presetsLabel.BackgroundTransparency = 1
-        presetsLabel.Text = "PRÉRÉGLAGES RAPIDES"
+        presetsLabel.Text = Core.I18n.T("presets"); Core.I18n.Bind(presetsLabel, "Text", "presets")
         presetsLabel.TextColor3 = C.MUTED_DIM
         presetsLabel.Font = Enum.Font.GothamBold
         presetsLabel.TextSize = 12
@@ -4639,7 +5127,7 @@ UI.MainMenu = (function()
         walkHint.Position = UDim2.fromOffset(16, 214)
         walkHint.Size = UDim2.fromOffset(leftW - 32, 40)
         walkHint.BackgroundTransparency = 1
-        walkHint.Text = "Entrée pour valider. Vitesse maintenue après chaque réapparition."
+        walkHint.Text = Core.I18n.T("walk_hint"); Core.I18n.Bind(walkHint, "Text", "walk_hint")
         walkHint.TextColor3 = C.MUTED_DIM
         walkHint.Font = Enum.Font.Gotham
         walkHint.TextSize = 13
@@ -4656,7 +5144,7 @@ UI.MainMenu = (function()
         sysTitle.Position = UDim2.fromOffset(16, 14)
         sysTitle.Size = UDim2.fromOffset(rightW - 32, 22)
         sysTitle.BackgroundTransparency = 1
-        sysTitle.Text = "MODULES SYSTÈME"
+        sysTitle.Text = Core.I18n.T("systems_title"); Core.I18n.Bind(sysTitle, "Text", "systems_title")
         sysTitle.TextColor3 = C.WHITE
         sysTitle.Font = Enum.Font.GothamBold
         sysTitle.TextSize = 14
@@ -4668,7 +5156,7 @@ UI.MainMenu = (function()
         sysSub.Position = UDim2.fromOffset(16, 37)
         sysSub.Size = UDim2.fromOffset(rightW - 32, 20)
         sysSub.BackgroundTransparency = 1
-        sysSub.Text = "Activation directe & état en temps réel"
+        sysSub.Text = Core.I18n.T("systems_sub"); Core.I18n.Bind(sysSub, "Text", "systems_sub")
         sysSub.TextColor3 = C.MUTED_DIM
         sysSub.Font = Enum.Font.Gotham
         sysSub.TextSize = 13
@@ -4686,7 +5174,7 @@ UI.MainMenu = (function()
 
         local btnW = rightW - 32
         local espButton = createToggleButton(
-            systemsCard, "ESPToggle", "ESP : OFF",
+            systemsCard, "ESPToggle", Core.I18n.ToggleText(Core.I18n.T("esp_label"), false),
             UDim2.fromOffset(16, 78), UDim2.fromOffset(btnW, 46), "F1"
         )
         local aimHeadW = 54
@@ -4694,7 +5182,7 @@ UI.MainMenu = (function()
         local aimGap = 6
         local aimMainW = btnW - aimHeadW - aimTorsoW - (aimGap * 2) -- 199 px
         local aimbotButton = createToggleButton(
-            systemsCard, "AimbotToggle", "AIMBOT : OFF",
+            systemsCard, "AimbotToggle", Core.I18n.ToggleText(Core.I18n.T("aimbot_label"), false),
             UDim2.fromOffset(16, 136), UDim2.fromOffset(aimMainW, 46), "F2"
         )
         local aimHeadButton, aimHeadStroke = createButton(
@@ -4730,15 +5218,15 @@ UI.MainMenu = (function()
         setBaseStrokeTrans(aimTorsoStroke, 0.26)
 
         local noclipButton = createToggleButton(
-            systemsCard, "NoclipToggle", "NOCLIP : OFF",
+            systemsCard, "NoclipToggle", Core.I18n.ToggleText(Core.I18n.T("noclip_label"), false),
             UDim2.fromOffset(16, 194), UDim2.fromOffset(btnW, 46), "F3"
         )
         local invisibilityButton = createToggleButton(
-            systemsCard, "InvisibilityToggle", "INVISIBLE : OFF",
+            systemsCard, "InvisibilityToggle", Core.I18n.ToggleText(Core.I18n.T("invisibility_label"), false),
             UDim2.fromOffset(16, 252), UDim2.fromOffset(btnW, 46), "F4"
         )
         local clickTeleportButton = createToggleButton(
-            systemsCard, "ClickTeleportToggle", "CLIC-TP : OFF",
+            systemsCard, "ClickTeleportToggle", Core.I18n.ToggleText(Core.I18n.T("clickteleport_label"), false),
             UDim2.fromOffset(16, 310), UDim2.fromOffset(btnW, 46), "F7"
         )
 
@@ -4749,7 +5237,7 @@ UI.MainMenu = (function()
         chatTitle.Position = UDim2.fromOffset(16, 14)
         chatTitle.Size = UDim2.fromOffset(170, 22)
         chatTitle.BackgroundTransparency = 1
-        chatTitle.Text = "MESSAGE DE CHAT"
+        chatTitle.Text = Core.I18n.T("chat_title"); Core.I18n.Bind(chatTitle, "Text", "chat_title")
         chatTitle.TextColor3 = C.WHITE
         chatTitle.Font = Enum.Font.GothamBold
         chatTitle.TextSize = 14
@@ -4761,7 +5249,7 @@ UI.MainMenu = (function()
         chatLimitLabel.Position = UDim2.fromOffset(rightW - 126, 15)
         chatLimitLabel.Size = UDim2.fromOffset(110, 20)
         chatLimitLabel.BackgroundTransparency = 1
-        chatLimitLabel.Text = "0 / " .. tostring(Core.Config.Chat.MaxMessageLength) .. " CAR."
+        chatLimitLabel.Text = Core.I18n.T("chat_counter", {n = 0, max = Core.Config.Chat.MaxMessageLength})
         chatLimitLabel.TextColor3 = C.MUTED_DIM
         chatLimitLabel.Font = Enum.Font.Code
         chatLimitLabel.TextSize = 12
@@ -4799,7 +5287,7 @@ UI.MainMenu = (function()
         chatStatusLabel.Position = UDim2.fromOffset(16, 154)
         chatStatusLabel.Size = UDim2.fromOffset(rightW - 32, 42)
         chatStatusLabel.BackgroundTransparency = 1
-        chatStatusLabel.Text = "Prêt · Cliquez sur ENVOYER pour publier"
+        chatStatusLabel.Text = Core.I18n.T("chat_ready"); Core.I18n.Bind(chatStatusLabel, "Text", "chat_ready")
         chatStatusLabel.TextColor3 = C.MUTED_DIM
         chatStatusLabel.Font = Enum.Font.Code
         chatStatusLabel.TextSize = 12
@@ -4910,7 +5398,7 @@ UI.MainMenu = (function()
         headerTitle.Position = UDim2.fromOffset(18, 8)
         headerTitle.Size = UDim2.fromOffset(328, 20)
         headerTitle.BackgroundTransparency = 1
-        headerTitle.Text = "CENTRE DE SURVEILLANCE · JOUEURS"
+        headerTitle.Text = Core.I18n.T("players_header"); Core.I18n.Bind(headerTitle, "Text", "players_header")
         headerTitle.TextColor3 = C.WHITE
         headerTitle.Font = Enum.Font.GothamBold
         headerTitle.TextSize = 14
@@ -4923,7 +5411,7 @@ UI.MainMenu = (function()
         playerCountLabel.Position = UDim2.fromOffset(18, 28)
         playerCountLabel.Size = UDim2.fromOffset(328, 16)
         playerCountLabel.BackgroundTransparency = 1
-        playerCountLabel.Text = "0 JOUEUR ACTIF"
+        playerCountLabel.Text = Core.I18n.T("players_count_one", {total = 0})
         playerCountLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         playerCountLabel.Font = Enum.Font.Code
         playerCountLabel.TextSize = 12
@@ -4936,7 +5424,7 @@ UI.MainMenu = (function()
         povTelemetryLabel.Position = UDim2.fromOffset(18, 45)
         povTelemetryLabel.Size = UDim2.fromOffset(328, 15)
         povTelemetryLabel.BackgroundTransparency = 1
-        povTelemetryLabel.Text = "Rendu UI : — FPS · Budget POV adaptatif"
+        povTelemetryLabel.Text = Core.I18n.T("telemetry_default"); Core.I18n.Bind(povTelemetryLabel, "Text", "telemetry_default")
         povTelemetryLabel.TextColor3 = C.MUTED_DIM
         povTelemetryLabel.Font = Enum.Font.Code
         povTelemetryLabel.TextSize = 11
@@ -4978,7 +5466,7 @@ UI.MainMenu = (function()
         legend.Position = UDim2.fromOffset(18, 64)
         legend.Size = UDim2.fromOffset(767, 16)
         legend.BackgroundTransparency = 1
-        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = Fling  ·  Miniatures toujours en 1re pers."
+        legend.Text = Core.I18n.T("players_legend"); Core.I18n.Bind(legend, "Text", "players_legend")
         legend.TextColor3 = C.MUTED_DIM
         legend.Font = Enum.Font.Gotham
         legend.TextSize = 11
@@ -5020,7 +5508,7 @@ UI.MainMenu = (function()
         playersSearchInput.BackgroundTransparency = 1
         playersSearchInput.TextColor3 = C.WHITE
         playersSearchInput.PlaceholderColor3 = C.MUTED_DIM
-        playersSearchInput.PlaceholderText = "Rechercher un joueur..."
+        playersSearchInput.PlaceholderText = Core.I18n.T("players_search_placeholder"); Core.I18n.Bind(playersSearchInput, "PlaceholderText", "players_search_placeholder")
         playersSearchInput.Text = ""
         playersSearchInput.ClearTextOnFocus = false
         playersSearchInput.Font = Enum.Font.Gotham
@@ -5046,7 +5534,7 @@ UI.MainMenu = (function()
         playersSearchResultLabel.Position = UDim2.fromOffset(674, 0)
         playersSearchResultLabel.Size = UDim2.fromOffset(90, 38)
         playersSearchResultLabel.BackgroundTransparency = 1
-        playersSearchResultLabel.Text = "0 joueur"
+        playersSearchResultLabel.Text = Core.I18n.T("players_word_one", {total = 0})
         playersSearchResultLabel.TextColor3 = C.MUTED_DIM
         playersSearchResultLabel.Font = Enum.Font.Code
         playersSearchResultLabel.TextSize = 11
@@ -5099,7 +5587,7 @@ UI.MainMenu = (function()
         emptyPlayersLabel.Position = UDim2.fromOffset(24, 152)
         emptyPlayersLabel.Size = UDim2.fromOffset(803, 492)
         emptyPlayersLabel.BackgroundTransparency = 1
-        emptyPlayersLabel.Text = "Aucun autre joueur détecté dans cette session."
+        emptyPlayersLabel.Text = Core.I18n.T("players_empty"); Core.I18n.Bind(emptyPlayersLabel, "Text", "players_empty")
         emptyPlayersLabel.TextColor3 = C.MUTED
         emptyPlayersLabel.Font = Enum.Font.Gotham
         emptyPlayersLabel.TextSize = 14
@@ -5343,7 +5831,7 @@ UI.MainMenu = (function()
         mm2RoundLabel.Position = UDim2.fromOffset(18, 60)
         mm2RoundLabel.Size = UDim2.fromOffset(286, 20)
         mm2RoundLabel.BackgroundTransparency = 1
-        mm2RoundLabel.Text = "MANCHE : ÉTAT INCONNU"
+        mm2RoundLabel.Text = Core.I18n.T("mm2_round_unknown"); Core.I18n.Bind(mm2RoundLabel, "Text", "mm2_round_unknown")
         mm2RoundLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         mm2RoundLabel.Font = Enum.Font.Code
         mm2RoundLabel.TextSize = 13
@@ -5356,7 +5844,7 @@ UI.MainMenu = (function()
         murderBoxTag.Position = UDim2.fromOffset(12, 8)
         murderBoxTag.Size = UDim2.fromOffset(208, 18)
         murderBoxTag.BackgroundTransparency = 1
-        murderBoxTag.Text = "MURDERER DÉTECTÉ"
+        murderBoxTag.Text = Core.I18n.T("mm2_murder_detected"); Core.I18n.Bind(murderBoxTag, "Text", "mm2_murder_detected")
         murderBoxTag.TextColor3 = mm2Cfg.DefaultMurderColor
         murderBoxTag.Font = Enum.Font.GothamBold
         murderBoxTag.TextSize = 12
@@ -5383,7 +5871,7 @@ UI.MainMenu = (function()
         sheriffBoxTag.Position = UDim2.fromOffset(12, 8)
         sheriffBoxTag.Size = UDim2.fromOffset(208, 18)
         sheriffBoxTag.BackgroundTransparency = 1
-        sheriffBoxTag.Text = "SHERIFF DÉTECTÉ"
+        sheriffBoxTag.Text = Core.I18n.T("mm2_sheriff_detected"); Core.I18n.Bind(sheriffBoxTag, "Text", "mm2_sheriff_detected")
         sheriffBoxTag.TextColor3 = mm2Cfg.DefaultSheriffColor
         sheriffBoxTag.Font = Enum.Font.GothamBold
         sheriffBoxTag.TextSize = 12
@@ -5418,7 +5906,7 @@ UI.MainMenu = (function()
         noticeLbl.Position = UDim2.fromOffset(14, 0)
         noticeLbl.Size = UDim2.new(1, -28, 1, 0)
         noticeLbl.BackgroundTransparency = 1
-        noticeLbl.Text = "Section disponible uniquement dans Murder Mystery 2 — les contrôles MM2 sont verrouillés hors du jeu."
+        noticeLbl.Text = Core.I18n.T("mm2_lock_notice"); Core.I18n.Bind(noticeLbl, "Text", "mm2_lock_notice")
         noticeLbl.TextColor3 = Color3.fromRGB(246, 214, 140)
         noticeLbl.Font = Enum.Font.Gotham
         noticeLbl.TextSize = 12
@@ -5550,7 +6038,7 @@ UI.MainMenu = (function()
         mm2AutoGunStatusLabel.Position = UDim2.new(1, -18, 0, 12)
         mm2AutoGunStatusLabel.Size = UDim2.fromOffset(170, 18)
         mm2AutoGunStatusLabel.BackgroundTransparency = 1
-        mm2AutoGunStatusLabel.Text = "INACTIF"
+        mm2AutoGunStatusLabel.Text = Core.I18n.T("mm2_autogun_status_inactive")
         mm2AutoGunStatusLabel.TextColor3 = C.MUTED_DIM
         mm2AutoGunStatusLabel.Font = Enum.Font.Code
         mm2AutoGunStatusLabel.TextSize = 10
@@ -5565,7 +6053,7 @@ UI.MainMenu = (function()
         infoTitle.Position = UDim2.fromOffset(18, 10)
         infoTitle.Size = UDim2.fromOffset(767, 18)
         infoTitle.BackgroundTransparency = 1
-        infoTitle.Text = "FONCTIONNEMENT & SÉCURITÉ MM2"
+        infoTitle.Text = Core.I18n.T("mm2_info_title"); Core.I18n.Bind(infoTitle, "Text", "mm2_info_title")
         infoTitle.TextColor3 = C.WHITE
         infoTitle.Font = Enum.Font.GothamBold
         infoTitle.TextSize = 13
@@ -5577,7 +6065,7 @@ UI.MainMenu = (function()
         infoText.Position = UDim2.fromOffset(18, 32)
         infoText.Size = UDim2.fromOffset(767, 50)
         infoText.BackgroundTransparency = 1
-        infoText.Text = "La détection des rôles, l'overlay de manche et la surveillance GunDrop s'appuient sur les conteneurs Workspace/ReplicatedStorage et se verrouillent hors MM2. Auto Gun Récup suspend le décalage d'invisibilité, sauvegarde la position d'origine, récupère le GunDrop, puis revient exactement à la position initiale et restaure l'état d'invisibilité."
+        infoText.Text = Core.I18n.T("mm2_info_text"); Core.I18n.Bind(infoText, "Text", "mm2_info_text")
         infoText.TextColor3 = C.MUTED
         infoText.Font = Enum.Font.Gotham
         infoText.TextSize = 12
@@ -5620,7 +6108,7 @@ UI.MainMenu = (function()
         title.Position = UDim2.fromOffset(18, 10)
         title.Size = UDim2.fromOffset(330, 20)
         title.BackgroundTransparency = 1
-        title.Text = "DOCUMENTATION DES COMMANDES"
+        title.Text = Core.I18n.T("commands_title"); Core.I18n.Bind(title, "Text", "commands_title")
         title.TextColor3 = C.WHITE
         title.Font = Enum.Font.GothamBold
         title.TextSize = 14
@@ -5633,7 +6121,7 @@ UI.MainMenu = (function()
         docsCountLabel.Position = UDim2.fromOffset(18, 32)
         docsCountLabel.Size = UDim2.fromOffset(330, 18)
         docsCountLabel.BackgroundTransparency = 1
-        docsCountLabel.Text = "7 CATÉGORIES · FONCTIONS IMPLÉMENTÉES"
+        docsCountLabel.Text = Core.I18n.T("commands_count", {cats = 7})
         docsCountLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         docsCountLabel.Font = Enum.Font.Code
         docsCountLabel.TextSize = 12
@@ -5736,7 +6224,7 @@ UI.MainMenu = (function()
                 catCount.Position = UDim2.new(1, -96, 0, 0)
                 catCount.Size = UDim2.fromOffset(82, 34)
                 catCount.BackgroundTransparency = 1
-                catCount.Text = tostring(#catEntries) .. (#catEntries > 1 and " ENTRÉES" or " ENTRÉE")
+                catCount.Text = Core.I18n.T(#catEntries > 1 and "entries_many" or "entries_one", {n = #catEntries})
                 catCount.TextColor3 = C.MUTED
                 catCount.Font = Enum.Font.Code
                 catCount.TextSize = 12
@@ -5795,7 +6283,7 @@ UI.MainMenu = (function()
                     keyTag.BackgroundColor3 = C.DARK
                     keyTag.BackgroundTransparency = 0.14
                     keyTag:SetAttribute("BaseBgTrans", 0.14)
-                    keyTag.Text = "Raccourci : " .. tostring(doc.shortcut)
+                    keyTag.Text = Core.I18n.T("shortcut_prefix", {key = tostring(doc.shortcut)})
                     keyTag.TextColor3 = C.ELECTRIC_VIOLET_SOFT
                     keyTag.Font = Enum.Font.Code
                     keyTag.TextSize = 12
@@ -5856,7 +6344,7 @@ UI.MainMenu = (function()
             end
         end
 
-        docsCountLabel.Text = string.format("%d CATÉGORIES · %d COMMANDES RÉELLES", #categoryWidgets, allEntriesCount)
+        docsCountLabel.Text = Core.I18n.T("commands_count_real", {cats = #categoryWidgets, total = allEntriesCount})
 
         local function syncCommandsCanvas()
             scroll.CanvasSize = UDim2.new(0, 0, 0, scrollLayout.AbsoluteContentSize.Y + 28)
@@ -5887,10 +6375,10 @@ UI.MainMenu = (function()
                 catW.frame.Visible = (visibleInCat > 0)
                 if visibleInCat > 0 then
                     visibleCats += 1
-                    catW.countLabel.Text = tostring(visibleInCat) .. (visibleInCat > 1 and " ENTRÉES" or " ENTRÉE")
+                    catW.countLabel.Text = Core.I18n.T(visibleInCat > 1 and "entries_many" or "entries_one", {n = visibleInCat})
                 end
             end
-            docsCountLabel.Text = string.format("%d CATÉGORIES · %d / %d COMMANDES", visibleCats, visibleTotal, allEntriesCount)
+            docsCountLabel.Text = Core.I18n.T("commands_count_filtered", {cats = visibleCats, visible = visibleTotal, total = allEntriesCount})
             task.defer(syncCommandsCanvas)
         end
 
@@ -6034,9 +6522,9 @@ UI.MainMenu = (function()
         btn.BackgroundColor3 = btn:GetAttribute("IsHovered") and brighten(baseCol, 0.07) or baseCol
         btn.TextColor3 = on and C.SUCCESS_TEXT or C.WHITE
         if on then
-            btn.Text = cnt > 0 and ("SURVEILLANCE ACTIVE (" .. tostring(cnt) .. ")") or "SURVEILLANCE ACTIVE"
+            btn.Text = cnt > 0 and Core.I18n.T("cheat_active_count", {count = cnt}) or Core.I18n.T("cheat_active")
         else
-            btn.Text = "ACTIVER LA DÉTECTION"
+            btn.Text = Core.I18n.T("cheat_activate")
         end
 
         local boxStroke = elements.scanCheatBoxStroke
@@ -6071,7 +6559,7 @@ UI.MainMenu = (function()
         titleLabel.Position = UDim2.fromOffset(18, 12)
         titleLabel.Size = UDim2.fromOffset(426, 20)
         titleLabel.BackgroundTransparency = 1
-        titleLabel.Text = "SCAN SERVEUR · DIAGNOSTIC & SURVEILLANCE"
+        titleLabel.Text = Core.I18n.T("scan_title"); Core.I18n.Bind(titleLabel, "Text", "scan_title")
         titleLabel.TextColor3 = C.WHITE
         titleLabel.Font = Enum.Font.GothamBold
         titleLabel.TextSize = 14
@@ -6146,7 +6634,7 @@ UI.MainMenu = (function()
         cheatTitle.Position = UDim2.fromOffset(10, 8)
         cheatTitle.Size = UDim2.fromOffset(176, 18)
         cheatTitle.BackgroundTransparency = 1
-        cheatTitle.Text = "Détecter les cheats"
+        cheatTitle.Text = Core.I18n.T("cheat_title"); Core.I18n.Bind(cheatTitle, "Text", "cheat_title")
         cheatTitle.TextColor3 = C.WHITE
         cheatTitle.Font = Enum.Font.GothamBold
         cheatTitle.TextSize = 12
@@ -6714,7 +7202,7 @@ UI.MainMenu = (function()
                 false
             )
             if cheatPoolState.spyStopBtn then
-                cheatPoolState.spyStopBtn.Text = isSpyActive and "✕ ARRÊTER SPY" or "SPY : INACTIF"
+                cheatPoolState.spyStopBtn.Text = isSpyActive and Core.I18n.T("spy_stop") or Core.I18n.T("spy_inactive")
             end
             syncInlineButtonVisual(
                 cheatPoolState.spyStopBtn,
@@ -6851,7 +7339,7 @@ UI.MainMenu = (function()
                         local pl = Modules and Modules.PlayerList
                         local livePlayer = resolveConnectedByUid(uid)
                         if not livePlayer then
-                            UI.Feedback.CyberFeedback("spectateOff", "JOUEUR DÉCONNECTÉ", Color3.fromRGB(245, 130, 90), 0.16)
+                            UI.Feedback.CyberFeedback("spectateOff", Core.I18n.T("player_disconnected"), Color3.fromRGB(245, 130, 90), 0.16)
                             Menu.RefreshCheatDetectorView()
                             return
                         end
@@ -6879,7 +7367,7 @@ UI.MainMenu = (function()
 
                         local livePlayer = resolveConnectedByUid(uid)
                         if not livePlayer then
-                            UI.Feedback.CyberFeedback("spectateOff", "JOUEUR DÉCONNECTÉ", Color3.fromRGB(245, 130, 90), 0.16)
+                            UI.Feedback.CyberFeedback("spectateOff", Core.I18n.T("player_disconnected"), Color3.fromRGB(245, 130, 90), 0.16)
                             Menu.RefreshCheatDetectorView()
                             return
                         end
@@ -6962,7 +7450,7 @@ UI.MainMenu = (function()
                     connectedTarget == nil
                 )
 
-                cardObj.spyBtn.Text = isObservedTarget and "✕ Arrêter Spy" or "👁️ Observer (Spy)"
+                cardObj.spyBtn.Text = isObservedTarget and Core.I18n.T("suspect_spy_stop") or Core.I18n.T("suspect_spy")
                 syncInlineButtonVisual(
                     cardObj.spyBtn,
                     cardObj.spyStroke,
@@ -6999,7 +7487,7 @@ UI.MainMenu = (function()
                         end
                         lbl.Visible = true
                         if #events == 0 then
-                            lbl.Text = "  └ Aucun événement suspect enregistré pour ce joueur."
+                            lbl.Text = Core.I18n.T("suspect_none")
                             lbl.TextColor3 = C.MUTED_DIM
                         else
                             local ev = events[#events - iLine + 1]
@@ -7469,11 +7957,67 @@ UI.MainMenu = (function()
         contentArea.ZIndex = 6
         contentArea.Parent = panel
 
+        -- Sélecteur de langue FR/EN (coin inférieur droit du panneau, compact)
+        local langBox = Instance.new("Frame")
+        langBox.Name = "LanguageBox"
+        langBox.AnchorPoint = Vector2.new(1, 1)
+        langBox.Position = UDim2.new(1, -10, 1, -10)
+        langBox.Size = UDim2.fromOffset(96, 26)
+        langBox.BackgroundColor3 = C.SURFACE
+        langBox:SetAttribute("BaseBgTrans", 0.18)
+        langBox.ZIndex = 20
+        langBox.Parent = panel
+        addCorner(langBox, 6)
+        addStroke(langBox, C.BORDER, 0.35, 1)
+        elements.languageBox = langBox
+        elements.langFrBtn = createButton(langBox, "LangFrBtn", "FR", UDim2.fromOffset(3, 3), UDim2.fromOffset(44, 20), C.BUTTON, 4)
+        elements.langEnBtn = createButton(langBox, "LangEnBtn", "EN", UDim2.fromOffset(49, 3), UDim2.fromOffset(44, 20), C.BUTTON, 4)
+        elements.langFrBtn.ZIndex = 21; elements.langEnBtn.ZIndex = 21
+        elements.langFrBtn.TextSize = 11; elements.langEnBtn.TextSize = 11
+        local function refreshLangButtons()
+            local cur = Core.I18n.GetLanguage()
+            for btn, code in pairs({[elements.langFrBtn] = "fr", [elements.langEnBtn] = "en"}) do
+                if btn then
+                    local active = (cur == code)
+                    btn:SetAttribute("BaseColor", active and C.DEEP_VIOLET or C.BUTTON)
+                    btn.BackgroundColor3 = active and C.DEEP_VIOLET or C.BUTTON
+                    btn.TextColor3 = active and C.WHITE or C.MUTED
+                end
+            end
+        end
+        Core.I18n.OnLanguageChanged(function()
+            refreshLangButtons()
+            Menu.RefreshSectionLabels()
+            -- Re-traduit instantanément les libellés toggle d'après leur suffixe ON/OFF actuel
+            local toggleMap = {
+                {key = "esp_label"}, {key = "aimbot_label"}, {key = "noclip_label"},
+                {key = "invisibility_label"}, {key = "clickteleport_label"}, {key = "headtrack_label"}, {key = "fly_label"},
+            }
+            local btns = {elements.espButton, elements.aimbotButton, elements.noclipButton, elements.invisibilityButton, elements.clickTeleportButton, elements.headTrackingButton, elements.flyButton}
+            for i, btn in ipairs(btns) do
+                if btn and btn.Parent then
+                    local suffix = string.sub(btn.Text, -4)
+                    local isOn = (suffix == ": ON")
+                    local isOff = (suffix == ": OFF")
+                    if isOn or isOff then
+                        btn.Text = Core.I18n.ToggleText(Core.I18n.T(toggleMap[i].key), isOn)
+                    end
+                end
+            end
+            if elements.mm2ShowMurderButton then pcall(function() end) end
+            if Modules and Modules.PlayerList then
+                Modules.PlayerList.RefreshActionButtons()
+            end
+        end)
+        Core.Diagnostics.SafeConnect(maid, elements.langFrBtn.MouseButton1Click, "UI.MainMenu", "LangFr", function() Core.I18n.SetLanguage("fr") end)
+        Core.Diagnostics.SafeConnect(maid, elements.langEnBtn.MouseButton1Click, "UI.MainMenu", "LangEn", function() Core.I18n.SetLanguage("en") end)
+        refreshLangButtons()
+
         -- Enregistrement des 5 sections
         Menu.RegisterSection({
             id = "general",
-            label = "Général",
-            subtitle = "SYSTÈMES, PARAMÈTRES & CHAT",
+            label = Core.I18n.T("nav_general"), labelKey = "nav_general",
+            subtitle = Core.I18n.T("sub_general"), subtitleKey = "sub_general",
             order = 1,
             buildContent = function(container)
                 buildGeneralSection(container)
@@ -7482,8 +8026,8 @@ UI.MainMenu = (function()
 
         Menu.RegisterSection({
             id = "players",
-            label = "Liste des joueurs",
-            subtitle = "SURVEILLANCE POV & ACTIONS",
+            label = Core.I18n.T("nav_players"), labelKey = "nav_players",
+            subtitle = Core.I18n.T("sub_players"), subtitleKey = "sub_players",
             order = 2,
             hasBadge = true,
             initialBadge = "0",
@@ -7494,8 +8038,8 @@ UI.MainMenu = (function()
 
         Menu.RegisterSection({
             id = "mm2",
-            label = "MM2",
-            subtitle = "MURDER MYSTERY 2 · ESP RÔLES",
+            label = Core.I18n.T("nav_mm2"), labelKey = "nav_mm2",
+            subtitle = Core.I18n.T("sub_mm2"), subtitleKey = "sub_mm2",
             order = 3,
             buildContent = function(container)
                 buildMM2Section(container)
@@ -7504,8 +8048,8 @@ UI.MainMenu = (function()
 
         Menu.RegisterSection({
             id = "server_scan",
-            label = "Scan serveur",
-            subtitle = "DIAGNOSTIC DÉFENSIF & DÉTECTION CHEATS",
+            label = Core.I18n.T("nav_server_scan"), labelKey = "nav_server_scan",
+            subtitle = Core.I18n.T("sub_server_scan"), subtitleKey = "sub_server_scan",
             order = 4,
             buildContent = function(container)
                 buildServerScanSection(container)
@@ -7514,8 +8058,8 @@ UI.MainMenu = (function()
 
         Menu.RegisterSection({
             id = "commands",
-            label = "Commandes",
-            subtitle = "DOCUMENTATION & RÉFÉRENCE",
+            label = Core.I18n.T("nav_commands"), labelKey = "nav_commands",
+            subtitle = Core.I18n.T("sub_commands"), subtitleKey = "sub_commands",
             order = 5,
             buildContent = function(container)
                 buildCommandsSection(container)
@@ -8034,7 +8578,7 @@ UI.MainMenu = (function()
         previewBadge.BackgroundColor3 = C.DARK
         previewBadge.BackgroundTransparency = 0.28
         previewBadge:SetAttribute("BaseBgTrans", 0.28)
-        previewBadge.Text = "● DIRECT"
+        previewBadge.Text = Core.I18n.T("card_live")
         previewBadge.TextColor3 = C.SUCCESS_GREEN or Color3.fromRGB(68, 214, 142)
         previewBadge.Font = Enum.Font.Code
         previewBadge.TextSize = 9
@@ -8050,7 +8594,7 @@ UI.MainMenu = (function()
         spyActiveBadge.BackgroundColor3 = C.DEEP_VIOLET
         spyActiveBadge.BackgroundTransparency = 0.14
         spyActiveBadge:SetAttribute("BaseBgTrans", 0.14)
-        spyActiveBadge.Text = "● SÉLECTIONNÉ"
+        spyActiveBadge.Text = Core.I18n.T("card_selected")
         spyActiveBadge.TextColor3 = C.WHITE
         spyActiveBadge.Font = Enum.Font.Code
         spyActiveBadge.TextSize = 9
@@ -8078,7 +8622,16 @@ UI.MainMenu = (function()
             if not killStatusLabel.Parent then return end
             if killBlocked then
                 killStatusLabel.Visible = true
-                killStatusLabel.Text = "🗡️ " .. tostring(killBlockReason ~= "" and killBlockReason or "Interaction physique bloquée")
+                local _kr = tostring(killBlockReason ~= "" and killBlockReason or Core.I18n.T("card_metrics_blocked"))
+                local _krmap = {
+                    ["Cible invalide"] = "kill_reason_invalid", ["Personnage local indisponible"] = "kill_reason_local",
+                    ["Personnage cible absent"] = "kill_reason_target", ["Personnage local inactif"] = "kill_reason_local_inactive",
+                    ["Humanoid/HRP cible absent"] = "kill_reason_target_incomplete", ["Cible déjà hors combat (PV=0)"] = "kill_reason_dead",
+                    ["Protection ForceField active"] = "kill_reason_forcefield", ["Cible ancrée par le jeu (Anchored)"] = "kill_reason_anchored",
+                    ["Collisions personnage désactivées (CanCollide=false)"] = "kill_reason_collide",
+                }
+                if _krmap[_kr] then _kr = Core.I18n.T(_krmap[_kr]) end
+                killStatusLabel.Text = "🗡️ " .. _kr
                 killStatusLabel.TextColor3 = Color3.fromRGB(224, 134, 142)
             elseif cardMetricsText ~= "" then
                 killStatusLabel.Visible = true
@@ -8254,7 +8807,13 @@ UI.MainMenu = (function()
                 lastCardSelectPlayer = targetPlayer
                 lastCardSelectUserId = userId
                 lastCardSelectAt = now
-                if isSelectedCard then
+                -- État lu depuis la source unique (pas le cache local de la carte,
+                -- qui peut être en retard après une reconstruction de liste).
+                local selPlayer = Core.StateStore.Get("selectedPlayer")
+                local selUid = Core.StateStore.Get("selectedUserId")
+                local isCurrentlySelected = (selPlayer == targetPlayer)
+                    or (userId ~= nil and userId > 0 and selUid == userId and selPlayer ~= nil and selPlayer.UserId == selUid)
+                if isCurrentlySelected then
                     if callbacks and callbacks.onDeselect then
                         callbacks.onDeselect(targetPlayer)
                     end
@@ -8292,6 +8851,16 @@ UI.MainMenu = (function()
         end)
         Core.Diagnostics.SafeConnect(cardMaid, killBtn.MouseButton1Click, "UI.MainMenu", "CardFling", function()
             if killBtn:GetAttribute("Disabled") == true then
+                -- État OFF explicite : le clic n'est jamais silencieux. On affiche la
+                -- raison du blocage (diagnostic physique client) sans simuler d'action.
+                local reason = killBtn:GetAttribute("DisabledReason") or ""
+                if UI.Feedback.ShowToastNotification then
+                    UI.Feedback.ShowToastNotification(
+                        Core.I18n and Core.I18n.T("kill_unavailable_title") or "KILL indisponible",
+                        (Core.I18n and Core.I18n.T("kill_unavailable_body", { reason = tostring(reason) })) or tostring(reason),
+                        "warning", 3.5, nil, nil
+                    )
+                end
                 return
             end
             resetDoubleClick()
@@ -8309,7 +8878,7 @@ UI.MainMenu = (function()
                 previewTargetTrans = 0.04
                 spyActiveBadge.Visible = true
                 spyActiveBadge.Size = UDim2.fromOffset(122, 15)
-                spyActiveBadge.Text = "● SPY · SÉLECT."
+                spyActiveBadge.Text = Core.I18n.T("card_spy_selected")
                 spyActiveBadge.BackgroundColor3 = C.DEEP_VIOLET
                 spyActiveBadge.TextColor3 = Color3.fromRGB(255, 208, 118)
             elseif isSpyActiveCard then
@@ -8320,7 +8889,7 @@ UI.MainMenu = (function()
                 previewTargetTrans = 0.04
                 spyActiveBadge.Visible = true
                 spyActiveBadge.Size = UDim2.fromOffset(96, 15)
-                spyActiveBadge.Text = "● SPY ACTIF"
+                spyActiveBadge.Text = Core.I18n.T("card_spy_active")
                 spyActiveBadge.BackgroundColor3 = Color3.fromRGB(78, 46, 14)
                 spyActiveBadge.TextColor3 = Color3.fromRGB(255, 206, 115)
             elseif isSelectedCard then
@@ -8331,7 +8900,7 @@ UI.MainMenu = (function()
                 previewTargetTrans = 0.06
                 spyActiveBadge.Visible = true
                 spyActiveBadge.Size = UDim2.fromOffset(96, 15)
-                spyActiveBadge.Text = "● SÉLECTIONNÉ"
+                spyActiveBadge.Text = Core.I18n.T("card_selected")
                 spyActiveBadge.BackgroundColor3 = C.DEEP_VIOLET
                 spyActiveBadge.TextColor3 = C.ELECTRIC_VIOLET_SOFT
             else
@@ -8377,15 +8946,15 @@ UI.MainMenu = (function()
             if not card.Parent then return end
             if isAlive then
                 statusDot.BackgroundColor3 = C.SUCCESS_GREEN or Color3.fromRGB(68, 214, 142)
-                previewBadge.Text = "● DIRECT"
+                previewBadge.Text = Core.I18n.T("card_live")
                 previewBadge.TextColor3 = C.SUCCESS_GREEN or Color3.fromRGB(68, 214, 142)
                 signalOverlay.Visible = false
             else
                 statusDot.BackgroundColor3 = C.WARN_AMBER or Color3.fromRGB(242, 188, 78)
-                previewBadge.Text = "● HORS CHAMP"
+                previewBadge.Text = Core.I18n.T("card_offscreen")
                 previewBadge.TextColor3 = C.WARN_AMBER or Color3.fromRGB(242, 188, 78)
                 signalOverlay.Visible = true
-                signalLabel.Text = reasonText or "Signal indisponible\n(personnage absent/mort)"
+                signalLabel.Text = reasonText or Core.I18n.T("card_no_signal")
                 local alpha = fadeValue and fadeValue.Value or 0
                 if alpha > 0 then
                     applyInstanceFade(signalOverlay, alpha)
@@ -8572,21 +9141,16 @@ UI.MainMenu = (function()
 
             if elements.playerCountLabel then
                 if hasFilter then
-                    elements.playerCountLabel.Text = string.format(
-                        "%d / %d AFFICHÉ(S) · RECHERCHE ACTIVE",
-                        visibleCount,
-                        totalCount
-                    )
+                    elements.playerCountLabel.Text = Core.I18n.T("players_count_search", {visible = visibleCount, total = totalCount})
                 else
-                    elements.playerCountLabel.Text = tostring(totalCount)
-                        .. (totalCount > 1 and " JOUEURS ACTIFS · APERÇU POV EN DIRECT" or " JOUEUR ACTIF · APERÇU POV EN DIRECT")
+                    elements.playerCountLabel.Text = Core.I18n.T(totalCount > 1 and "players_count_many" or "players_count_one", {total = totalCount})
                 end
             end
             if elements.playersSearchResultLabel then
                 if hasFilter then
-                    elements.playersSearchResultLabel.Text = string.format("%d / %d", visibleCount, totalCount)
+                    elements.playersSearchResultLabel.Text = Core.I18n.T("players_searching", {visible = visibleCount, total = totalCount})
                 else
-                    elements.playersSearchResultLabel.Text = tostring(totalCount) .. (totalCount > 1 and " joueurs" or " joueur")
+                    elements.playersSearchResultLabel.Text = Core.I18n.T(totalCount > 1 and "players_word_many" or "players_word_one", {total = totalCount})
                 end
             end
             if elements.playersSearchClearBtn then
@@ -8597,10 +9161,10 @@ UI.MainMenu = (function()
             end
             if elements.emptyPlayersLabel then
                 if totalCount == 0 then
-                    elements.emptyPlayersLabel.Text = "Aucun autre joueur détecté dans cette session."
+                    elements.emptyPlayersLabel.Text = Core.I18n.T("players_empty")
                     elements.emptyPlayersLabel.Visible = true
                 elseif visibleCount == 0 and hasFilter then
-                    elements.emptyPlayersLabel.Text = "Aucun joueur ne correspond à « " .. trimmedQuery .. " »."
+                    elements.emptyPlayersLabel.Text = Core.I18n.T("players_no_match", {query = trimmedQuery})
                     elements.emptyPlayersLabel.Visible = true
                 else
                     elements.emptyPlayersLabel.Visible = false
@@ -8863,7 +9427,7 @@ Modules.Invisibility = (function()
     local ctx = nil
     local boundRuntimeId = nil
     local RENDER_RESTORE_NAME = "PlayerControlInvisibilityRestore"
-    local SAFE_ALTITUDE_OFFSET = 50000
+    local SAFE_ALTITUDE_OFFSET = 50000 -- conserve (diagnostic) ; plus aucun deplacement physique applique
     local MAX_RING_ENTRIES = 40
 
     local originalTransparency = {}
@@ -9021,7 +9585,7 @@ Modules.Invisibility = (function()
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.invisibilityButton then
-            el.invisibilityButton.Text = enabled and "INVISIBLE : ON" or "INVISIBLE : OFF"
+            el.invisibilityButton.Text = Core.I18n.ToggleText(Core.I18n.T("invisibility_label"), enabled)
             el.invisibilityButton.BackgroundColor3 = enabled and C.GREEN or C.RED
         end
     end
@@ -9108,7 +9672,27 @@ Modules.Invisibility = (function()
     end
 
     local function restoreDisplacementNow()
+        -- Validation stricte des references avant toute restauration (defense en profondeur,
+        -- meme si displacementActive ne passe plus jamais a true) : le HRP doit appartenir
+        -- a characterRef courant, etre encore parenté, et la restauration est abandonnée
+        -- proprement sinon (respawn/destruction en cours).
         if displacementActive then
+            local refsValid = rootPartRef ~= nil and rootPartRef.Parent ~= nil
+                and characterRef ~= nil and characterRef.Parent ~= nil
+                and rootPartRef:IsDescendantOf(characterRef)
+            if not refsValid then
+                displacementActive = false
+                originalCFrame = nil
+                displacementTargetCFrame = nil
+                originalCameraOffset = nil
+                originalLinearVelocity = nil
+                originalAngularVelocity = nil
+                if ctx and ctx.State then
+                    ctx.State.Set("invisibilityDisplacementActive", false)
+                    ctx.State.Set("invisibilityOriginalCFrame", nil)
+                end
+                return
+            end
             recordOperation("restoreDisplacementNow", "Restauration position et caméra avant rendu")
             if rootPartRef and rootPartRef.Parent and originalCFrame then
                 local matchesTarget = displacementTargetCFrame ~= nil
@@ -9171,40 +9755,10 @@ Modules.Invisibility = (function()
     end
 
     local function bindRenderRestore()
-        if renderRestoreBound then return end
-        local RunService = ctx and ctx.Services.RunService
-        if not RunService then return end
-
-        local myRuntimeId = boundRuntimeId
-        if ctx.Env.Capabilities.Optional.BindToRenderStep then
-            pcall(function()
-                RunService:UnbindFromRenderStep(RENDER_RESTORE_NAME)
-            end)
-            Core.Runtime.RegisterRenderStep(RENDER_RESTORE_NAME)
-            local okBind = pcall(function()
-                RunService:BindToRenderStep(RENDER_RESTORE_NAME, Enum.RenderPriority.First.Value, function()
-                    if not Core.Runtime.IsCurrentAlive(myRuntimeId) then
-                        pcall(function() RunService:UnbindFromRenderStep(RENDER_RESTORE_NAME) end)
-                        renderRestoreBound = false
-                        return
-                    end
-                    if displacementActive then
-                        restoreDisplacementNow()
-                    end
-                end)
-            end)
-            if okBind then
-                renderRestoreBound = true
-                return
-            end
-        end
-
-        ctx.Diag.SafeConnect(ctx.Maid, RunService.RenderStepped, "Invisibility", "InvisRenderRestoreFallback", function()
-            if displacementActive then
-                restoreDisplacementNow()
-            end
-        end)
-        renderRestoreBound = true
+        -- No-op : plus aucun déplacement physique à restaurer par image (voir Mod.Update).
+        -- Conservé pour compatibilité des appelants (SetEnabled). Aucune connexion
+        -- RenderStepped n'est créée, ce qui supprime aussi ce coût CPU permanent.
+        renderRestoreBound = false
     end
 
     local function refreshSuppression()
@@ -9308,15 +9862,32 @@ Modules.Invisibility = (function()
                     recordAnomaly("HumanoidDied", "Mort pendant invisibilité active")
                     restoreDisplacementNow()
                     unbindRenderRestore()
+                    ctx.State.Set("invisibilityEnabled", false)
+                    rootPartRef = nil
+                    humanoidRef = nil
                 end
             end)
         end
 
         if root then
             ctx.Diag.SafeConnect(ctx.Maid, root.AncestryChanged, "Invisibility", "InvisRootAncestry", function(_, newParent)
-                if ctx.State.Get("invisibilityEnabled") == true and newParent == nil then
-                    recordEvent("HumanoidRootPart.AncestryChanged", "Parent=nil")
-                    recordAnomaly("RootPartDestroyed", "HumanoidRootPart détaché (Parent=nil)")
+                if newParent == nil then
+                    -- Le HRP vient d'etre detache (mort/respawn/destruction du modele).
+                    -- Ne plus jamais restaurer sur cette reference : on abandonne toute
+                    -- restauration en attente et on desactive l'invisibilite locale pour
+                    -- ce personnage avant que Character:Added ne fournisse un nouveau modele.
+                    restoreDisplacementNow()
+                    unbindRenderRestore()
+                    if ctx.State.Get("invisibilityEnabled") == true then
+                        recordEvent("HumanoidRootPart.AncestryChanged", "Parent=nil")
+                        recordAnomaly("RootPartDestroyed", "HumanoidRootPart détaché (Parent=nil) — restauration abandonnée, références nettoyées")
+                        ctx.State.Set("invisibilityEnabled", false)
+                        restoreCamouflageNow()
+                        setLocalHighlight(false)
+                        setVisualState(false)
+                    end
+                    if rootPartRef == root then rootPartRef = nil end
+                    if humanoidRef and (humanoidRef.Parent == nil) then humanoidRef = nil end
                 end
             end)
 
@@ -9368,7 +9939,12 @@ Modules.Invisibility = (function()
         end
 
         if characterRef ~= char then
+            -- Nouveau modele (respawn) : abandonner toute restauration sur l'ancien HRP
+            restoreDisplacementNow()
+            unbindRenderRestore()
             characterRef = char
+            humanoidRef = nil
+            rootPartRef = nil
             table.clear(originalTransparency)
             bindCharacterDescendantWatch(char)
             bindCharacterHealthAndStateWatch(char)
@@ -9406,6 +9982,7 @@ Modules.Invisibility = (function()
         if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
         local lp = ctx.Env.LocalPlayer
         if not lp or lp.Character ~= character or not character.Parent then return end
+        restoreDisplacementNow()
         humanoidRef = hum
         rootPartRef = root
         bindCharacterDescendantWatch(character)
@@ -9525,53 +10102,16 @@ Modules.Invisibility = (function()
             setLocalHighlight(true)
         end
 
-        if movementSuppressed or displacementActive then
-            return
-        end
-
-        local rootPart = rootPartRef
-        local humanoid = humanoidRef
-        if not rootPart or not rootPart.Parent or not humanoid or not humanoid.Parent then
-            return
-        end
-        if humanoid.Health <= 0 or rootPart.Anchored or humanoid.SeatPart ~= nil then
-            return
-        end
-
-        if not renderRestoreBound then
-            bindRenderRestore()
-        end
-
-        recordOperation("Update:ApplySafeDisplacement", "Décalage temporaire positif hors FallenPartsDestroyHeight")
-        local origCF = rootPart.CFrame
-        local origCamOffset = humanoid.CameraOffset
-        local origLinVel = rootPart.AssemblyLinearVelocity
-        local origAngVel = rootPart.AssemblyAngularVelocity
-
-        -- Décalage monde positif (+Y) : reste strictement au-dessus de Workspace.FallenPartsDestroyHeight
-        local safeTargetPos = Vector3.new(
-            origCF.Position.X,
-            math.max(origCF.Position.Y + SAFE_ALTITUDE_OFFSET, SAFE_ALTITUDE_OFFSET),
-            origCF.Position.Z
-        )
-        local tempCF = CFrame.new(safeTargetPos) * origCF.Rotation
-
-        originalCFrame = origCF
-        displacementTargetCFrame = tempCF
-        originalCameraOffset = origCamOffset
-        originalLinearVelocity = origLinVel
-        originalAngularVelocity = origAngVel
-        displacementActive = true
-        ctx.State.Set("invisibilityOriginalCFrame", origCF)
-        ctx.State.Set("invisibilityDisplacementActive", true)
-
-        rootPart.CFrame = tempCF
-        humanoid.CameraOffset = tempCF:ToObjectSpace(CFrame.new(origCF.Position)).Position
-        snapshots.lastDisplacement = {
-            time = os.clock(),
-            origPos = tostring(origCF.Position),
-            tempPos = tostring(tempCF.Position),
-        }
+        -- Déplacement physique supprime (audit 2026-12) : l'ancien decalage +50000Y du
+        -- HumanoidRootPart et le BindToRenderStep de restauration chaque image etaient
+        -- a l'origine de l'anomalie RootPartDestroyed (restoreDisplacementNow lisant
+        -- lastOperationName alors que le HRP etait deja detache lors d'un respawn).
+        -- L'invisibilite locale repose desormais uniquement sur la transparence locale
+        -- (applyCamouflageNow ci-dessus) + Highlight local, sans jamais toucher au
+        -- CFrame ni au CameraOffset du personnage. displacementActive reste toujours
+        -- false : les consommateurs (Stalk, MM2 AutoGun) lisent
+        -- invisibilityDisplacementActive=false et utilisent donc la position reelle.
+        return
     end
 
     function Mod.Init(context)
@@ -9706,7 +10246,7 @@ Modules.Invisibility = (function()
             hasCharacter = characterRef ~= nil and characterRef.Parent ~= nil,
             rigType = (humanoidRef and humanoidRef.Parent) and tostring(humanoidRef.RigType.Name) or "N/A",
             displacementActive = displacementActive,
-            displacementMode = string.format("+%dY world-space (above FallenPartsDestroyHeight)", SAFE_ALTITUDE_OFFSET),
+            displacementMode = "none (local transparency only; physical displacement removed)",
             fallenPartsDestroyHeight = fpdh,
             renderRestoreBound = renderRestoreBound,
             movementSuppressed = movementSuppressed,
@@ -9763,7 +10303,7 @@ Modules.Aimbot = (function()
             if el.aimbotButton:GetAttribute("Disabled") == true then
                 return
             end
-            el.aimbotButton.Text = enabled and "AIMBOT : ON" or "AIMBOT : OFF"
+            el.aimbotButton.Text = Core.I18n.ToggleText(Core.I18n.T("aimbot_label"), enabled)
             el.aimbotButton.BackgroundColor3 = enabled and C.GREEN or C.RED
         end
     end
@@ -10206,7 +10746,7 @@ Modules.WalkSpeed = (function()
 
         local el = UI.MainMenu.GetElements()
         if el.walkSpeedLabel then
-            el.walkSpeedLabel.Text = "Valeur : " .. clamped
+            el.walkSpeedLabel.Text = Core.I18n.T("walk_value", {value = clamped})
         end
         if el.walkSpeedInput then
             el.walkSpeedInput.Text = tostring(clamped)
@@ -10384,7 +10924,7 @@ Modules.Noclip = (function()
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.noclipButton then
-            el.noclipButton.Text = enabled and "NOCLIP : ON" or "NOCLIP : OFF"
+            el.noclipButton.Text = Core.I18n.ToggleText(Core.I18n.T("noclip_label"), enabled)
             el.noclipButton.BackgroundColor3 = enabled and C.GREEN or C.RED
         end
     end
@@ -10930,7 +11470,7 @@ Modules.ESP = (function()
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.espButton then
-            el.espButton.Text = "ESP : ON"
+            el.espButton.Text = Core.I18n.ToggleText(Core.I18n.T("esp_label"), true)
             el.espButton.BackgroundColor3 = C.GREEN
         end
         UI.Feedback.CyberFeedback("espOn", "SCAN VISUEL ACTIF", Color3.fromRGB(0, 220, 255))
@@ -10947,7 +11487,7 @@ Modules.ESP = (function()
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.espButton then
-            el.espButton.Text = "ESP : OFF"
+            el.espButton.Text = Core.I18n.ToggleText(Core.I18n.T("esp_label"), false)
             el.espButton.BackgroundColor3 = C.RED
         end
         if wasActive then
@@ -11090,7 +11630,7 @@ Modules.Flight = (function()
         local cfg = ctx.Config.Flight
         local spd = ctx.State.Get("flySpeed")
         if el.speedLabel then
-            el.speedLabel.Text = "VITESSE VOL : " .. spd
+            el.speedLabel.Text = Core.I18n.T("flight_speed", {speed = spd})
         end
         local percentage = (spd - cfg.MinSpeed) / (cfg.MaxSpeed - cfg.MinSpeed)
         if el.flightSliderFill then
@@ -11173,7 +11713,7 @@ Modules.Flight = (function()
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.flyButton then
-            el.flyButton.Text = "VOL : OFF"
+            el.flyButton.Text = Core.I18n.ToggleText(Core.I18n.T("fly_label"), false)
             el.flyButton.BackgroundColor3 = C.RED
         end
 
@@ -11462,7 +12002,7 @@ Modules.Flight = (function()
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.flyButton then
-            el.flyButton.Text = "VOL : ON"
+            el.flyButton.Text = Core.I18n.ToggleText(Core.I18n.T("fly_label"), true)
             el.flyButton.BackgroundColor3 = C.GREEN
         end
         UI.Feedback.CyberFeedback("flightOn", "PROPULSEURS ACTIVÉS", Color3.fromRGB(100, 190, 255))
@@ -11922,18 +12462,18 @@ Modules.HeadTracking = (function()
         local el = UI.MainMenu.GetElements()
         local enabled = ctx.State.Get("headTrackingEnabled") == true
         if el.headTrackingButton then
-            el.headTrackingButton.Text = enabled and "HEAD TRACK : ON" or "HEAD TRACK : OFF"
+            el.headTrackingButton.Text = Core.I18n.ToggleText(Core.I18n.T("headtrack_label"), enabled)
             el.headTrackingButton.BackgroundColor3 = enabled and ctx.Config.UI.Colors.GREEN or ctx.Config.UI.Colors.RED
         end
         if el.headTrackStatusLabel then
             if not enabled then
-                el.headTrackStatusLabel.Text = "Head Track : inactif (" .. rigTypeLabel .. ")"
+                el.headTrackStatusLabel.Text = Core.I18n.T("headtrack_off", {rig = rigTypeLabel})
                 el.headTrackStatusLabel.TextColor3 = ctx.Config.UI.Colors.MUTED_DIM
             elseif syncRemote and syncRemote.Parent then
-                el.headTrackStatusLabel.Text = "Actif (" .. rigTypeLabel .. ") · Sync FE : " .. syncRemote.Name
+                el.headTrackStatusLabel.Text = Core.I18n.T("headtrack_on_fe", {rig = rigTypeLabel, remote = syncRemote.Name})
                 el.headTrackStatusLabel.TextColor3 = ctx.Config.UI.Colors.ELECTRIC_VIOLET_SOFT
             else
-                el.headTrackStatusLabel.Text = "Actif local (" .. rigTypeLabel .. ") · Sans Remote serveur"
+                el.headTrackStatusLabel.Text = Core.I18n.T("headtrack_on_local", {rig = rigTypeLabel})
                 el.headTrackStatusLabel.TextColor3 = ctx.Config.UI.Colors.MUTED
             end
         end
@@ -12661,7 +13201,7 @@ Modules.ClickTeleport = (function()
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.clickTeleportButton then
-            el.clickTeleportButton.Text = enabled and "CLIC-TP : ON" or "CLIC-TP : OFF"
+            el.clickTeleportButton.Text = Core.I18n.ToggleText(Core.I18n.T("clickteleport_label"), enabled)
             el.clickTeleportButton.BackgroundColor3 = enabled and C.GREEN or C.RED
         end
 
@@ -12883,7 +13423,7 @@ Modules.ClickTeleport = (function()
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.clickTeleportButton then
-            el.clickTeleportButton.Text = "CLIC-TP : OFF"
+            el.clickTeleportButton.Text = Core.I18n.ToggleText(Core.I18n.T("clickteleport_label"), false)
             el.clickTeleportButton.BackgroundColor3 = C.RED
             ctx.Diag.SafeConnect(ctx.Maid, el.clickTeleportButton.MouseButton1Click, "ClickTeleport", "ButtonClick", function()
                 Mod.Toggle()
@@ -14451,7 +14991,7 @@ Modules.Fling = (function()
             if not canInteract then
                 ctx.Diag.Warn("Fling", "PHYSICS_BLOCKED", tostring(blockReason))
                 ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
-                UI.Feedback.CyberFeedback("targetAction", "KILL INDISPONIBLE : " .. tostring(blockReason), Color3.fromRGB(235, 92, 105), 0.16)
+                UI.Feedback.CyberFeedback("targetAction", Core.I18n.T("kill_unavailable_body", {reason = tostring(blockReason)}), Color3.fromRGB(235, 92, 105), 0.16)
                 return
             end
         end
@@ -14612,7 +15152,7 @@ Modules.Fling = (function()
         if activeTarget == targetPlayer and not flingStopRequested then
             Mod.Stop()
             ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
-            UI.Feedback.CyberFeedback("targetAction", "FLING ARRÊTÉ : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
+            UI.Feedback.CyberFeedback("targetAction", Core.I18n.T("fling_stopped", {name = targetPlayer.DisplayName}), Color3.fromRGB(255, 75, 100), 0.18)
             return
         end
 
@@ -14625,7 +15165,7 @@ Modules.Fling = (function()
         end
 
         ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, true)
-        UI.Feedback.CyberFeedback("targetAction", "FLING ACTIVÉ : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
+        UI.Feedback.CyberFeedback("targetAction", Core.I18n.T("fling_started", {name = targetPlayer.DisplayName}), Color3.fromRGB(255, 75, 100), 0.18)
         Mod.StartFling(targetPlayer)
     end
 
@@ -14712,6 +15252,36 @@ Modules.PlayerList = (function()
             return true
         end
         return false
+    end
+
+    -- Cycle de vie centralisé des mini-aperçus POV (audit perf) :
+    -- Heartbeat "POVSurveillanceLoop" reste connecté en permanence (coût négligeable :
+    -- simple test d'état), mais tout le travail lourd (syncWorldModelPOV : raycasts
+    -- terrain, clones de proxys, métriques, rebuilds ViewportFrame) est suspendu dès
+    -- que le menu est fermé, que la section joueurs est masquée ou que la carte est
+    -- hors écran. Les ViewportFrame/proxys ne sont PAS détruits à la fermeture :
+    -- leur reconstruction coûterait bien plus cher que la reprise. À la réouverture
+    -- on force un rafraîchissement complet (lastRenderAt/lastSpatialScanAt remis à 0)
+    -- pour rattraper l'état figé pendant la fermeture, sans doublon de connexion
+    -- (même Heartbeat, jamais reconnecté).
+    local previewsSuspended = true
+    local function setPreviewsSuspended(suspended)
+        previewsSuspended = (suspended == true)
+        if not previewsSuspended then
+            for _, entry in ipairs(entries) do
+                if entry.povState then
+                    entry.povState.lastRenderAt = 0
+                    entry.povState.lastSpatialScanAt = 0
+                    entry.povState.lastTerrainScanAt = 0
+                    entry.povState.lastTerrainOrigin = nil
+                    entry.povState.lastOrigin = nil
+                    entry.povState.lastTargetHeadCF = nil
+                end
+            end
+        end
+    end
+    function Mod.IsPreviewsSuspended()
+        return previewsSuspended and true or false
     end
 
     local function createPovState()
@@ -14868,12 +15438,23 @@ Modules.PlayerList = (function()
         return nil
     end
 
+    -- Source d'état UNIQUE de sélection : `selectedPlayer` (référence Player) est
+    -- canonique ; `selectedUserId` n'est qu'un miroir d'indexation pour uid > 0
+    -- (jamais l'inverse). L'ancien code écrivait uid=nil, puis player, puis uid :
+    -- les abonnés synchrones (RefreshActionButtons, télémétrie, ServerScan) pouvaient
+    -- observer un état transitoire incohérent et peindre deux cartes sélectionnées.
+    -- Désormais : player d'abord, puis uid, en une seule séquence, et
+    -- resolveUniqueMatchingEntry ne peut retourner qu'UNE entrée (comparaison
+    -- d'identité sur la référence canonique en priorité).
     local function setSelectionState(playerObj, uidValue)
         if not ctx then return end
-        -- Vide selectedUserId avant de changer selectedPlayer pour éviter un double match synchrone dans les abonnés
-        ctx.State.Set("selectedUserId", nil)
+        local canonUid = nil
+        if playerObj ~= nil then
+            local puid = playerObj.UserId
+            canonUid = (puid and puid > 0) and puid or nil
+        end
         ctx.State.Set("selectedPlayer", playerObj)
-        ctx.State.Set("selectedUserId", uidValue)
+        ctx.State.Set("selectedUserId", canonUid)
     end
 
     local function findEntryByPlayer(targetPlayer)
@@ -15358,21 +15939,16 @@ Modules.PlayerList = (function()
         local camMode = (spyMod and spyMod.GetCameraMode and spyMod.GetCameraMode())
             or ctx.State.Get("spyCameraMode")
             or "third_person"
-        local perspLabel = (camMode == "first_person") and "1re pers." or "3e pers."
+        local perspLabel = (camMode == "first_person") and Core.I18n.T("persp_1st") or Core.I18n.T("persp_3rd")
 
-        local modeLabel = (emaFrameDt > 0.036 or visibleCount >= 13) and "Éco charge" or ((visibleCount >= 6) and "Adaptatif" or "Fluide")
+        local modeLabel = (emaFrameDt > 0.036 or visibleCount >= 13) and Core.I18n.T("mode_eco") or ((visibleCount >= 6) and Core.I18n.T("mode_adaptive") or Core.I18n.T("mode_fluid"))
         local telemetryText
         if spyActive then
-            telemetryText = string.format(
-                "UI %d FPS · SPY : %s (%s)",
-                localUiFps,
-                tostring(spyTarget.Name),
-                perspLabel
-            )
+            telemetryText = Core.I18n.T("telemetry_spy", {fps = localUiFps, name = tostring(spyTarget.Name), persp = perspLabel})
         elseif currentSearchQuery ~= "" then
-            telemetryText = string.format("Rendu UI : %d FPS · %d/%d affiché(s) · %s", localUiFps, visibleCount, n, modeLabel)
+            telemetryText = Core.I18n.T("telemetry_search", {fps = localUiFps, visible = visibleCount, total = n, mode = modeLabel})
         else
-            telemetryText = string.format("Rendu UI : %d FPS · %d carte(s) · Mode %s", localUiFps, n, modeLabel)
+            telemetryText = Core.I18n.T("telemetry_cards", {fps = localUiFps, total = n, mode = modeLabel})
         end
 
         UI.MainMenu.UpdatePlayersTelemetryHeader(telemetryText)
@@ -15418,7 +15994,19 @@ Modules.PlayerList = (function()
             or ((uid and uid > 0) and findConnectedPlayerByUserId(uid) or nil)
         if not connected then return false end
 
-        -- Sélection exclusive pure (0 ou 1 joueur) : n'altère jamais Spy ni Workspace.CurrentCamera
+        -- Sélection exclusive pure (0 ou 1 joueur) : cliquer le joueur déjà sélectionné
+        -- le désélectionne, sinon il remplace l'ancienne sélection. N'altère jamais le Spy.
+        local curPlayer = ctx.State.Get("selectedPlayer")
+        local curUid = ctx.State.Get("selectedUserId")
+        local already = (curPlayer == connected)
+            or (uid ~= nil and uid > 0 and curUid ~= nil and curUid == uid and curPlayer ~= nil and curPlayer.UserId == curUid)
+        if already then
+            setSelectionState(nil, nil)
+            Mod.RefreshActionButtons()
+            updatePlayersTelemetryHeader()
+            ctx.Bus.Emit("PlayerList:SelectionChanged", nil, nil)
+            return true
+        end
         setSelectionState(connected, uid)
         Mod.RefreshActionButtons()
         updatePlayersTelemetryHeader()
@@ -15454,7 +16042,7 @@ Modules.PlayerList = (function()
         end
         if not connectedPlayer then
             ctx.Diag.Warn("PlayerList", "SPY_PLAYER_DISCONNECTED", "Le joueur n'est plus connecté.")
-            UI.Feedback.CyberFeedback("spectateOff", "JOUEUR DÉCONNECTÉ", Color3.fromRGB(245, 130, 90), 0.16)
+            UI.Feedback.CyberFeedback("spectateOff", Core.I18n.T("player_disconnected"), Color3.fromRGB(245, 130, 90), 0.16)
             return false
         end
 
@@ -15648,7 +16236,7 @@ Modules.PlayerList = (function()
                 if livePlayer then
                     Mod.OpenSpyForPlayer(livePlayer)
                 else
-                    UI.Feedback.CyberFeedback("spectateOff", "JOUEUR DÉCONNECTÉ", Color3.fromRGB(245, 130, 90), 0.16)
+                    UI.Feedback.CyberFeedback("spectateOff", Core.I18n.T("player_disconnected"), Color3.fromRGB(245, 130, 90), 0.16)
                 end
             end,
             onTeleport = function()
@@ -15743,6 +16331,14 @@ Modules.PlayerList = (function()
 
     local function updateSurveillanceViewports(dt)
         if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
+        -- Menu fermé : suspension totale des mini-aperçus (aucun sync, aucun métrique,
+        -- aucun raycast). Le Heartbeat se contente de ce test + de la discipline Spy
+        -- ci-dessous (arrêt si la cible Spy se déconnecte, même menu fermé).
+        if ctx.State.Get("menuOpen") ~= true then
+            if not previewsSuspended then setPreviewsSuspended(true) end
+        elseif previewsSuspended then
+            setPreviewsSuspended(false)
+        end
         local clampedDt = math.clamp(dt or (1 / 60), 0.002, 0.25)
         emaFrameDt = emaFrameDt * 0.88 + clampedDt * 0.12
 
@@ -15756,7 +16352,10 @@ Modules.PlayerList = (function()
             end
         end
 
-        if ctx.State.Get("menuOpen") ~= true then return end
+        if ctx.State.Get("menuOpen") ~= true then
+            if not previewsSuspended then setPreviewsSuspended(true) end
+            return
+        end
 
         local el = UI.MainMenu.GetElements()
         local scroll = el.teleportScroll
@@ -16000,6 +16599,13 @@ Modules.PlayerList = (function()
             ctx.Diag.SafeConnect(ctx.Maid, RunService.Heartbeat, "PlayerList", "POVSurveillanceLoop", updateSurveillanceViewports)
         end
 
+        ctx.Maid:GiveTask(ctx.Bus.On("Menu:Toggled", "PlayerList", function(isOpen)
+            setPreviewsSuspended(isOpen ~= true)
+            if isOpen == true then
+                Mod.RefreshActionButtons()
+                updatePlayersTelemetryHeader()
+            end
+        end), "BusMenuToggled")
         ctx.Maid:GiveTask(ctx.Bus.On("PlayerList:RefreshButtons", "PlayerList", Mod.RefreshActionButtons), "BusRefresh")
         ctx.Maid:GiveTask(ctx.Bus.On("PlayerList:SetFlingState", "PlayerList", Mod.SetFlingButtonState), "BusFlingState")
         ctx.Maid:GiveTask(ctx.Bus.On("Spectate:Changed", "PlayerList", function()
@@ -16022,6 +16628,7 @@ Modules.PlayerList = (function()
 
         applySearchFilter()
         syncSpyHeaderControls()
+        setPreviewsSuspended(ctx.State.Get("menuOpen") ~= true)
         return true
     end
 
@@ -16030,7 +16637,8 @@ Modules.PlayerList = (function()
     end
 
     function Mod.Stop()
-        -- Garde les cartes synchronisées tant que le menu existe
+        -- Garde les cartes tant que le menu existe ; les aperçus sont suspendus
+        -- via setPreviewsSuspended(true) dès que le menu se ferme (voir Menu:Toggled).
     end
 
     function Mod.Destroy()
@@ -16086,6 +16694,7 @@ Modules.PlayerList = (function()
         return {
             entries = #entries,
             searchQuery = currentSearchQuery,
+            previewsSuspended = previewsSuspended and true or false,
             spyPoolSize = 0,
             localUiFps = math.clamp(math.round(1 / math.max(emaFrameDt, 1 / 240)), 1, 240),
         }
@@ -17605,31 +18214,31 @@ Modules.MM2 = (function()
         local sheriffColor = ctx.Config.MM2.DefaultSheriffColor
 
         if el.mm2EnvLabel then
-            el.mm2EnvLabel.Text = onMM2 and "ENVIRONNEMENT : MM2 DÉTECTÉ" or "ENVIRONNEMENT : HORS MM2 (VERROUILLÉ)"
+            el.mm2EnvLabel.Text = Core.I18n.T("mm2_env", {state = Core.I18n.T(onMM2 and "mm2_env_on" or "mm2_env_off")})
         end
         if el.mm2RoundLabel then
             if not onMM2 then
-                el.mm2RoundLabel.Text = "MANCHE : SECTION DÉSACTIVÉE HORS MM2"
+                el.mm2RoundLabel.Text = Core.I18n.T("mm2_round_off")
             elseif roundState == "IN_ROUND" then
-                el.mm2RoundLabel.Text = "MANCHE : EN COURS"
+                el.mm2RoundLabel.Text = Core.I18n.T("mm2_round_on")
             else
-                el.mm2RoundLabel.Text = "MANCHE : ÉTAT INCONNU"
+                el.mm2RoundLabel.Text = Core.I18n.T("mm2_round_unknown")
             end
         end
         if el.mm2ShowMurderButton then
-            el.mm2ShowMurderButton.Text = showMurder and "MURDERER ESP : ON" or "MURDERER ESP : OFF"
+            el.mm2ShowMurderButton.Text = Core.I18n.ToggleText(Core.I18n.T("murderer_esp_label"), showMurder)
         end
         if el.mm2ShowSheriffButton then
-            el.mm2ShowSheriffButton.Text = showSheriff and "SHERIFF ESP : ON" or "SHERIFF ESP : OFF"
+            el.mm2ShowSheriffButton.Text = Core.I18n.ToggleText(Core.I18n.T("sheriff_esp_label"), showSheriff)
         end
         if el.mm2GunDropButton then
-            el.mm2GunDropButton.Text = showGunDrop and "GUN DROP ESP : ON" or "GUN DROP ESP : OFF"
+            el.mm2GunDropButton.Text = Core.I18n.ToggleText(Core.I18n.T("gundrop_esp_label"), showGunDrop)
         end
         if el.mm2AutoGunButton then
-            el.mm2AutoGunButton.Text = autoGunOn and "AUTO GUN RÉCUP : ON" or "AUTO GUN RÉCUP : OFF"
+            el.mm2AutoGunButton.Text = Core.I18n.ToggleText(Core.I18n.T("autogun_label"), autoGunOn)
         end
         if el.mm2AutoGunStatusLabel then
-            el.mm2AutoGunStatusLabel.Text = autoGunOn and autoGunStatusText or "INACTIF"
+            el.mm2AutoGunStatusLabel.Text = autoGunOn and autoGunStatusText or Core.I18n.T("mm2_autogun_status_inactive")
             local C = ctx.Config.UI.Colors
             if not onMM2 then
                 el.mm2AutoGunStatusLabel.TextColor3 = C.DISABLED_TEXT
@@ -20300,7 +20909,7 @@ Modules.ChatSender = (function()
         end
 
         if el.chatLimitLabel then
-            el.chatLimitLabel.Text = string.format("%d / %d CAR.", #raw, maxLen)
+            el.chatLimitLabel.Text = Core.I18n.T("chat_counter", {n = #raw, max = maxLen})
         end
     end
 
@@ -20391,7 +21000,7 @@ Modules.ChatSender = (function()
         local raw = el.chatInput and tostring(el.chatInput.Text or "") or ""
         local msg = trimText(raw)
         if msg == "" then
-            setStatus("MESSAGE REFUSÉ : champ vide (saisissez un texte).", Color3.fromRGB(245, 175, 90))
+            setStatus(Core.I18n.T("chat_refused_empty"), Color3.fromRGB(245, 175, 90))
             return false
         end
 
@@ -20407,7 +21016,7 @@ Modules.ChatSender = (function()
         local sentSnippet = #msg > 28 and (string.sub(msg, 1, 28) .. "...") or msg
 
         recordDispatch(thisSeq, "DEMANDE ENVOYÉE", sentSnippet, "Pending")
-        setStatus(string.format("DEMANDE ENVOYÉE (#%d) : \"%s\"", thisSeq, sentSnippet), C.MUTED)
+        setStatus(Core.I18n.T("chat_sent", {seq = thisSeq, snippet = sentSnippet}), C.MUTED)
 
         Core.Runtime.Spawn(function()
             if not Core.Runtime.IsCurrentAlive(myRuntimeId) then return end
@@ -20421,7 +21030,7 @@ Modules.ChatSender = (function()
                 recordDispatch(thisSeq, "MESSAGE ACCEPTÉ", detail, transport)
                 syncInputCounter()
                 setStatus(
-                    string.format("MESSAGE ACCEPTÉ (#%d · %s) : \"%s\"", thisSeq, tostring(transport), sentSnippet),
+                    Core.I18n.T("chat_accepted", {seq = thisSeq, transport = tostring(transport), snippet = sentSnippet}),
                     C.ELECTRIC_VIOLET_SOFT
                 )
                 UI.Feedback.CyberFeedback("uiClick", "MESSAGE ACCEPTÉ", C.ELECTRIC_VIOLET, 0.12)
@@ -20429,21 +21038,21 @@ Modules.ChatSender = (function()
                 rateLimitedCount += 1
                 recordDispatch(thisSeq, "ENVOI TEMPORAIREMENT LIMITÉ", detail, transport)
                 setStatus(
-                    string.format("ENVOI TEMPORAIREMENT LIMITÉ (#%d) : %s", thisSeq, tostring(detail)),
+                    Core.I18n.T("chat_rate_limited", {seq = thisSeq, detail = tostring(detail)}),
                     Color3.fromRGB(245, 175, 90)
                 )
             elseif outcome == "REFUSED" then
                 refusedCount += 1
                 recordDispatch(thisSeq, "MESSAGE REFUSÉ", detail, transport)
                 setStatus(
-                    string.format("MESSAGE REFUSÉ (#%d) : %s", thisSeq, tostring(detail)),
+                    Core.I18n.T("chat_refused", {seq = thisSeq, detail = tostring(detail)}),
                     Color3.fromRGB(245, 95, 95)
                 )
             else
                 errorCount += 1
                 recordDispatch(thisSeq, "ERREUR TECHNIQUE", detail, transport)
                 setStatus(
-                    string.format("ERREUR TECHNIQUE (#%d) : %s", thisSeq, tostring(detail)),
+                    Core.I18n.T("chat_error", {seq = thisSeq, detail = tostring(detail)}),
                     Color3.fromRGB(255, 82, 82)
                 )
             end
@@ -29826,18 +30435,19 @@ function App.Bootstrap()
     if runtimeSession.CleanupOk == false or runtimeSession.AllPreviousStopped == false then
         local errSummary = (#(runtimeSession.CleanupErrors or {}) > 0)
             and table.concat(runtimeSession.CleanupErrors, "; ")
-            or "Le nettoyage complet de la version précédente a échoué."
+            or Core.I18n.T("version_error_default")
         UI.Feedback.ShowVersionErrorNotification(errSummary)
     elseif runtimeSession.LoadType == "DIFFERENT_VERSION" then
         local prevVer = (runtimeSession.PreviousVersions and runtimeSession.PreviousVersions[1]) or ""
         UI.Feedback.ShowVersionChangedNotification(prevVer, App.Version)
     else
         local loadSubText = (runtimeSession.ReplacedCount and runtimeSession.ReplacedCount > 0)
-            and string.format("Script rechargé proprement (%s, %d instance(s) nettoyée(s))", App.Version, runtimeSession.ReplacedCount)
-            or string.format("Script chargé (%s) !", App.Version)
+            and Core.I18n.T("reload_clean", {version = App.Version, count = runtimeSession.ReplacedCount})
+            or Core.I18n.T("script_loaded", {version = App.Version})
         UI.Feedback.ShowCustomNotification("Masterclass.lua", loadSubText, 5)
     end
     return true
 end
 
+Core.I18n.Init(Core.I18n.LoadPersisted())
 App.Bootstrap()
