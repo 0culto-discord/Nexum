@@ -9311,6 +9311,258 @@ Modules.Invisibility = (function()
 end)()
 
 -- ============================================================================
+-- 12 | MODULE : AIMBOT (VERROUILLAGE CAMÉRA — RECONSTRUCTION SELON CONTRAT)
+-- ============================================================================
+
+Modules.Aimbot = (function()
+    local Mod = {}
+    local ctx = nil
+    local boundRuntimeId = nil
+    local holdingRightClick = false
+    local lockedTarget = nil
+    local lastLockFeedbackTarget = nil
+    local lockCount = 0
+
+    local function syncButtonUI(enabled)
+        if not ctx then return end
+        local el = UI.MainMenu.GetElements()
+        local C = ctx.Config.UI.Colors
+        if el.aimbotButton and el.aimbotButton.Parent then
+            if el.aimbotButton:GetAttribute("Disabled") == true then
+                return
+            end
+            el.aimbotButton.Text = enabled and "AIMBOT : ON" or "AIMBOT : OFF"
+            el.aimbotButton.BackgroundColor3 = enabled and C.GREEN or C.RED
+        end
+    end
+
+    local function clearLock()
+        lockedTarget = nil
+        lastLockFeedbackTarget = nil
+        if ctx and ctx.State then
+            ctx.State.Set("aimbotLockedTarget", nil)
+        end
+    end
+
+    local function isValidTargetPlayer(targetPlayer)
+        if not ctx or not targetPlayer then return false end
+        local lp = ctx.Env.LocalPlayer
+        local Players = ctx.Services.Players
+        if targetPlayer == lp then return false end
+        if Players and targetPlayer.Parent ~= Players then return false end
+        local character = targetPlayer.Character
+        if not character or not character.Parent then return false end
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        local head = character:FindFirstChild("Head")
+        if not humanoid or humanoid.Health <= 0 or not head or not head:IsA("BasePart") then
+            return false
+        end
+        return true
+    end
+
+    local function findClosestTargetToCursor(camera)
+        local Players = ctx and ctx.Services.Players
+        local UIS = ctx and ctx.Services.UserInputService
+        if not Players or not UIS or not camera then return nil end
+
+        local mousePos = UIS:GetMouseLocation()
+        local bestPlayer = nil
+        local bestDist = math.huge
+
+        for _, candidate in ipairs(Players:GetPlayers()) do
+            if isValidTargetPlayer(candidate) then
+                local head = candidate.Character:FindFirstChild("Head")
+                local vpPoint, onScreen = camera:WorldToViewportPoint(head.Position)
+                if onScreen and vpPoint.Z > 0 then
+                    local screenDist = (Vector2.new(vpPoint.X, vpPoint.Y) - mousePos).Magnitude
+                    if screenDist < bestDist then
+                        bestDist = screenDist
+                        bestPlayer = candidate
+                    end
+                end
+            end
+        end
+
+        return bestPlayer
+    end
+
+    local function stepAimbot(dt)
+        if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+            Mod.Stop()
+            return
+        end
+
+        if ctx.State.Get("aimbotEnabled") ~= true or not holdingRightClick then
+            if lockedTarget ~= nil or ctx.State.Get("aimbotLockedTarget") ~= nil then
+                clearLock()
+            end
+            return
+        end
+
+        local Workspace = ctx.Services.Workspace
+        local camera = Workspace and Workspace.CurrentCamera
+        if not camera then
+            clearLock()
+            return
+        end
+
+        if not isValidTargetPlayer(lockedTarget) then
+            lockedTarget = findClosestTargetToCursor(camera)
+            if lockedTarget ~= nil and lockedTarget ~= lastLockFeedbackTarget then
+                lastLockFeedbackTarget = lockedTarget
+                lockCount += 1
+                UI.Feedback.CyberFeedback(
+                    "aimLock",
+                    "CIBLE VERROUILLÉE : " .. lockedTarget.DisplayName,
+                    Color3.fromRGB(255, 70, 95),
+                    0.25
+                )
+            end
+        end
+
+        ctx.State.Set("aimbotLockedTarget", lockedTarget)
+
+        if lockedTarget and isValidTargetPlayer(lockedTarget) then
+            local head = lockedTarget.Character:FindFirstChild("Head")
+            if head and (head.Position - camera.CFrame.Position).Magnitude > 0.05 then
+                local clampedDt = math.min(dt or (1 / 60), 0.05)
+                local alpha = 1 - math.exp(-22 * clampedDt)
+                local desiredCF = CFrame.lookAt(camera.CFrame.Position, head.Position)
+                camera.CFrame = camera.CFrame:Lerp(desiredCF, alpha)
+            end
+        end
+    end
+
+    local function bindRenderLoop()
+        if not ctx or not ctx.Services.RunService then return end
+        if ctx.Maid:HasTask("Signal_AimbotRenderStepped") then return end
+        ctx.Diag.SafeConnect(
+            ctx.Maid,
+            ctx.Services.RunService.RenderStepped,
+            "Aimbot",
+            "AimbotRenderStepped",
+            stepAimbot
+        )
+    end
+
+    local function unbindRenderLoop()
+        if ctx and ctx.Maid then
+            ctx.Maid:CleanTask("Signal_AimbotRenderStepped")
+        end
+    end
+
+    function Mod.SetEnabled(enabled, silent)
+        if not ctx then return false end
+        local targetState = (enabled == true)
+        local wasEnabled = ctx.State.Get("aimbotEnabled") == true
+
+        ctx.State.Set("aimbotEnabled", targetState)
+        if targetState then
+            bindRenderLoop()
+            syncButtonUI(true)
+            if not silent and not wasEnabled then
+                UI.Feedback.CyberFeedback("aimOn", "VERROUILLAGE OPTIQUE ARMÉ", Color3.fromRGB(255, 70, 95))
+            end
+        else
+            holdingRightClick = false
+            clearLock()
+            unbindRenderLoop()
+            syncButtonUI(false)
+            if not silent and wasEnabled then
+                UI.Feedback.CyberFeedback("aimOff", "VERROUILLAGE OPTIQUE DÉSARMÉ", Color3.fromRGB(255, 70, 95))
+            end
+        end
+        return targetState
+    end
+
+    function Mod.Toggle()
+        if not ctx then return false end
+        local nextVal = not (ctx.State.Get("aimbotEnabled") == true)
+        return Mod.SetEnabled(nextVal, false)
+    end
+
+    function Mod.SetHolding(isHolding)
+        holdingRightClick = (isHolding == true)
+        if not ctx then return end
+        if not holdingRightClick or ctx.State.Get("aimbotEnabled") ~= true then
+            clearLock()
+        end
+    end
+
+    function Mod.Init(context)
+        ctx = context
+        boundRuntimeId = Core.Runtime.GetCurrentId()
+        holdingRightClick = false
+        clearLock()
+        ctx.State.Set("aimbotEnabled", false)
+
+        local el = UI.MainMenu.GetElements()
+        if el.aimbotButton then
+            el.aimbotButton.Active = true
+            el.aimbotButton:SetAttribute("Disabled", false)
+            ctx.Diag.SafeConnect(ctx.Maid, el.aimbotButton.MouseButton1Click, "Aimbot", "ButtonClick", function()
+                Mod.Toggle()
+            end)
+        end
+        syncButtonUI(false)
+
+        local Players = ctx.Services.Players
+        if Players then
+            ctx.Diag.SafeConnect(ctx.Maid, Players.PlayerRemoving, "Aimbot", "PlayerRemoving", function(leavingPlayer)
+                if leavingPlayer == lockedTarget then
+                    clearLock()
+                end
+            end)
+        end
+
+        ctx.Maid:GiveTask(ctx.Bus.On("Character:Added", "Aimbot", function()
+            holdingRightClick = false
+            clearLock()
+        end), "BusCharAdded")
+
+        Core.Runtime.RegisterStateRestorer("Aimbot", function()
+            holdingRightClick = false
+            clearLock()
+            unbindRenderLoop()
+        end)
+
+        return true
+    end
+
+    function Mod.Start()
+        return true
+    end
+
+    function Mod.Stop()
+        Mod.SetEnabled(false, true)
+    end
+
+    function Mod.Destroy()
+        Mod.SetEnabled(false, true)
+        if ctx and ctx.Maid then
+            ctx.Maid:DoCleaning()
+        end
+    end
+
+    function Mod.GetStatus()
+        return {
+            enabled = ctx and (ctx.State.Get("aimbotEnabled") == true) or false,
+            holding = holdingRightClick,
+            lockedTarget = lockedTarget and lockedTarget.Name or nil,
+        }
+    end
+
+    function Mod.GetDiagnostics()
+        return {
+            renderLoopActive = ctx and ctx.Maid:HasTask("Signal_AimbotRenderStepped") or false,
+            lockCount = lockCount,
+        }
+    end
+
+    return Mod
+end)()
+
+-- ============================================================================
 -- 13 | MODULE : WALKSPEED (VITESSE DE MARCHE & PRÉRÉGLAGES)
 -- ============================================================================
 
