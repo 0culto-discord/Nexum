@@ -8135,11 +8135,11 @@ UI.MainMenu = (function()
         killUnavailableTag.Name = "KillUnavailableTag"
         killUnavailableTag.AnchorPoint = Vector2.new(1, 0)
         killUnavailableTag.Position = UDim2.new(1, -2, 0, 2)
-        killUnavailableTag.Size = UDim2.fromOffset(22, 10)
+        killUnavailableTag.Size = UDim2.fromOffset(30, 10)
         killUnavailableTag.BackgroundColor3 = Color3.fromRGB(58, 26, 30)
         killUnavailableTag.BackgroundTransparency = 0.05
         killUnavailableTag:SetAttribute("BaseBgTrans", 0.05)
-        killUnavailableTag.Text = "OFF"
+        killUnavailableTag.Text = "ECHEC"
         killUnavailableTag.TextColor3 = Color3.fromRGB(255, 136, 142)
         killUnavailableTag.Font = Enum.Font.Code
         killUnavailableTag.TextSize = 8
