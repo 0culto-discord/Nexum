@@ -8604,38 +8604,37 @@ Modules.CameraFOV = (function()
 end)()
 
 -- ============================================================================
--- 11 | MODULE : INVISIBILITY (CAMOUFLAGE IMMÉDIAT & SYNC SERVEUR AUTORISÉE)
+-- 11 | MODULE : INVISIBILITY (CAMOUFLAGE & DÉPLACEMENT TEMPORAIRE)
 -- ============================================================================
 
 Modules.Invisibility = (function()
     local Mod = {}
     local ctx = nil
+    local parts = {}
     local originalTransparency = {}
     local localHighlight = nil
     local characterRef = nil
     local humanoidRef = nil
     local rootPartRef = nil
-    local syncRemote = nil
-    local syncMode = "local_only"
-    local lastReplicationError = nil
-    local lastAppliedAt = nil
+    local movementSuppressed = false
     local suppressReasons = {}
+    local displacementActive = false
+    local originalCFrame = nil
+    local originalCameraOffset = nil
 
-    local function getCamouflageAlpha()
-        return (ctx and ctx.Config.Invisibility and ctx.Config.Invisibility.Alpha) or 0.88
-    end
-
-    local function isEligibleVisualObject(object, character)
-        if not object or not object.Parent then return false end
-        if object.Name == "HumanoidRootPart" then return false end
-        if object:IsA("BasePart") or object:IsA("Decal") or object:IsA("Texture") then
-            return character == nil or object:IsDescendantOf(character)
+    local function collectParts(character)
+        table.clear(parts)
+        table.clear(originalTransparency)
+        if not character then return end
+        for _, object in ipairs(character:GetDescendants()) do
+            if object:IsA("BasePart") or object:IsA("Decal") or object:IsA("Texture") then
+                table.insert(parts, object)
+                originalTransparency[object] = object.Transparency
+            end
         end
-        return false
     end
 
     local function setVisualState(enabled)
-        if not ctx then return end
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.invisibilityButton then
@@ -8659,246 +8658,168 @@ Modules.Invisibility = (function()
         highlight.OutlineColor = Color3.fromRGB(90, 235, 220)
         highlight.OutlineTransparency = 0.48
         highlight.Parent = characterRef
-        Core.Runtime.TagInstance(highlight)
+        if Core and Core.Runtime and Core.Runtime.TagInstance then
+            Core.Runtime.TagInstance(highlight)
+        end
         localHighlight = highlight
     end
 
-    local function applyCamouflageNow(character)
-        if not character or not character.Parent then return 0 end
-        local alpha = getCamouflageAlpha()
-        local appliedCount = 0
-
-        for _, object in ipairs(character:GetDescendants()) do
-            if isEligibleVisualObject(object, character) then
-                if originalTransparency[object] == nil then
-                    local attrOrig = object:GetAttribute("PC_OrigTransparency")
-                    if type(attrOrig) == "number" then
-                        originalTransparency[object] = attrOrig
-                    else
-                        originalTransparency[object] = object.Transparency
-                        pcall(function()
-                            object:SetAttribute("PC_OrigTransparency", object.Transparency)
-                        end)
-                    end
-                end
-                local orig = originalTransparency[object] or 0
-                local targetTrans = math.max(orig, alpha)
-                if math.abs(object.Transparency - targetTrans) > 0.005 then
-                    object.Transparency = targetTrans
-                end
-                appliedCount += 1
+    local function refreshSuppression()
+        local suppressed = false
+        for _, active in pairs(suppressReasons) do
+            if active then
+                suppressed = true
+                break
             end
         end
+        movementSuppressed = suppressed
 
-        pcall(function()
-            character:SetAttribute("PC_LocalInvisibilityActive", true)
-        end)
-        lastAppliedAt = os.clock()
-        return appliedCount
-    end
-
-    local function restoreCamouflageNow()
-        for object, orig in pairs(originalTransparency) do
-            if object and object.Parent then
-                pcall(function()
-                    object.Transparency = orig
-                    object:SetAttribute("PC_OrigTransparency", nil)
-                end)
-            end
-        end
-        table.clear(originalTransparency)
-
-        if characterRef and characterRef.Parent then
-            for _, object in ipairs(characterRef:GetDescendants()) do
-                local attrOrig = object:GetAttribute("PC_OrigTransparency")
-                if type(attrOrig) == "number" then
-                    pcall(function()
-                        object.Transparency = attrOrig
-                        object:SetAttribute("PC_OrigTransparency", nil)
-                    end)
+        if movementSuppressed and displacementActive then
+            if rootPartRef and rootPartRef.Parent and originalCFrame then
+                local temporaryPosition = originalCFrame.Position + Vector3.new(0, -200000, 0)
+                if (rootPartRef.Position - temporaryPosition).Magnitude < 50 then
+                    rootPartRef.CFrame = originalCFrame
                 end
             end
-            pcall(function()
-                characterRef:SetAttribute("PC_LocalInvisibilityActive", nil)
-            end)
-        end
-    end
-
-    local function findAuthorizedRemote()
-        local ReplicatedStorage = ctx and ctx.Services.ReplicatedStorage
-        if not ReplicatedStorage then return nil end
-        local names = (ctx.Config.Invisibility and ctx.Config.Invisibility.RemoteNames) or {}
-        for _, name in ipairs(names) do
-            local candidate = ReplicatedStorage:FindFirstChild(name, true)
-            if candidate and candidate:IsA("RemoteEvent") then
-                return candidate
+            if humanoidRef and humanoidRef.Parent and originalCameraOffset then
+                humanoidRef.CameraOffset = originalCameraOffset
             end
+            displacementActive = false
+            ctx.State.Set("invisibilityDisplacementActive", false)
         end
-        for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
-            if desc:IsA("RemoteEvent") and desc:GetAttribute("PlayerControlInvisibilitySync") == true then
-                return desc
-            end
-        end
-        return nil
-    end
-
-    local function notifyServerVisibility(enabled)
-        if syncRemote and syncRemote.Parent then
-            local ok, err = pcall(function()
-                syncRemote:FireServer(enabled)
-            end)
-            if ok then
-                syncMode = "server_replicated_authorized"
-                lastReplicationError = nil
-            else
-                syncMode = "replication_error"
-                lastReplicationError = tostring(err)
-            end
-        else
-            syncMode = "local_only"
-        end
-    end
-
-    local function bindCharacterDescendantWatch(character)
-        if not ctx or not ctx.Maid then return end
-        ctx.Maid:CleanTask("Signal_InvisDescAdded")
-        ctx.Maid:CleanTask("Signal_InvisDescRemoved")
-        if not character or not character.Parent then return end
-
-        ctx.Diag.SafeConnect(ctx.Maid, character.DescendantAdded, "Invisibility", "InvisDescAdded", function(desc)
-            if not isEligibleVisualObject(desc, character) then return end
-            if originalTransparency[desc] == nil then
-                local attrOrig = desc:GetAttribute("PC_OrigTransparency")
-                originalTransparency[desc] = (type(attrOrig) == "number") and attrOrig or desc.Transparency
-                pcall(function()
-                    desc:SetAttribute("PC_OrigTransparency", originalTransparency[desc])
-                end)
-            end
-            if ctx.State.Get("invisibilityEnabled") == true then
-                desc.Transparency = math.max(originalTransparency[desc] or 0, getCamouflageAlpha())
-            end
-        end)
-
-        ctx.Diag.SafeConnect(ctx.Maid, character.DescendantRemoving, "Invisibility", "InvisDescRemoved", function(desc)
-            originalTransparency[desc] = nil
-        end)
-    end
-
-    local function ensureCharacterRefs(allowShortWait)
-        local lp = ctx and ctx.Env.LocalPlayer
-        local char = lp and lp.Character
-        if not char or not char.Parent then
-            return false
-        end
-
-        if characterRef ~= char then
-            characterRef = char
-            table.clear(originalTransparency)
-            bindCharacterDescendantWatch(char)
-        end
-
-        humanoidRef = char:FindFirstChildOfClass("Humanoid")
-        rootPartRef = char:FindFirstChild("HumanoidRootPart")
-
-        if allowShortWait and (not humanoidRef or not rootPartRef) then
-            if not humanoidRef then
-                humanoidRef = char:WaitForChild("Humanoid", 2)
-            end
-            if not rootPartRef then
-                rootPartRef = char:WaitForChild("HumanoidRootPart", 2)
-            end
-        end
-
-        return characterRef ~= nil and characterRef.Parent ~= nil
     end
 
     function Mod.UpdateCharacter(character)
         if not character or not character.Parent then return end
         characterRef = character
-        table.clear(originalTransparency)
-        humanoidRef = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 5)
-        rootPartRef = character:FindFirstChild("HumanoidRootPart") or character:WaitForChild("HumanoidRootPart", 5)
-        bindCharacterDescendantWatch(character)
-        if ctx and ctx.State.Get("invisibilityEnabled") == true then
-            applyCamouflageNow(character)
-            setLocalHighlight(true)
-        end
+        humanoidRef = character:WaitForChild("Humanoid", 10)
+        rootPartRef = character:WaitForChild("HumanoidRootPart", 10)
+        collectParts(character)
     end
 
     function Mod.SuspendMovement(reason)
         suppressReasons[reason or "default"] = true
+        refreshSuppression()
     end
 
     function Mod.ResumeMovement(reason)
         suppressReasons[reason or "default"] = nil
+        refreshSuppression()
     end
 
     function Mod.IsDisplacementActive()
-        return false
+        return displacementActive
     end
 
     function Mod.GetOriginalCFrame()
-        return nil
-    end
-
-    function Mod.SetEnabled(enabled, silent)
-        if not ctx then return false end
-        local targetState = (enabled == true)
-        ctx.State.Set("invisibilityDisplacementActive", false)
-        ctx.State.Set("invisibilityOriginalCFrame", nil)
-
-        if targetState then
-            if not ensureCharacterRefs(false) then
-                ctx.State.Set("invisibilityEnabled", false)
-                setVisualState(false)
-                return false
-            end
-            ctx.State.Set("invisibilityEnabled", true)
-            applyCamouflageNow(characterRef)
-            setLocalHighlight(true)
-            setVisualState(true)
-            notifyServerVisibility(true)
-            if not silent then
-                UI.Feedback.CyberFeedback("invisibilityOn", "CAMOUFLAGE ACTIVÉ", Color3.fromRGB(70, 235, 190))
-            end
-            return true
-        else
-            local wasActive = ctx.State.Get("invisibilityEnabled") == true
-            ctx.State.Set("invisibilityEnabled", false)
-            restoreCamouflageNow()
-            setLocalHighlight(false)
-            setVisualState(false)
-            if wasActive then
-                notifyServerVisibility(false)
-                if not silent then
-                    UI.Feedback.CyberFeedback("invisibilityOff", "CAMOUFLAGE DÉSACTIVÉ", Color3.fromRGB(70, 235, 190))
-                end
-            end
-            return false
-        end
+        return originalCFrame
     end
 
     function Mod.Toggle()
-        if not ctx then return false end
-        local nextVal = not (ctx.State.Get("invisibilityEnabled") == true)
-        return Mod.SetEnabled(nextVal, false)
+        if not characterRef or not characterRef.Parent
+            or not humanoidRef or not humanoidRef.Parent
+            or not rootPartRef or not rootPartRef.Parent then
+            return ctx.State.Get("invisibilityEnabled")
+        end
+
+        local enabled = not ctx.State.Get("invisibilityEnabled")
+        ctx.State.Set("invisibilityEnabled", enabled)
+
+        for _, part in ipairs(parts) do
+            if part and part.Parent then
+                local original = originalTransparency[part] or 0
+                part.Transparency = enabled and math.max(original, 0.88) or original
+            end
+        end
+        setLocalHighlight(enabled)
+        setVisualState(enabled)
+        UI.Feedback.CyberFeedback(
+            enabled and "invisibilityOn" or "invisibilityOff",
+            enabled and "CAMOUFLAGE ACTIVÉ" or "CAMOUFLAGE DÉSACTIVÉ",
+            Color3.fromRGB(70, 235, 190)
+        )
+        return enabled
     end
 
     function Mod.Stop()
         if not ctx then return end
-        Mod.SetEnabled(false, false)
+        ctx.State.Set("invisibilityEnabled", false)
+        for _, part in ipairs(parts) do
+            if part and part.Parent then
+                part.Transparency = originalTransparency[part] or 0
+            end
+        end
+        setLocalHighlight(false)
+
+        if displacementActive and rootPartRef and rootPartRef.Parent and originalCFrame then
+            rootPartRef.CFrame = originalCFrame
+        end
+        displacementActive = false
+        originalCFrame = nil
+        originalCameraOffset = nil
+        ctx.State.Set("invisibilityDisplacementActive", false)
+        ctx.State.Set("invisibilityOriginalCFrame", nil)
+        setVisualState(false)
     end
 
     function Mod.Update()
         if not ctx then return end
-        if ctx.State.Get("invisibilityEnabled") ~= true then return end
-        if not ensureCharacterRefs(false) then return end
+        local enabled = ctx.State.Get("invisibilityEnabled")
 
-        -- Maintien immédiat sans condition de mouvement ni téléportation sous la map
-        applyCamouflageNow(characterRef)
-        if not localHighlight or not localHighlight.Parent or localHighlight.Adornee ~= characterRef then
-            setLocalHighlight(true)
+        if enabled and characterRef and characterRef.Parent then
+            local head = characterRef:FindFirstChild("Head")
+            if head and head:IsA("BasePart") then
+                local origHead = originalTransparency[head] or 0
+                head.Transparency = math.max(origHead, 0.88)
+                for _, faceObj in ipairs(head:GetChildren()) do
+                    if faceObj:IsA("Decal") or faceObj:IsA("Texture") then
+                        local origFace = originalTransparency[faceObj] or 0
+                        faceObj.Transparency = math.max(origFace, 0.88)
+                    end
+                end
+            end
         end
+
+        if not enabled or movementSuppressed or displacementActive then
+            return
+        end
+
+        local rootPart = rootPartRef
+        local humanoid = humanoidRef
+        if not rootPart or not rootPart.Parent or not humanoid or not humanoid.Parent then
+            return
+        end
+
+        local origCF = rootPart.CFrame
+        local origCamOffset = humanoid.CameraOffset
+        local tempCF = origCF * CFrame.new(0, -200000, 0)
+
+        originalCFrame = origCF
+        originalCameraOffset = origCamOffset
+        displacementActive = true
+        ctx.State.Set("invisibilityOriginalCFrame", origCF)
+        ctx.State.Set("invisibilityDisplacementActive", true)
+
+        rootPart.CFrame = tempCF
+        humanoid.CameraOffset = tempCF:ToObjectSpace(CFrame.new(origCF.Position)).Position
+
+        local RunService = ctx.Services.RunService
+        if RunService then
+            RunService.RenderStepped:Wait()
+        end
+
+        if rootPart.Parent and humanoid.Parent then
+            if displacementActive and (rootPart.Position - tempCF.Position).Magnitude < 50 then
+                rootPart.CFrame = origCF
+            end
+            humanoid.CameraOffset = origCamOffset
+        end
+
+        displacementActive = false
+        originalCFrame = nil
+        originalCameraOffset = nil
+        ctx.State.Set("invisibilityDisplacementActive", false)
+        ctx.State.Set("invisibilityOriginalCFrame", nil)
     end
 
     function Mod.Init(context)
@@ -8907,15 +8828,6 @@ Modules.Invisibility = (function()
         local RunService = ctx.Services.RunService
         local lp = ctx.Env.LocalPlayer
 
-        syncRemote = findAuthorizedRemote()
-        syncMode = (syncRemote and syncRemote.Parent) and "server_replicated_authorized" or "local_only"
-
-        ctx.State.Set("invisibilityEnabled", false)
-        ctx.State.Set("invisibilityDisplacementActive", false)
-        ctx.State.Set("invisibilityOriginalCFrame", nil)
-        setVisualState(false)
-        setLocalHighlight(false)
-
         if el.invisibilityButton then
             ctx.Diag.SafeConnect(ctx.Maid, el.invisibilityButton.MouseButton1Click, "Invisibility", "ButtonToggle", function()
                 Mod.Toggle()
@@ -8923,20 +8835,7 @@ Modules.Invisibility = (function()
         end
 
         if RunService then
-            ctx.Diag.SafeConnect(ctx.Maid, RunService.RenderStepped, "Invisibility", "InvisRenderStepped", Mod.Update)
             ctx.Diag.SafeConnect(ctx.Maid, RunService.Heartbeat, "Invisibility", "Heartbeat", Mod.Update)
-        end
-
-        local ReplicatedStorage = ctx.Services.ReplicatedStorage
-        if ReplicatedStorage then
-            ctx.Diag.SafeConnect(ctx.Maid, ReplicatedStorage.DescendantAdded, "Invisibility", "RemoteAdded", function()
-                if not syncRemote or not syncRemote.Parent then
-                    syncRemote = findAuthorizedRemote()
-                    if syncRemote then
-                        syncMode = "server_replicated_authorized"
-                    end
-                end
-            end)
         end
 
         ctx.Maid:GiveTask(ctx.Bus.On("Invisibility:Suspend", "Invisibility", function(reason)
@@ -8948,18 +8847,15 @@ Modules.Invisibility = (function()
         end), "BusResume")
 
         ctx.Maid:GiveTask(ctx.Bus.On("Character:Added", "Invisibility", function(char)
-            Mod.SetEnabled(false, true)
+            Mod.Stop()
             Mod.UpdateCharacter(char)
         end), "BusCharAdded")
 
         if lp and lp.Character then
-            ensureCharacterRefs(false)
+            task.spawn(function()
+                Mod.UpdateCharacter(lp.Character)
+            end)
         end
-
-        Core.Runtime.RegisterStateRestorer("Invisibility", function()
-            restoreCamouflageNow()
-            setLocalHighlight(false)
-        end)
 
         return true
     end
@@ -8969,13 +8865,13 @@ Modules.Invisibility = (function()
     end
 
     function Mod.Destroy()
-        Mod.SetEnabled(false, true)
+        Mod.Stop()
+        table.clear(parts)
         table.clear(originalTransparency)
         table.clear(suppressReasons)
         characterRef = nil
         humanoidRef = nil
         rootPartRef = nil
-        syncRemote = nil
         if ctx and ctx.Maid then
             ctx.Maid:DoCleaning()
         end
@@ -8983,23 +8879,16 @@ Modules.Invisibility = (function()
 
     function Mod.GetStatus()
         return {
-            enabled = ctx and (ctx.State.Get("invisibilityEnabled") == true) or false,
-            displacementActive = false,
-            syncMode = syncMode,
-            stationaryEnforced = true,
+            enabled = ctx and ctx.State.Get("invisibilityEnabled") or false,
+            displacementActive = displacementActive,
+            movementSuppressed = movementSuppressed,
         }
     end
 
     function Mod.GetDiagnostics()
-        local count = 0
-        for _ in pairs(originalTransparency) do count += 1 end
         return {
-            trackedPartsCount = count,
+            trackedPartsCount = #parts,
             hasCharacter = characterRef ~= nil and characterRef.Parent ~= nil,
-            syncMode = syncMode,
-            remoteName = syncRemote and syncRemote.Name or nil,
-            lastReplicationError = lastReplicationError,
-            lastAppliedAt = lastAppliedAt,
             suppressReasons = suppressReasons,
         }
     end
