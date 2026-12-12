@@ -8275,7 +8275,7 @@ UI.MainMenu = (function()
         local tpBtn, tpStroke = createActionButton("TPButton", "✨", 0, 52, 16, C.BUTTON)
         local followBtn, followStroke = createActionButton("FollowButton", "👤", 57, 52, 16, C.BUTTON)
         local stalkBtn, stalkStroke = createActionButton("StalkButton", "🧍", 114, 52, 16, C.BUTTON)
-        local killBtn, killStroke = createActionButton("KillButton", "KILL", 171, 53, 12, C.FLING_OFF)
+        local killBtn, killStroke = createActionButton("KillButton", "🔪", 171, 53, 12, C.FLING_OFF)
 
         local killUnavailableTag = Instance.new("TextLabel")
         killUnavailableTag.Name = "KillUnavailableTag"
