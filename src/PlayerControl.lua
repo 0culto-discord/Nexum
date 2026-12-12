@@ -810,6 +810,7 @@ Core.Config = {
         MaxMessageLength = 200,
     },
     InitialStates = {
+        roundState = "UNKNOWN",
         espEnabled = false,
         aimbotEnabled = false,
         noclipEnabled = false,
@@ -1612,7 +1613,13 @@ Core.StateStore = (function()
         radarRange = Core.Config.Radar.Range,
         radarSoundEnabled = Core.Config.Radar.DefaultSoundEnabled,
         onMM2 = false,
+
+        -- État détaillé de la manche
+        roundState = "UNKNOWN",
+        
+        -- Compatibilité avec les anciens modules
         inRound = false,
+        
         mm2ShowMurderer = Core.Config.MM2.DefaultShowMurderer,
         mm2ShowSheriff = Core.Config.MM2.DefaultShowSheriff,
         mm2GunDropESPEnabled = Core.Config.MM2.DefaultGunDropESP,
@@ -4814,43 +4821,9 @@ UI.MainMenu = (function()
         end
     end
 
-    function Menu.UpdateSpyHeaderState(isActive, targetPlayer, cameraMode)
-        local C = Core.Config.UI.Colors
+    function Menu.UpdateSpyHeaderState(_isActive, _targetPlayer, cameraMode)
         if cameraMode then
             updateSpyPerspectiveButtons(cameraMode)
-        end
-        local btn = elements.spyExitStatusBtn
-        local stroke = elements.spyExitStatusStroke
-        if btn then
-            local active = (isActive == true)
-            btn:SetAttribute("Disabled", not active)
-            btn.Active = active
-            if active then
-                local labelName = targetPlayer and targetPlayer.Name or "CIBLE"
-                if #labelName > 10 then
-                    labelName = string.sub(labelName, 1, 9) .. "…"
-                end
-                btn.Text = "✕ SPY : " .. labelName
-                btn:SetAttribute("BaseColor", C.DEEP_VIOLET)
-                btn.BackgroundColor3 = btn:GetAttribute("IsHovered") and brighten(C.DEEP_VIOLET, 0.07) or C.DEEP_VIOLET
-                btn.TextColor3 = C.WHITE
-                if stroke then
-                    stroke.Color = C.ELECTRIC_VIOLET
-                    stroke:SetAttribute("HoverPrevTrans", 0.06)
-                    setBaseStrokeTrans(stroke, 0.06)
-                end
-            else
-                btn:SetAttribute("IsHovered", false)
-                btn.Text = "SPY : INACTIF"
-                btn:SetAttribute("BaseColor", C.DISABLED_BG)
-                btn.BackgroundColor3 = C.DISABLED_BG
-                btn.TextColor3 = C.DISABLED_TEXT
-                if stroke then
-                    stroke.Color = C.BORDER
-                    stroke:SetAttribute("HoverPrevTrans", 0.42)
-                    setBaseStrokeTrans(stroke, 0.42)
-                end
-            end
         end
     end
 
@@ -4943,7 +4916,7 @@ UI.MainMenu = (function()
         local spyControlBox = Instance.new("Frame")
         spyControlBox.Name = "SpyControlBox"
         spyControlBox.Position = UDim2.fromOffset(638, 8)
-        spyControlBox.Size = UDim2.fromOffset(151, 52)
+        spyControlBox.Size = UDim2.fromOffset(151, 30)
         spyControlBox.BackgroundColor3 = C.DARK
         spyControlBox.BackgroundTransparency = 0.16
         spyControlBox:SetAttribute("BaseBgTrans", 0.16)
@@ -4968,15 +4941,6 @@ UI.MainMenu = (function()
         spyPerspThirdBtn.Font = Enum.Font.Code
         spyPerspThirdBtn.TextSize = 10
         spyPerspThirdBtn.ZIndex = 8
-
-        local spyExitStatusBtn, spyExitStatusStroke = createButton(
-            spyControlBox, "SpyExitStatusBtn", "SPY : INACTIF",
-            UDim2.fromOffset(5, 28), UDim2.fromOffset(141, 19), C.DISABLED_BG, 4
-        )
-        spyExitStatusBtn.Font = Enum.Font.Code
-        spyExitStatusBtn.TextSize = 10
-        spyExitStatusBtn.TextTruncate = Enum.TextTruncate.AtEnd
-        spyExitStatusBtn.ZIndex = 8
 
         local legend = Instance.new("TextLabel")
         legend.Position = UDim2.fromOffset(18, 64)
@@ -5130,8 +5094,6 @@ UI.MainMenu = (function()
         elements.spyPerspFirstStroke = spyPerspFirstStroke
         elements.spyPerspThirdBtn = spyPerspThirdBtn
         elements.spyPerspThirdStroke = spyPerspThirdStroke
-        elements.spyExitStatusBtn = spyExitStatusBtn
-        elements.spyExitStatusStroke = spyExitStatusStroke
 
         Menu.UpdateSpyHeaderState(false, nil, Core.StateStore.Get("spyCameraMode") or "third_person")
 
@@ -5363,7 +5325,7 @@ UI.MainMenu = (function()
         mm2RoundLabel.Position = UDim2.fromOffset(18, 60)
         mm2RoundLabel.Size = UDim2.fromOffset(286, 20)
         mm2RoundLabel.BackgroundTransparency = 1
-        mm2RoundLabel.Text = "MANCHE : HORS MANCHE"
+        mm2RoundLabel.Text = "MANCHE : ÉTAT INCONNU"
         mm2RoundLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         mm2RoundLabel.Font = Enum.Font.Code
         mm2RoundLabel.TextSize = 13
@@ -7351,23 +7313,69 @@ UI.MainMenu = (function()
         sectionBadge.ZIndex = 7
         sectionBadge.Parent = titleBar
 
-        local hotkeyBadge = Instance.new("TextLabel")
-        hotkeyBadge.Name = "MenuHotkeyHint"
+        local hotkeyBadge = Instance.new("TextButton")
+
+        hotkeyBadge.Name = "MenuCloseButton"
+        
         hotkeyBadge.AnchorPoint = Vector2.new(1, 0.5)
         hotkeyBadge.Position = UDim2.new(1, -18, 0.5, 0)
-        hotkeyBadge.Size = UDim2.fromOffset(44, 26)
+        hotkeyBadge.Size = UDim2.fromOffset(34, 26)
+        
         hotkeyBadge.BackgroundColor3 = C.SURFACE
+        hotkeyBadge:SetAttribute("BaseColor", C.SURFACE)
+        
         hotkeyBadge.BackgroundTransparency = 0.14
         hotkeyBadge:SetAttribute("BaseBgTrans", 0.14)
-        hotkeyBadge.Text = "F8"
+        
+        hotkeyBadge.BorderSizePixel = 0
+        
+        hotkeyBadge.Text = "×"
         hotkeyBadge.TextColor3 = C.MUTED
-        hotkeyBadge.Font = Enum.Font.Code
-        hotkeyBadge.TextSize = 12
+        hotkeyBadge.Font = Enum.Font.GothamBold
+        hotkeyBadge.TextSize = 21
+        
         hotkeyBadge.TextXAlignment = Enum.TextXAlignment.Center
+        hotkeyBadge.TextYAlignment = Enum.TextYAlignment.Center
+        
+        hotkeyBadge.AutoButtonColor = false
+        hotkeyBadge.Selectable = false
+        
         hotkeyBadge.ZIndex = 7
         hotkeyBadge.Parent = titleBar
+        
         addCorner(hotkeyBadge, 4)
-        addStroke(hotkeyBadge, C.BORDER, 0.25, 1)
+        
+        local hotkeyBadgeStroke = addStroke(
+            hotkeyBadge,
+            C.BORDER,
+            0.25,
+            1
+        )
+        
+        -- Retour visuel au survol
+        addHoverGlow(
+            hotkeyBadge,
+            maid,
+            0.06,
+            hotkeyBadgeStroke
+        )
+        
+        -- Retour sonore au clic
+        UI.Feedback.AttachButtonFeedback(
+            hotkeyBadge,
+            maid
+        )
+        
+        -- Fermeture du menu
+        Core.Diagnostics.SafeConnect(
+            maid,
+            hotkeyBadge.MouseButton1Click,
+            "UI.MainMenu",
+            "MenuCloseButtonClick",
+            function()
+                Menu.Close()
+            end
+        )
 
         local titleSeparator = Instance.new("Frame")
         titleSeparator.Name = "HeaderDivider"
@@ -7524,6 +7532,141 @@ UI.MainMenu = (function()
             end,
         })
 
+        
+        Menu.RegisterSection({
+            id = "custom_section",
+        
+            label = "Ma nouvelle section",
+        
+            subtitle = "CONTENU PERSONNALISÉ",
+        
+            order = 6,
+        
+            buildContent = function(container, entry)
+        
+                -- Carte principale
+                local card = Instance.new("Frame")
+        
+                card.Name = "CustomSectionCard"
+                card.Position = UDim2.fromOffset(24, 16)
+                card.Size = UDim2.fromOffset(803, 120)
+        
+                card.BackgroundColor3 = C.SURFACE
+                card.BackgroundTransparency = cfg.CardBaseTransparency or 0.14
+        
+                card.BorderSizePixel = 0
+                card.ZIndex = 7
+        
+                card.Parent = container
+        
+                addCorner(card, 7)
+                addStroke(card, C.BORDER, 0.22, 1)
+        
+                -- Titre
+                local title = Instance.new("TextLabel")
+        
+                title.Name = "CustomSectionTitle"
+                title.Position = UDim2.fromOffset(16, 10)
+                title.Size = UDim2.fromOffset(400, 24)
+        
+                title.BackgroundTransparency = 1
+        
+                title.Text = "MA NOUVELLE SECTION"
+                title.TextColor3 = C.WHITE
+        
+                title.Font = Enum.Font.GothamBold
+                title.TextSize = 14
+        
+                title.TextXAlignment = Enum.TextXAlignment.Left
+        
+                title.ZIndex = 8
+                title.Parent = card
+        
+                -- Description
+                local description = Instance.new("TextLabel")
+        
+                description.Name = "CustomSectionDescription"
+                description.Position = UDim2.fromOffset(16, 36)
+                description.Size = UDim2.fromOffset(600, 20)
+        
+                description.BackgroundTransparency = 1
+        
+                description.Text = "Section de démonstration."
+                description.TextColor3 = C.MUTED
+        
+                description.Font = Enum.Font.Code
+                description.TextSize = 11
+        
+                description.TextXAlignment = Enum.TextXAlignment.Left
+        
+                description.ZIndex = 8
+                description.Parent = card
+        
+                -- Bouton
+                local actionButton = Instance.new("TextButton")
+        
+                actionButton.Name = "CustomActionButton"
+        
+                actionButton.Position = UDim2.fromOffset(16, 70)
+                actionButton.Size = UDim2.fromOffset(170, 34)
+        
+                actionButton.BackgroundColor3 = C.DEEP_VIOLET
+                actionButton:SetAttribute("BaseColor", C.DEEP_VIOLET)
+        
+                actionButton.Text = "Action de test"
+                actionButton.TextColor3 = C.WHITE
+        
+                actionButton.Font = Enum.Font.GothamBold
+                actionButton.TextSize = 12
+        
+                actionButton.AutoButtonColor = false
+                actionButton.ZIndex = 8
+        
+                actionButton.Parent = card
+        
+                addCorner(actionButton, 5)
+        
+                local buttonStroke = addStroke(
+                    actionButton,
+                    C.ELECTRIC_VIOLET,
+                    0.25,
+                    1
+                )
+        
+                addHoverGlow(
+                    actionButton,
+                    maid,
+                    0.06,
+                    buttonStroke
+                )
+        
+                UI.Feedback.AttachButtonFeedback(
+                    actionButton,
+                    maid
+                )
+        
+                -- Callback
+                Core.Diagnostics.SafeConnect(
+                    maid,
+                    actionButton.MouseButton1Click,
+                    "UI.MainMenu",
+                    "CustomSectionAction",
+                    function()
+        
+                        UI.Feedback.CyberFeedback(
+                            "uiClick",
+                            "ACTION DE TEST EXÉCUTÉE",
+                            C.ELECTRIC_VIOLET,
+                            0.14
+                        )
+        
+                    end
+                )
+        
+            end,
+        })
+
+        
         Menu.SelectSection("general")
 
         -- Overlay MM2 (24)
@@ -15667,13 +15810,6 @@ Modules.PlayerList = (function()
                 updatePlayersTelemetryHeader()
             end)
         end
-        if el.spyExitStatusBtn then
-            ctx.Diag.SafeConnect(ctx.Maid, el.spyExitStatusBtn.MouseButton1Click, "PlayerList", "SpyExitHeaderClick", function()
-                if el.spyExitStatusBtn:GetAttribute("Disabled") ~= true then
-                    Mod.ExitSpyMode()
-                end
-            end)
-        end
 
         local RunService = ctx.Services.RunService
         if RunService then
@@ -16979,7 +17115,7 @@ Modules.MM2 = (function()
     local Mod = {}
     local ctx = nil
     local boundRuntimeId = nil
-    local previousRoundState = false
+    local previousRoundState = "UNKNOWN"
     local previousMM2State = nil
     local running = false
     local watcherActive = false
@@ -16990,7 +17126,11 @@ Modules.MM2 = (function()
         if not ctx then return end
         local el = UI.MainMenu.GetElements()
         local onMM2 = ctx.State.Get("onMM2") == true
-        local inRound = onMM2 and (ctx.State.Get("inRound") == true)
+        local roundState = onMM2
+            and (ctx.State.Get("roundState") or "UNKNOWN")
+            or "UNKNOWN"
+        
+        local inRound = (roundState == "IN_ROUND")
         local showMurder = ctx.State.Get("mm2ShowMurderer") ~= false
         local showSheriff = ctx.State.Get("mm2ShowSheriff") ~= false
         local showGunDrop = ctx.State.Get("mm2GunDropESPEnabled") ~= false
@@ -17002,9 +17142,14 @@ Modules.MM2 = (function()
         end
         if el.mm2RoundLabel then
             if not onMM2 then
-                el.mm2RoundLabel.Text = "MANCHE : SECTION DÉSACTIVÉE HORS MM2"
+                el.mm2RoundLabel.Text =
+                    "MANCHE : SECTION DÉSACTIVÉE HORS MM2"
+        
+            elseif roundState == "IN_ROUND" then
+                el.mm2RoundLabel.Text = "MANCHE : EN COURS"
+        
             else
-                el.mm2RoundLabel.Text = inRound and "MANCHE : EN COURS" or "MANCHE : HORS MANCHE"
+                el.mm2RoundLabel.Text = "MANCHE : ÉTAT INCONNU"
             end
         end
         if el.mm2ShowMurderButton then
@@ -17138,32 +17283,68 @@ Modules.MM2 = (function()
     end
 
     local function scanRoles()
-        if not ctx or ctx.State.Get("onMM2") ~= true then return end
+        if not ctx or ctx.State.Get("onMM2") ~= true then
+            return
+        end
+    
+        -- Recherche des rôles à partir des outils observables
         local murder = findRolePlayer(ctx.Config.MM2.MurderTools)
         local sheriff = findRolePlayer(ctx.Config.MM2.SheriffTools)
+    
         lastMurderPlayer = murder
         lastSheriffPlayer = sheriff
-
-        local inRound = (murder ~= nil) or (sheriff ~= nil)
+    
+        -- Un rôle détecté constitue une preuve positive de manche.
+        -- L'absence de rôle ne constitue PAS une preuve de fin de manche.
+        local nextRoundState =
+            (murder ~= nil or sheriff ~= nil)
+            and "IN_ROUND"
+            or "UNKNOWN"
+    
+        local inRound = (nextRoundState == "IN_ROUND")
+    
+        ctx.State.Set("roundState", nextRoundState)
+    
+        -- Compatibilité avec les consommateurs historiques
         ctx.State.Set("inRound", inRound)
-
-        if inRound ~= previousRoundState then
-            previousRoundState = inRound
-            UI.Feedback.CyberFeedback(
-                "mm2Alert",
-                inRound and "MANCHE DÉTECTÉE" or "MANCHE TERMINÉE",
-                Color3.fromRGB(255, 100, 115),
-                0.18
+    
+        if nextRoundState ~= previousRoundState then
+            previousRoundState = nextRoundState
+    
+            if inRound then
+                UI.Feedback.CyberFeedback(
+                    "mm2Alert",
+                    "MANCHE DÉTECTÉE",
+                    Color3.fromRGB(255, 100, 115),
+                    0.18
+                )
+            end
+    
+            -- Événement historique conservé.
+            -- false signifie ici que la manche n'est plus confirmée,
+            -- et non qu'une fin de manche a été prouvée.
+            ctx.Bus.Emit(
+                "MM2:RoundChanged",
+                inRound,
+                murder,
+                sheriff
             )
-            ctx.Bus.Emit("MM2:RoundChanged", inRound, murder, sheriff)
+    
+            -- Événement détaillé
+            ctx.Bus.Emit(
+                "MM2:GameStateChanged",
+                nextRoundState,
+                murder,
+                sheriff
+            )
         end
-
+    
         syncMM2UI()
     end
 
     local function stopRoundWatcher()
         watcherActive = false
-        previousRoundState = false
+        previousRoundState = "UNKNOWN"
         lastMurderPlayer = nil
         lastSheriffPlayer = nil
         if ctx then
@@ -17171,6 +17352,7 @@ Modules.MM2 = (function()
                 ctx.Maid:CleanTask("RoleScanLoop")
                 ctx.Maid:CleanTask("Signal_GunDropAdded")
             end
+            ctx.State.Set("roundState", "UNKNOWN")
             ctx.State.Set("inRound", false)
         end
         local el = UI.MainMenu.GetElements()
@@ -17314,6 +17496,7 @@ Modules.MM2 = (function()
             "mm2ShowSheriff",
             "mm2GunDropESPEnabled",
             "inRound",
+            "roundState",
             "onMM2",
         }) do
             local unsub = ctx.State.Subscribe(stateKey, "MM2", syncMM2UI)
@@ -17361,6 +17544,9 @@ Modules.MM2 = (function()
 
     function Mod.GetStatus()
         return {
+            roundState = ctx
+                and (ctx.State.Get("roundState") or "UNKNOWN")
+                or "UNKNOWN",
             onMM2 = ctx and (ctx.State.Get("onMM2") == true) or false,
             locked = ctx and (ctx.State.Get("onMM2") ~= true) or true,
             inRound = ctx and (ctx.State.Get("inRound") == true) or false,
