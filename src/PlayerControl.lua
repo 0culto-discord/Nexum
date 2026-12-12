@@ -7131,6 +7131,17 @@ UI.MainMenu = (function()
                 addLine(cgCard, "• " .. tostring(row), C.MUTED, Enum.Font.Code, 12, idx + 1)
             end
 
+            local feasCard = createReportCard("PhysicsFeasibilityCard", C.DARK, Color3.fromRGB(255, 170, 72))
+            addLine(feasCard, "FAISABILITÉ FLING → VIDE SUR SERVEUR TIERS (EXECUTOR EXTERNE)", C.WHITE, Enum.Font.GothamBold, 13, 1)
+            local feasRows = phys.feasibilityRows or {}
+            if #feasRows == 0 then
+                addLine(feasCard, "• Faisabilité indisponible (module PhysicsDiagnostics absent).", C.MUTED, Enum.Font.Code, 12, 2)
+            else
+                for idx, row in ipairs(feasRows) do
+                    addLine(feasCard, "• " .. tostring(row), C.MUTED, Enum.Font.Code, 12, idx + 1)
+                end
+            end
+
             local targetsCard = createReportCard("PhysicsTargetsCard", C.SURFACE_ALT, C.BORDER)
             addLine(targetsCard, "ÉTAT DU BOUTON KILL PAR JOUEUR (NON DESTRUCTIF)", C.WHITE, Enum.Font.GothamBold, 13, 1)
             local targetRows = phys.targetRows or {}
@@ -14355,8 +14366,20 @@ Modules.PhysicsDiagnostics = (function()
             blockedPairs
         )
 
+        -- Faisabilite reelle sur serveur tiers (ex. MM2), executor externe :
+        -- ce bloc est le seul endroit ou l'impossibilite est documentee.
+        local feasibilityRows = {
+            "Tentative client (executor externe) : le Fling aligne le Groupe de collision LOCAL sur celui de la cible, remet CanCollide=true sur les pieces locales, puis impose chevauchement + vitesses d'assemblage extremes (pieces locales = propriete reseau de ce client, donc repliquees).",
+            "Si la paire de groupes est collidable cote serveur -> le contact transfere l'impulsion : la cible est projetee (dans le vide selon l'angle).",
+            "Si la paire est Bloquee cote serveur (ex. Players <-> Players) -> la collision n'existe pas cote serveur : aucun transfert, quel que soit l'effort local. Changer la CollisionGroup d'une piece distante est refuse/no-op (propriete reseau de SON client).",
+            "Cible distante non proprietaire : ni sa CachedPosition, ni sa vélocité, ni son Anchored/CanCollide ne sont modifiables durablement par ce client sans Remote du jeu (absent d'un fling generique).",
+            "FallenPartsDestroyHeight = NaN ne supprime que les pieces SANS proprietaire ancrees ; il ne projette pas un joueur distant.",
+            "Verification en jeu : journal PHYSICS_BLOCKED_BYPASSED puis COLLISION_BYPASS_ATTEMPT ; si la cible ne bouge pas cote serveur, la paire de groupes est server-side bloquee -> verdict = contournement impossible sans faille/Remote du jeu, documente ici.",
+        }
+
         lastReport = {
             summary = summary,
+            feasibilityRows = feasibilityRows,
             environmentRows = envRows,
             collisionGroupRows = cgRows,
             targetRows = targetRows,
@@ -14443,6 +14466,20 @@ Modules.Fling = (function()
         if flingVelocity then
             pcall(function() flingVelocity:Destroy() end)
             flingVelocity = nil
+        end
+        -- Stop() peut couper le thread avant sa restauration : idempotent ici
+        -- via l'etat sauvegarde dans le registre d'instances -> nettoyage best effort
+        local lp0 = ctx.Env.LocalPlayer
+        local ch0 = lp0 and lp0.Character
+        if ch0 then
+            for _, part in ipairs(ch0:GetDescendants()) do
+                if part:IsA("BasePart") and part:GetAttribute("PC_FlingSavedGroup") ~= nil then
+                    pcall(function() part.CollisionGroup = part:GetAttribute("PC_FlingSavedGroup") end)
+                    pcall(function() part.CanCollide = part:GetAttribute("PC_FlingSavedCanCollide") end)
+                    pcall(function() part:SetAttribute("PC_FlingSavedCanCollide", nil) end)
+                    pcall(function() part:SetAttribute("PC_FlingSavedGroup", nil) end)
+                end
+            end
         end
 
         restoreFPDH()
@@ -14547,6 +14584,42 @@ Modules.Fling = (function()
         ctx.State.Set("flingActiveTarget", targetPlayer)
         flingStopRequested = false
 
+        -- CONTOURNEMENT tente cote client (executor externe, personnage LOCAL donc
+        -- propriete reseau de ce client) : aligner le groupe de collision local sur
+        -- celui de la cible + restaurer CanCollide localement. Limite assumee : si le
+        -- serveur a enregistre la paire Players<->Players comme non collidable, ce
+        -- reglare local ne reecrit PAS la regle serveur et la cible (proprie
+        -- reseau de SON client) ne recoit aucun transfert verifiable : voir le
+        -- verdict detaille dans Scan serveur > PHYSIQUE & KILL.
+        local savedCollisionState = {}
+        local function applyLocalCollisionBypass()
+            local targetGroup = targetRoot and targetRoot.CollisionGroup
+            for _, part in ipairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    table.insert(savedCollisionState, { part = part, group = part.CollisionGroup, canCollide = part.CanCollide })
+                    pcall(function() part:SetAttribute("PC_FlingSavedGroup", part.CollisionGroup) end)
+                    pcall(function() part:SetAttribute("PC_FlingSavedCanCollide", part.CanCollide) end)
+                    if targetGroup then pcall(function() part.CollisionGroup = targetGroup end) end
+                    pcall(function() part.CanCollide = true end)
+                end
+            end
+            ctx.Diag.Warn("Fling", "COLLISION_BYPASS_ATTEMPT", string.format(
+                "[FLING-EFFORT] groupe local aligne sur %q + CanCollide local restaure (tentative, regle serveur inchangee)",
+                tostring(targetGroup)))
+        end
+        local function restoreCollisionState()
+            for _, e in ipairs(savedCollisionState) do
+                if e.part and e.part.Parent then
+                    pcall(function() e.part.CollisionGroup = e.group end)
+                    pcall(function() e.part.CanCollide = e.canCollide end)
+                    pcall(function() e.part:SetAttribute("PC_FlingSavedGroup", nil) end)
+                    pcall(function() e.part:SetAttribute("PC_FlingSavedCanCollide", nil) end)
+                end
+            end
+            savedCollisionState = {}
+        end
+        applyLocalCollisionBypass()
+
         local oldPos = root.CFrame
         humanoid.PlatformStand = true
         humanoid.AutoRotate = false
@@ -14571,6 +14644,12 @@ Modules.Fling = (function()
             if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) or not root or not root.Parent then return end
             local cf = CFrame.new(basePart.Position) * offset * angles
             setCFrame(cf)
+            -- Impulsion : forcer aussi les vitesses d'assemblage du personnage
+            -- local (ses pieces sont sa propriete reseau, donc repliquees).
+            -- Si la collision est active cote serveur, le chevauchement +
+            -- cette energie projette la cible ; sinon aucun transfert.
+            pcall(function() root.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7) end)
+            pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
             root.Velocity = Vector3.new(9e7, 9e8, 9e7)
             root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
         end
@@ -14651,6 +14730,7 @@ Modules.Fling = (function()
                 pcall(function() bodyVelocity:Destroy() end)
             end
             flingVelocity = nil
+            restoreCollisionState()
 
             restoreFPDH()
 
@@ -18614,6 +18694,7 @@ Modules.ServerScan = (function()
             local physMod = ctx.GetModule("PhysicsDiagnostics")
             local physicsReport = (physMod and physMod.RunDiagnostic) and physMod.RunDiagnostic() or {
                 summary = "Module PhysicsDiagnostics indisponible.",
+                feasibilityRows = {},
                 environmentRows = {},
                 collisionGroupRows = {},
                 targetRows = {},
