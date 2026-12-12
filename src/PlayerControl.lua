@@ -8610,6 +8610,7 @@ end)()
 Modules.Invisibility = (function()
     local Mod = {}
     local ctx = nil
+    local boundRuntimeId = nil
     local originalTransparency = {}
     local localHighlight = nil
     local characterRef = nil
@@ -8619,7 +8620,11 @@ Modules.Invisibility = (function()
     local syncMode = "local_only"
     local lastReplicationError = nil
     local lastAppliedAt = nil
+    local movementSuppressed = false
     local suppressReasons = {}
+    local displacementActive = false
+    local originalCFrame = nil
+    local originalCameraOffset = nil
 
     local function getCamouflageAlpha()
         return (ctx and ctx.Config.Invisibility and ctx.Config.Invisibility.Alpha) or 0.88
@@ -8724,6 +8729,46 @@ Modules.Invisibility = (function()
         end
     end
 
+    local function restoreDisplacementNow()
+        if displacementActive then
+            if rootPartRef and rootPartRef.Parent and originalCFrame then
+                local temporaryPosition = originalCFrame.Position + Vector3.new(0, -200000, 0)
+                if (rootPartRef.Position - temporaryPosition).Magnitude < 50 then
+                    pcall(function()
+                        rootPartRef.CFrame = originalCFrame
+                    end)
+                end
+            end
+            if humanoidRef and humanoidRef.Parent and originalCameraOffset then
+                pcall(function()
+                    humanoidRef.CameraOffset = originalCameraOffset
+                end)
+            end
+        end
+        displacementActive = false
+        originalCFrame = nil
+        originalCameraOffset = nil
+        if ctx and ctx.State then
+            ctx.State.Set("invisibilityDisplacementActive", false)
+            ctx.State.Set("invisibilityOriginalCFrame", nil)
+        end
+    end
+
+    local function refreshSuppression()
+        local suppressed = false
+        for _, active in pairs(suppressReasons) do
+            if active then
+                suppressed = true
+                break
+            end
+        end
+        movementSuppressed = suppressed
+
+        if movementSuppressed and displacementActive then
+            restoreDisplacementNow()
+        end
+    end
+
     local function findAuthorizedRemote()
         local ReplicatedStorage = ctx and ctx.Services.ReplicatedStorage
         if not ReplicatedStorage then return nil end
@@ -8780,7 +8825,14 @@ Modules.Invisibility = (function()
         end)
 
         ctx.Diag.SafeConnect(ctx.Maid, character.DescendantRemoving, "Invisibility", "InvisDescRemoved", function(desc)
+            local orig = originalTransparency[desc]
             originalTransparency[desc] = nil
+            if orig ~= nil and desc and desc.Parent ~= nil then
+                pcall(function()
+                    desc.Transparency = orig
+                    desc:SetAttribute("PC_OrigTransparency", nil)
+                end)
+            end
         end)
     end
 
@@ -8810,16 +8862,23 @@ Modules.Invisibility = (function()
         end
 
         return characterRef ~= nil and characterRef.Parent ~= nil
+            and humanoidRef ~= nil and humanoidRef.Parent ~= nil
+            and rootPartRef ~= nil and rootPartRef.Parent ~= nil
     end
 
     function Mod.UpdateCharacter(character)
         if not character or not character.Parent then return end
         characterRef = character
         table.clear(originalTransparency)
-        humanoidRef = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 5)
-        rootPartRef = character:FindFirstChild("HumanoidRootPart") or character:WaitForChild("HumanoidRootPart", 5)
+        local hum = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 10)
+        local root = character:FindFirstChild("HumanoidRootPart") or character:WaitForChild("HumanoidRootPart", 10)
+        if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
+        local lp = ctx.Env.LocalPlayer
+        if not lp or lp.Character ~= character or not character.Parent then return end
+        humanoidRef = hum
+        rootPartRef = root
         bindCharacterDescendantWatch(character)
-        if ctx and ctx.State.Get("invisibilityEnabled") == true then
+        if ctx.State.Get("invisibilityEnabled") == true then
             applyCamouflageNow(character)
             setLocalHighlight(true)
         end
@@ -8827,25 +8886,25 @@ Modules.Invisibility = (function()
 
     function Mod.SuspendMovement(reason)
         suppressReasons[reason or "default"] = true
+        refreshSuppression()
     end
 
     function Mod.ResumeMovement(reason)
         suppressReasons[reason or "default"] = nil
+        refreshSuppression()
     end
 
     function Mod.IsDisplacementActive()
-        return false
+        return displacementActive
     end
 
     function Mod.GetOriginalCFrame()
-        return nil
+        return originalCFrame
     end
 
     function Mod.SetEnabled(enabled, silent)
         if not ctx then return false end
         local targetState = (enabled == true)
-        ctx.State.Set("invisibilityDisplacementActive", false)
-        ctx.State.Set("invisibilityOriginalCFrame", nil)
 
         if targetState then
             if not ensureCharacterRefs(false) then
@@ -8865,6 +8924,7 @@ Modules.Invisibility = (function()
         else
             local wasActive = ctx.State.Get("invisibilityEnabled") == true
             ctx.State.Set("invisibilityEnabled", false)
+            restoreDisplacementNow()
             restoreCamouflageNow()
             setLocalHighlight(false)
             setVisualState(false)
@@ -8890,19 +8950,76 @@ Modules.Invisibility = (function()
     end
 
     function Mod.Update()
-        if not ctx then return end
-        if ctx.State.Get("invisibilityEnabled") ~= true then return end
-        if not ensureCharacterRefs(false) then return end
+        if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
+        local enabled = ctx.State.Get("invisibilityEnabled") == true
+        if not enabled then return end
 
-        -- Maintien immédiat sans condition de mouvement ni téléportation sous la map
+        if not ensureCharacterRefs(false) then
+            return
+        end
+
         applyCamouflageNow(characterRef)
         if not localHighlight or not localHighlight.Parent or localHighlight.Adornee ~= characterRef then
             setLocalHighlight(true)
+        end
+
+        if movementSuppressed or displacementActive then
+            return
+        end
+
+        local rootPart = rootPartRef
+        local humanoid = humanoidRef
+        if not rootPart or not rootPart.Parent or not humanoid or not humanoid.Parent then
+            return
+        end
+
+        local origCF = rootPart.CFrame
+        local origCamOffset = humanoid.CameraOffset
+        local tempCF = origCF * CFrame.new(0, -200000, 0)
+
+        originalCFrame = origCF
+        originalCameraOffset = origCamOffset
+        displacementActive = true
+        ctx.State.Set("invisibilityOriginalCFrame", origCF)
+        ctx.State.Set("invisibilityDisplacementActive", true)
+
+        rootPart.CFrame = tempCF
+        humanoid.CameraOffset = tempCF:ToObjectSpace(CFrame.new(origCF.Position)).Position
+
+        local RunService = ctx.Services.RunService
+        if RunService then
+            RunService.RenderStepped:Wait()
+        end
+
+        if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+            restoreDisplacementNow()
+            return
+        end
+
+        if displacementActive then
+            if rootPart.Parent and humanoid.Parent then
+                if (rootPart.Position - tempCF.Position).Magnitude < 50 then
+                    rootPart.CFrame = origCF
+                end
+                humanoid.CameraOffset = origCamOffset
+            end
+            displacementActive = false
+            originalCFrame = nil
+            originalCameraOffset = nil
+            ctx.State.Set("invisibilityDisplacementActive", false)
+            ctx.State.Set("invisibilityOriginalCFrame", nil)
         end
     end
 
     function Mod.Init(context)
         ctx = context
+        boundRuntimeId = Core.Runtime.GetCurrentId()
+        movementSuppressed = false
+        table.clear(suppressReasons)
+        displacementActive = false
+        originalCFrame = nil
+        originalCameraOffset = nil
+
         local el = UI.MainMenu.GetElements()
         local RunService = ctx.Services.RunService
         local lp = ctx.Env.LocalPlayer
@@ -8923,7 +9040,6 @@ Modules.Invisibility = (function()
         end
 
         if RunService then
-            ctx.Diag.SafeConnect(ctx.Maid, RunService.RenderStepped, "Invisibility", "InvisRenderStepped", Mod.Update)
             ctx.Diag.SafeConnect(ctx.Maid, RunService.Heartbeat, "Invisibility", "Heartbeat", Mod.Update)
         end
 
@@ -8953,10 +9069,15 @@ Modules.Invisibility = (function()
         end), "BusCharAdded")
 
         if lp and lp.Character then
-            ensureCharacterRefs(false)
+            if not ensureCharacterRefs(false) then
+                Core.Runtime.Spawn(function()
+                    Mod.UpdateCharacter(lp.Character)
+                end)
+            end
         end
 
         Core.Runtime.RegisterStateRestorer("Invisibility", function()
+            restoreDisplacementNow()
             restoreCamouflageNow()
             setLocalHighlight(false)
         end)
@@ -8970,8 +9091,10 @@ Modules.Invisibility = (function()
 
     function Mod.Destroy()
         Mod.SetEnabled(false, true)
+        restoreDisplacementNow()
         table.clear(originalTransparency)
         table.clear(suppressReasons)
+        movementSuppressed = false
         characterRef = nil
         humanoidRef = nil
         rootPartRef = nil
@@ -8984,9 +9107,9 @@ Modules.Invisibility = (function()
     function Mod.GetStatus()
         return {
             enabled = ctx and (ctx.State.Get("invisibilityEnabled") == true) or false,
-            displacementActive = false,
+            displacementActive = displacementActive,
+            movementSuppressed = movementSuppressed,
             syncMode = syncMode,
-            stationaryEnforced = true,
         }
     end
 
@@ -8996,197 +9119,13 @@ Modules.Invisibility = (function()
         return {
             trackedPartsCount = count,
             hasCharacter = characterRef ~= nil and characterRef.Parent ~= nil,
+            displacementActive = displacementActive,
+            movementSuppressed = movementSuppressed,
             syncMode = syncMode,
             remoteName = syncRemote and syncRemote.Name or nil,
             lastReplicationError = lastReplicationError,
             lastAppliedAt = lastAppliedAt,
             suppressReasons = suppressReasons,
-        }
-    end
-
-    return Mod
-end)()
-
--- ============================================================================
--- 12 | MODULE : AIMBOT (VERROUILLAGE DE CIBLE AU CLIC DROIT)
--- ============================================================================
-
-Modules.Aimbot = (function()
-    local Mod = {}
-    local ctx = nil
-    local holdingAim = false
-    local aimConnection = nil
-
-    local function syncButton(enabled)
-        local el = UI.MainMenu.GetElements()
-        local C = ctx.Config.UI.Colors
-        if el.aimbotButton then
-            el.aimbotButton.Text = enabled and "AIMBOT : ON" or "AIMBOT : OFF"
-            el.aimbotButton.BackgroundColor3 = enabled and C.GREEN or C.RED
-        end
-    end
-
-    local function getNearestToMouse()
-        local Workspace = ctx.Services.Workspace
-        local Players = ctx.Services.Players
-        local UIS = ctx.Services.UserInputService
-        local lp = ctx.Env.LocalPlayer
-        local camera = Workspace and Workspace.CurrentCamera
-        if not camera or not Players or not UIS then return nil, nil end
-
-        local mousePosition = UIS:GetMouseLocation()
-        local nearestPlayer = nil
-        local nearestHead = nil
-        local nearestDistance = math.huge
-
-        for _, target in ipairs(Players:GetPlayers()) do
-            if target ~= lp then
-                local targetCharacter = target.Character
-                local head = targetCharacter and (
-                    targetCharacter:FindFirstChild("UpperTorso")
-                    or targetCharacter:FindFirstChild("Torso")
-                    or targetCharacter:FindFirstChild("HumanoidRootPart")
-                    or targetCharacter:FindFirstChild("Head")
-                )
-                local humanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
-
-                if head and humanoid and humanoid.Health > 0 then
-                    local screenPos, onScreen = camera:WorldToScreenPoint(head.Position)
-                    if onScreen then
-                        local distance = (Vector2.new(screenPos.X, screenPos.Y) - mousePosition).Magnitude
-                        if distance < nearestDistance then
-                            nearestDistance = distance
-                            nearestPlayer = target
-                            nearestHead = head
-                        end
-                    end
-                end
-            end
-        end
-
-        return nearestPlayer, nearestHead
-    end
-
-    function Mod.StopTracking()
-        holdingAim = false
-        if ctx then
-            ctx.State.Set("aimbotLockedTarget", nil)
-            if ctx.Maid then
-                ctx.Maid:CleanTask("AimRenderStepped")
-            end
-        end
-        aimConnection = nil
-    end
-
-    function Mod.StartTracking()
-        if aimConnection or not ctx then return end
-        local RunService = ctx.Services.RunService
-        if not RunService then return end
-
-        UI.Feedback.CyberFeedback("aimLock", "VERROUILLAGE DE CIBLE", Color3.fromRGB(255, 65, 125), 0.18)
-
-        aimConnection = ctx.Diag.SafeConnect(ctx.Maid, RunService.RenderStepped, "Aimbot", "AimRenderStepped", function()
-            if not ctx.State.Get("aimbotEnabled") or not holdingAim then
-                Mod.StopTracking()
-                return
-            end
-
-            local targetPlayer, head = getNearestToMouse()
-            if not targetPlayer or not head then
-                ctx.State.Set("aimbotLockedTarget", nil)
-                return
-            end
-
-            ctx.State.Set("aimbotLockedTarget", targetPlayer)
-
-            local Workspace = ctx.Services.Workspace
-            local camera = Workspace and Workspace.CurrentCamera
-            if not camera then return end
-            camera.CFrame = CFrame.lookAt(camera.CFrame.Position, head.Position)
-        end)
-        -- Clé spécifique pour nettoyage rapide
-        if aimConnection then
-            ctx.Maid:GiveTask(aimConnection, "AimRenderStepped")
-        end
-    end
-
-    function Mod.SetHolding(isHolding)
-        if not ctx then return end
-        if isHolding then
-            if ctx.State.Get("aimbotEnabled") then
-                holdingAim = true
-                Mod.StartTracking()
-            end
-        else
-            holdingAim = false
-            Mod.StopTracking()
-            if ctx.State.Get("aimbotEnabled") then
-                UI.Feedback.PlayCyberSound("aimOff", 0.1)
-            end
-        end
-    end
-
-    function Mod.SetEnabled(enabled, silent)
-        if not ctx then return end
-        local nextState = (enabled == true)
-        ctx.State.Set("aimbotEnabled", nextState)
-        syncButton(nextState)
-        if not nextState then
-            Mod.StopTracking()
-        end
-        if not silent then
-            UI.Feedback.CyberFeedback(
-                nextState and "aimOn" or "aimOff",
-                nextState and "SYSTÈME DE VISÉE ARMÉ" or "SYSTÈME DE VISÉE ARRÊTÉ",
-                Color3.fromRGB(255, 65, 125)
-            )
-        end
-    end
-
-    function Mod.Toggle()
-        local nextVal = not ctx.State.Get("aimbotEnabled")
-        Mod.SetEnabled(nextVal, false)
-        return nextVal
-    end
-
-    function Mod.Init(context)
-        ctx = context
-        Mod.SetEnabled(false, true)
-        local el = UI.MainMenu.GetElements()
-        if el.aimbotButton then
-            ctx.Diag.SafeConnect(ctx.Maid, el.aimbotButton.MouseButton1Click, "Aimbot", "ButtonClick", function()
-                Mod.Toggle()
-            end)
-        end
-        return true
-    end
-
-    function Mod.Start()
-        return true
-    end
-
-    function Mod.Stop()
-        Mod.SetEnabled(false, false)
-    end
-
-    function Mod.Destroy()
-        Mod.SetEnabled(false, true)
-        if ctx and ctx.Maid then
-            ctx.Maid:DoCleaning()
-        end
-    end
-
-    function Mod.GetStatus()
-        return {
-            enabled = ctx and ctx.State.Get("aimbotEnabled") or false,
-            holding = holdingAim,
-            lockedTarget = ctx and ctx.State.Get("aimbotLockedTarget") and ctx.State.Get("aimbotLockedTarget").Name or nil,
-        }
-    end
-
-    function Mod.GetDiagnostics()
-        return {
-            trackingActive = aimConnection ~= nil,
         }
     end
 
