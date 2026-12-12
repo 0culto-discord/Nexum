@@ -810,7 +810,6 @@ Core.Config = {
         MaxMessageLength = 200,
     },
     InitialStates = {
-        roundState = "UNKNOWN",
         espEnabled = false,
         aimbotEnabled = false,
         noclipEnabled = false,
@@ -1695,6 +1694,9 @@ Core.StateStore = (function()
         for k, v in pairs(initCfg) do
             state[k] = v
         end
+        state.onMM2 = false
+        state.inRound = false
+        state.roundState = "UNKNOWN"
         state.aimbotLockedTarget = nil
         state.invisibilityDisplacementActive = false
         state.invisibilityOriginalCFrame = nil
@@ -10905,6 +10907,7 @@ Modules.ESP = (function()
             updateGunESP()
             updatePlayersESP()
         end)
+        bindMM2StateSync("inRound", updatePlayersESP)
         bindMM2StateSync("mm2GunDropESPEnabled", updateGunESP)
         bindMM2StateSync("mm2ShowMurderer", updatePlayersESP)
         bindMM2StateSync("mm2ShowSheriff", updatePlayersESP)
@@ -17121,6 +17124,11 @@ Modules.MM2 = (function()
     local watcherActive = false
     local lastMurderPlayer = nil
     local lastSheriffPlayer = nil
+    local detectionReason = "Non initialisé"
+    local scanCount = 0
+    local lastScanAt = 0
+    local gunDropDetections = 0
+    local notifiedGunDrops = setmetatable({}, { __mode = "k" })
 
     local function syncMM2UI()
         if not ctx then return end
@@ -17129,7 +17137,7 @@ Modules.MM2 = (function()
         local roundState = onMM2
             and (ctx.State.Get("roundState") or "UNKNOWN")
             or "UNKNOWN"
-        
+
         local inRound = (roundState == "IN_ROUND")
         local showMurder = ctx.State.Get("mm2ShowMurderer") ~= false
         local showSheriff = ctx.State.Get("mm2ShowSheriff") ~= false
@@ -17142,12 +17150,9 @@ Modules.MM2 = (function()
         end
         if el.mm2RoundLabel then
             if not onMM2 then
-                el.mm2RoundLabel.Text =
-                    "MANCHE : SECTION DÉSACTIVÉE HORS MM2"
-        
+                el.mm2RoundLabel.Text = "MANCHE : SECTION DÉSACTIVÉE HORS MM2"
             elseif roundState == "IN_ROUND" then
                 el.mm2RoundLabel.Text = "MANCHE : EN COURS"
-        
             else
                 el.mm2RoundLabel.Text = "MANCHE : ÉTAT INCONNU"
             end
@@ -17205,10 +17210,10 @@ Modules.MM2 = (function()
 
         -- 1. Identification fiable par GameId / PlaceId officiels MM2
         if mm2Cfg and mm2Cfg.KnownGameIds and mm2Cfg.KnownGameIds[game.GameId] then
-            return true
+            return true, "GameId:" .. tostring(game.GameId)
         end
         if mm2Cfg and mm2Cfg.KnownPlaces and mm2Cfg.KnownPlaces[game.PlaceId] then
-            return true
+            return true, "PlaceId:" .. tostring(game.PlaceId)
         end
 
         -- 2. Empreintes structurelles répliquées côté client propres à MM2
@@ -17219,29 +17224,32 @@ Modules.MM2 = (function()
             local gameplay = remotes and remotes:FindFirstChild("Gameplay")
             local playerDataChanged = gameplay and gameplay:FindFirstChild("PlayerDataChanged")
             if getPlayerData and (getFullInv ~= nil or playerDataChanged ~= nil) then
-                return true
+                return true, "ReplicatedStorage:GetPlayerData"
             end
             if gameplay and (gameplay:FindFirstChild("RoleSelect") or playerDataChanged) then
-                return true
+                return true, "ReplicatedStorage:Remotes.Gameplay"
             end
         end
 
-        -- 3. Indicateurs Workspace spécifiques MM2
+        -- 3. Indicateurs Workspace spécifiques MM2 (recherche récursive incluse)
         if Workspace then
-            if Workspace:FindFirstChild("MM2") or Workspace:FindFirstChild("GunDrop") then
-                return true
+            if Workspace:FindFirstChild("MM2") then
+                return true, "Workspace:MM2"
             end
-            if Workspace:FindFirstChild("CoinContainer") and ReplicatedStorage and ReplicatedStorage:FindFirstChild("Remotes") then
-                return true
+            if Workspace:FindFirstChild("GunDrop", true) then
+                return true, "Workspace:GunDrop"
+            end
+            if Workspace:FindFirstChild("CoinContainer", true) and ReplicatedStorage and ReplicatedStorage:FindFirstChild("Remotes") then
+                return true, "Workspace:CoinContainer+Remotes"
             end
         end
 
         -- 4. Repli secondaire sur le nom affiché du jeu
         local name = tostring(game.Name):lower()
         if name:find("murder mystery", 1, true) then
-            return true
+            return true, "GameName:" .. tostring(game.Name)
         end
-        return false
+        return false, string.format("Hors MM2 (GameId=%d, PlaceId=%d)", game.GameId, game.PlaceId)
     end
 
     local function hasTool(p, toolNames)
@@ -17286,31 +17294,30 @@ Modules.MM2 = (function()
         if not ctx or ctx.State.Get("onMM2") ~= true then
             return
         end
-    
-        -- Recherche des rôles à partir des outils observables
+
+        scanCount += 1
+        lastScanAt = os.clock()
+
+        -- Recherche des rôles à partir des outils répliqués observables
         local murder = findRolePlayer(ctx.Config.MM2.MurderTools)
         local sheriff = findRolePlayer(ctx.Config.MM2.SheriffTools)
-    
+
         lastMurderPlayer = murder
         lastSheriffPlayer = sheriff
-    
-        -- Un rôle détecté constitue une preuve positive de manche.
-        -- L'absence de rôle ne constitue PAS une preuve de fin de manche.
+
         local nextRoundState =
             (murder ~= nil or sheriff ~= nil)
             and "IN_ROUND"
             or "UNKNOWN"
-    
+
         local inRound = (nextRoundState == "IN_ROUND")
-    
+
         ctx.State.Set("roundState", nextRoundState)
-    
-        -- Compatibilité avec les consommateurs historiques
         ctx.State.Set("inRound", inRound)
-    
+
         if nextRoundState ~= previousRoundState then
             previousRoundState = nextRoundState
-    
+
             if inRound then
                 UI.Feedback.CyberFeedback(
                     "mm2Alert",
@@ -17319,27 +17326,68 @@ Modules.MM2 = (function()
                     0.18
                 )
             end
-    
-            -- Événement historique conservé.
-            -- false signifie ici que la manche n'est plus confirmée,
-            -- et non qu'une fin de manche a été prouvée.
-            ctx.Bus.Emit(
-                "MM2:RoundChanged",
-                inRound,
-                murder,
-                sheriff
+
+            ctx.Diag.Info(
+                "MM2",
+                "ROUND_STATE_CHANGED",
+                string.format(
+                    "État manche -> %s (Murder=%s, Sheriff=%s)",
+                    nextRoundState,
+                    murder and murder.Name or "?",
+                    sheriff and sheriff.Name or "?"
+                )
             )
-    
-            -- Événement détaillé
-            ctx.Bus.Emit(
-                "MM2:GameStateChanged",
-                nextRoundState,
-                murder,
-                sheriff
-            )
+
+            ctx.Bus.Emit("MM2:RoundChanged", inRound, murder, sheriff)
+            ctx.Bus.Emit("MM2:GameStateChanged", nextRoundState, murder, sheriff)
         end
-    
+
         syncMM2UI()
+    end
+
+    local function handleGunDropInstance(gunInst)
+        if not ctx or ctx.State.Get("onMM2") ~= true or not running then return end
+        if not gunInst or gunInst.Name ~= "GunDrop" then return end
+        if gunInst:FindFirstAncestor("GunDrop") then return end
+        if notifiedGunDrops[gunInst] then return end
+
+        notifiedGunDrops[gunInst] = true
+        gunDropDetections += 1
+        ctx.Diag.Info("MM2", "GUNDROP_DETECTED", "GunDrop détecté: " .. gunInst:GetFullName())
+
+        local myRuntimeId = boundRuntimeId
+        local cb = Instance.new("BindableFunction")
+        cb.OnInvoke = function(arg)
+            if not ctx or ctx.State.Get("onMM2") ~= true or not Core.Runtime.IsCurrentAlive(myRuntimeId) then
+                return
+            end
+            if arg == "Get gun!" then
+                local lp = ctx.Env.LocalPlayer
+                local chr = lp and lp.Character
+                local head = chr and chr:FindFirstChild("Head")
+                if head and gunInst and gunInst.Parent then
+                    if gunInst:IsA("BasePart") then
+                        gunInst.CFrame = CFrame.new(head.Position)
+                    elseif gunInst:IsA("Model") then
+                        gunInst:PivotTo(CFrame.new(head.Position))
+                    else
+                        local basePart = gunInst:FindFirstChildWhichIsA("BasePart", true)
+                        if basePart then
+                            basePart.CFrame = CFrame.new(head.Position)
+                        end
+                    end
+                end
+            end
+        end
+
+        UI.Feedback.ShowCustomNotification(
+            "Le sheriff est mort !",
+            "Prendre son arme ?",
+            5,
+            "Ignorer",
+            "Get gun!",
+            cb
+        )
     end
 
     local function stopRoundWatcher()
@@ -17347,6 +17395,7 @@ Modules.MM2 = (function()
         previousRoundState = "UNKNOWN"
         lastMurderPlayer = nil
         lastSheriffPlayer = nil
+        table.clear(notifiedGunDrops)
         if ctx then
             if ctx.Maid then
                 ctx.Maid:CleanTask("RoleScanLoop")
@@ -17366,6 +17415,7 @@ Modules.MM2 = (function()
             return
         end
         watcherActive = true
+        ctx.Diag.Info("MM2", "WATCHER_START", "Démarrage du scanner de rôles MM2 (" .. tostring(detectionReason) .. ")")
         scanRoles()
 
         local gui = UI.MainMenu.GetGui()
@@ -17384,43 +17434,27 @@ Modules.MM2 = (function()
 
         local Workspace = ctx.Services.Workspace
         if Workspace then
-            ctx.Diag.SafeConnect(ctx.Maid, Workspace.ChildAdded, "MM2", "GunDropAdded", function(child)
-                if not ctx or ctx.State.Get("onMM2") ~= true or not running then return end
-                if child.Name ~= "GunDrop" then return end
-                local cb = Instance.new("BindableFunction")
-                cb.OnInvoke = function(arg)
-                    if not ctx or ctx.State.Get("onMM2") ~= true then return end
-                    if arg == "Get gun!" then
-                        local lp = ctx.Env.LocalPlayer
-                        local chr = lp and lp.Character
-                        local head = chr and chr:FindFirstChild("Head")
-                        if head and child.Parent then
-                            if child:IsA("BasePart") then
-                                child.CFrame = CFrame.new(head.Position)
-                            elseif child:IsA("Model") then
-                                child:PivotTo(CFrame.new(head.Position))
-                            end
-                        end
-                    end
+            local existingGunDrop = Workspace:FindFirstChild("GunDrop", true)
+            if existingGunDrop then
+                handleGunDropInstance(existingGunDrop)
+            end
+
+            ctx.Diag.SafeConnect(ctx.Maid, Workspace.DescendantAdded, "MM2", "GunDropAdded", function(desc)
+                if desc and desc.Name == "GunDrop" then
+                    handleGunDropInstance(desc)
                 end
-                UI.Feedback.ShowCustomNotification(
-                    "Le sheriff est mort !",
-                    "Prendre son arme ?",
-                    5,
-                    "Ignorer",
-                    "Get gun!",
-                    cb
-                )
             end)
         end
     end
 
     function Mod.RefreshEnvironment()
         if not ctx then return false end
-        local detected = detectMM2()
+        local detected, reason = detectMM2()
+        detectionReason = reason
         if detected ~= previousMM2State then
             previousMM2State = detected
             ctx.State.Set("onMM2", detected)
+            ctx.Diag.Info("MM2", "ENV_CHANGED", "onMM2=" .. tostring(detected) .. " (" .. tostring(reason) .. ")")
             if detected then
                 syncMM2UI()
                 if running then
@@ -17432,6 +17466,9 @@ Modules.MM2 = (function()
             end
             ctx.Bus.Emit("MM2:EnvironmentChanged", detected)
         else
+            if detected and running and not watcherActive then
+                startRoundWatcher()
+            end
             syncMM2UI()
         end
         return detected
@@ -17443,8 +17480,12 @@ Modules.MM2 = (function()
         ctx.State.Set("mm2ShowMurderer", ctx.Config.MM2.DefaultShowMurderer ~= false)
         ctx.State.Set("mm2ShowSheriff", ctx.Config.MM2.DefaultShowSheriff ~= false)
         ctx.State.Set("mm2GunDropESPEnabled", ctx.Config.MM2.DefaultGunDropESP ~= false)
-        local onMM2 = detectMM2()
-        previousMM2State = onMM2
+
+        local onMM2, reason = detectMM2()
+        detectionReason = reason
+        -- Laisser previousMM2State à nil jusqu'au premier Start/RefreshEnvironment
+        -- afin que startRoundWatcher() soit systématiquement lancé au démarrage.
+        previousMM2State = nil
         ctx.State.Set("onMM2", onMM2)
 
         local el = UI.MainMenu.GetElements()
@@ -17527,6 +17568,7 @@ Modules.MM2 = (function()
 
     function Mod.Stop()
         running = false
+        previousMM2State = nil
         if ctx and ctx.Maid then
             ctx.Maid:CleanTask("MM2EnvWatchLoop")
         end
@@ -17537,6 +17579,9 @@ Modules.MM2 = (function()
     function Mod.Destroy()
         Mod.Stop()
         previousMM2State = nil
+        scanCount = 0
+        lastScanAt = 0
+        gunDropDetections = 0
         if ctx and ctx.Maid then
             ctx.Maid:DoCleaning()
         end
@@ -17544,9 +17589,7 @@ Modules.MM2 = (function()
 
     function Mod.GetStatus()
         return {
-            roundState = ctx
-                and (ctx.State.Get("roundState") or "UNKNOWN")
-                or "UNKNOWN",
+            roundState = ctx and (ctx.State.Get("roundState") or "UNKNOWN") or "UNKNOWN",
             onMM2 = ctx and (ctx.State.Get("onMM2") == true) or false,
             locked = ctx and (ctx.State.Get("onMM2") ~= true) or true,
             inRound = ctx and (ctx.State.Get("inRound") == true) or false,
@@ -17560,6 +17603,16 @@ Modules.MM2 = (function()
         return {
             scanRunning = running and watcherActive,
             watcherRunning = running,
+            watcherActive = watcherActive,
+            detectionReason = detectionReason,
+            scanCount = scanCount,
+            lastScanAt = lastScanAt,
+            murderer = lastMurderPlayer and lastMurderPlayer.Name or nil,
+            sheriff = lastSheriffPlayer and lastSheriffPlayer.Name or nil,
+            gunDropConnected = ctx and ctx.Maid:HasTask("Signal_GunDropAdded") or false,
+            gunDropDetections = gunDropDetections,
+            placeId = game.PlaceId,
+            gameId = game.GameId,
         }
     end
 
