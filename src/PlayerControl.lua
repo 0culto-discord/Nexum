@@ -1532,6 +1532,46 @@ UI.Feedback = (function()
             statusLine = "Nouvelle version chargée (initialisation initiale)."
         end
 
+
+        function Feedback.AttachButtonFeedback(button, buttonMaid)
+            if not button or typeof(button) ~= "Instance" then return end
+            local TweenService = Core.Environment.Services.TweenService
+            local C = Core.Config.UI.Colors
+            local baseColor = button.BackgroundColor3
+            local baseTransparency = button.BackgroundTransparency
+    
+            Core.Diagnostics.SafeConnect(buttonMaid or maid, button.MouseEnter, "UI.Feedback", "BtnHover", function()
+                if TweenService then
+                    TweenService:Create(
+                        button,
+                        TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                        {
+                            BackgroundColor3 = C.DEEP_VIOLET_HOVER,
+                            BackgroundTransparency = math.clamp(baseTransparency - 0.05, 0, 1),
+                        }
+                    ):Play()
+                end
+                Feedback.PlayCyberSound("uiHover", 0.16, nil, 0.08)
+            end)
+    
+            Core.Diagnostics.SafeConnect(buttonMaid or maid, button.MouseLeave, "UI.Feedback", "BtnLeave", function()
+                if TweenService then
+                    TweenService:Create(
+                        button,
+                        TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                        {
+                            BackgroundColor3 = baseColor,
+                            BackgroundTransparency = baseTransparency,
+                        }
+                    ):Play()
+                end
+            end)
+    
+            Core.Diagnostics.SafeConnect(buttonMaid or maid, button.MouseButton1Down, "UI.Feedback", "BtnClick", function()
+                Feedback.PlayCyberSound("uiClick", 0.22, nil, 0.08)
+            end)
+        end
+            
         return Feedback.ShowVersionBanner({
             projectName = App.ProjectName,
             version = App.Version,
