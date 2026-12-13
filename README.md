@@ -18,7 +18,7 @@
 
 ## Chargement dans un executor externe
 
-Pour charger **UltimateMenu** dans une expérience Roblox, ouvre ton executor externe et exécute la commande suivante :
+Pour charger **UltimateMenu** dans une expérience Roblox, ouvrez votre executor externe et exécutez la commande Luau suivante :
 
 ```lua
 --[[
