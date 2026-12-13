@@ -14709,6 +14709,43 @@ Modules.Fling = (function()
         end
     end
 
+    -- PREDICTION : position future estimee de la cible.
+    -- Base : vitesse lineaire du root (AssemblyLinearVelocity, repliquee) ;
+    -- repli : MoveDirection x WalkSpeed du Humanoid. Horizon borne
+    -- (0.02..0.35 s selon la vitesse) pour ne pas viser "trop loin devant"
+    -- une cible qui change de direction. Retourne position + vecteur avance.
+    local PREDICT_MIN_HORIZON = 0.02
+    local PREDICT_MAX_HORIZON = 0.35
+    local PREDICT_MAX_LEAD = 90
+
+    local function predictTargetPosition(part, humanoidPart)
+        if not part or not part.Parent then return nil, Vector3.zero, 0 end
+        local vel = Vector3.zero
+        pcall(function() vel = part.AssemblyLinearVelocity end)
+        if vel.Magnitude < 1 then
+            pcall(function() vel = part.Velocity end)
+        end
+        if vel.Magnitude < 1 and humanoidPart and humanoidPart.Parent then
+            local dir = Vector3.zero
+            pcall(function() dir = humanoidPart.MoveDirection end)
+            local ws = 16
+            pcall(function() ws = humanoidPart.WalkSpeed end)
+            if dir.Magnitude > 0.01 and ws > 0 then
+                vel = dir.Unit * ws
+            end
+        end
+        local speed = vel.Magnitude
+        if speed < 1 then
+            return part.Position, Vector3.zero, 0
+        end
+        local horizon = math.clamp(18 / speed, PREDICT_MIN_HORIZON, PREDICT_MAX_HORIZON)
+        local lead = vel * horizon
+        if lead.Magnitude > PREDICT_MAX_LEAD then
+            lead = lead.Unit * PREDICT_MAX_LEAD
+        end
+        return part.Position + lead, lead, horizon
+    end
+
     local function targetLaunched(targetRootPart, targetHumanoidPart)
         local part = targetRootPart
         if not part or not part.Parent then return false end
@@ -14869,9 +14906,11 @@ Modules.Fling = (function()
             end)
         end
 
-        local function flingAt(basePart, offset, angles)
+        local function flingAt(basePart, offset, angles, predictedPos)
             if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) or not root or not root.Parent then return end
-            local cf = CFrame.new(basePart.Position) * offset * angles
+            local aimPos = predictedPos or (basePart and basePart.Position)
+            if not aimPos then return end
+            local cf = CFrame.new(aimPos) * offset * angles
             setCFrame(cf)
             -- Impulsion : forcer aussi les vitesses d'assemblage du personnage
             -- local (ses pieces sont sa propriete reseau, donc repliquees).
@@ -14901,32 +14940,50 @@ Modules.Fling = (function()
                 -- NB: pas d'arret sur PV=0 : le mouvement se lance quand meme (OBJECTIF 1).
                 local moveDir = (targetHumanoid and targetHumanoid.MoveDirection) or Vector3.zero
                 local walkSpeed = (targetHumanoid and targetHumanoid.WalkSpeed) or 16
+                if angle == 0 then
+                    local pPos, pLead, pHor = predictTargetPosition(targetRoot, targetHumanoid)
+                    if pPos then
+                        ctx.Diag.Info("Fling", "PREDICT", string.format(
+                            "[FLING-PREDICT] cible=%s avance=%.1f studs horizon=%.2fs vitesseRoot=%.0f",
+                            tostring(targetPlayer.Name), pLead.Magnitude, pHor,
+                            targetRoot and targetRoot.Velocity.Magnitude or 0))
+                    end
+                end
 
+                -- PREDICTION : vise la ou la cible SERA, pas seulement ou elle est.
+                local aimRootPos, leadVec, horizon = predictTargetPosition(targetRoot, targetHumanoid)
+                local aimBasePos = aimRootPos
+                if basePart ~= targetRoot and aimRootPos and targetRoot and targetRoot.Parent then
+                    -- decalage constant basePart<->root conserve sur la prediction
+                    aimBasePos = aimRootPos + (basePart.Position - targetRoot.Position)
+                end
                 if basePart.Velocity.Magnitude < 500 then
                     angle += 100
-                    flingAt(basePart, CFrame.new(0, 1.5, 0), CFrame.Angles(math.rad(angle), 0, 0))
+                    local a90 = CFrame.Angles(math.rad(angle), 0, 0)
+                    -- balayage le long de la trajectoire : arriere, actuel, predit, pousse
+                    flingAt(basePart, CFrame.new(0, 1.5, 0), a90, aimBasePos and (aimBasePos - leadVec * 0.5) or nil)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(angle), 0, 0))
+                    flingAt(basePart, CFrame.new(0, -1.5, 0), a90, aimBasePos)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(2.25, 1.5, -2.25), CFrame.Angles(math.rad(angle), 0, 0))
+                    flingAt(basePart, CFrame.new(2.25, 1.5, -2.25), a90, aimBasePos)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(-2.25, -1.5, 2.25), CFrame.Angles(math.rad(angle), 0, 0))
+                    flingAt(basePart, CFrame.new(-2.25, -1.5, 2.25), a90, aimBasePos and (aimBasePos + leadVec * 0.5) or nil)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, 1.5, 0) + moveDir, CFrame.Angles(math.rad(angle), 0, 0))
+                    flingAt(basePart, CFrame.new(0, 1.5, 0) + moveDir, a90, aimBasePos and (aimBasePos + leadVec) or nil)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0) + moveDir, CFrame.Angles(math.rad(angle), 0, 0))
+                    flingAt(basePart, CFrame.new(0, -1.5, 0) + moveDir, a90, aimBasePos)
                     task.wait(0.01)
                 else
                     local spd = targetRoot.Velocity.Magnitude
-                    flingAt(basePart, CFrame.new(0, 1.5, walkSpeed), CFrame.Angles(math.rad(90), 0, 0))
+                    flingAt(basePart, CFrame.new(0, 1.5, walkSpeed), CFrame.Angles(math.rad(90), 0, 0), aimBasePos)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, -walkSpeed), CFrame.Angles(0, 0, 0))
+                    flingAt(basePart, CFrame.new(0, -1.5, -walkSpeed), CFrame.Angles(0, 0, 0), aimBasePos)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, 1.5, spd / 1.25), CFrame.Angles(math.rad(90), 0, 0))
+                    flingAt(basePart, CFrame.new(0, 1.5, spd / 1.25), CFrame.Angles(math.rad(90), 0, 0), aimBasePos)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, -spd / 1.25), CFrame.Angles(0, 0, 0))
+                    flingAt(basePart, CFrame.new(0, -1.5, -spd / 1.25), CFrame.Angles(0, 0, 0), aimBasePos)
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(-90), 0, 0))
+                    flingAt(basePart, CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(-90), 0, 0), aimBasePos)
                     task.wait(0.01)
                 end
             until flingStopRequested
