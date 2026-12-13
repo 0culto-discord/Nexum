@@ -1,6 +1,6 @@
 --[[
 ================================================================================
-    ULTIMATE MENU | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
+    NEXUM | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
 ================================================================================
     Fichier unique : aucun module externe, aucune dependance a charger.
     A coller tel quel dans l'executor. Version 2026-12-13.
@@ -37,8 +37,8 @@
 -- ============================================================================
 
 local App = {
-    Version = "02a470f",
-    BuildSignature = "ULTIMATE_MENU_02A470F",
+    Version = "1.0.0",
+    BuildSignature = "NEXUM_1_0_0_REF_02A470F",
     RuntimeKey = "__PLAYER_CONTROL_RUNTIME_V3",
     LegacyRuntimeKeys = {
         "__PLAYER_CONTROL_RUNTIME_V3",
@@ -134,7 +134,7 @@ Core.Runtime = (function()
             return true
         end
         local okTag, tag = pcall(function() return inst:GetAttribute("PC_ScriptTag") end)
-        if okTag and tag == "PlayerControl" then
+        if okTag and tag == "NEXUM" then
             return true
         end
         return false
@@ -178,11 +178,11 @@ Core.Runtime = (function()
 
         if RunService and hadPreviousRuntime then
             for _, bindName in ipairs({
-                "PlayerControlPersistentFOV",
-                "PlayerControlHeadTracking",
-                "PlayerControlHeadTrackRender",
-                "PlayerControlAimbot",
-                "PlayerControlInvisibilityRestore",
+                "NEXUMPersistentFOV",
+                "NEXUMHeadTracking",
+                "NEXUMHeadTrackRender",
+                "NEXUMAimbot",
+                "NEXUMInvisibilityRestore",
             }) do
                 pcall(function() RunService:UnbindFromRenderStep(bindName) end)
             end
@@ -238,7 +238,7 @@ Core.Runtime = (function()
         if typeof(inst) == "Instance" then
             pcall(function()
                 inst:SetAttribute("PC_RuntimeOwner", RUNTIME_KEY)
-                inst:SetAttribute("PC_ScriptTag", "PlayerControl")
+                inst:SetAttribute("PC_ScriptTag", "NEXUM")
                 inst:SetAttribute("PC_Version", App.Version)
                 if currentRecord then
                     inst:SetAttribute("PC_InstanceId", currentRecord.InstanceId)
@@ -334,7 +334,7 @@ Core.Runtime = (function()
                 end
             end
 
-            local legacyApp = rawget(tbl, "PlayerControlApp")
+            local legacyApp = rawget(tbl, "NEXUMApp")
             if type(legacyApp) == "table" and legacyApp ~= App and type(legacyApp.Destroy) == "function" then
                 local legacyVer = tostring(legacyApp.Version or "legacy")
                 if not seenRecords[legacyApp] then
@@ -349,7 +349,7 @@ Core.Runtime = (function()
                     table.insert(cleanupErrors, "LegacyApp: " .. tostring(legacyErr))
                 end
             end
-            rawset(tbl, "PlayerControlApp", nil)
+            rawset(tbl, "NEXUMApp", nil)
             rawset(tbl, "WalkSpeedValue", nil)
         end
 
@@ -532,8 +532,8 @@ Core.Runtime = (function()
             if rawget(tbl, RUNTIME_KEY) == currentRecord then
                 rawset(tbl, RUNTIME_KEY, nil)
             end
-            if rawget(tbl, "PlayerControlApp") == App then
-                rawset(tbl, "PlayerControlApp", nil)
+            if rawget(tbl, "NEXUMApp") == App then
+                rawset(tbl, "NEXUMApp", nil)
             end
             rawset(tbl, "WalkSpeedValue", nil)
         end
@@ -562,7 +562,7 @@ Core.Runtime = (function()
             end
     
             if not ok then
-                warn("[PlayerControl][Runtime.Spawn] Erreur du thread : " .. tostring(err))
+                warn("[NEXUM][Runtime.Spawn] Erreur du thread : " .. tostring(err))
             end
         end)
     
@@ -690,10 +690,10 @@ Core.Config = {
         Min = 40,
         Max = 120,
         Default = 70,
-        RenderStepName = "PlayerControlPersistentFOV",
+        RenderStepName = "NEXUMPersistentFOV",
     },
     Aimbot = {
-        RenderStepName = "PlayerControlAimbot",
+        RenderStepName = "NEXUMAimbot",
         DefaultTargetPart = "Head", -- "Head" | "UpperTorso"
         BaseResponsiveness = 72,
         MaxSpeedBoost = 95,
@@ -752,7 +752,7 @@ Core.Config = {
     },
     Invisibility = {
         Alpha = 0.88,
-        RemoteNames = { "InvisibilitySync", "VisibilitySync", "PlayerControlInvisibilitySync" },
+        RemoteNames = { "InvisibilitySync", "VisibilitySync", "NEXUMInvisibilitySync" },
     },
     Radar = {
         Range = 130,
@@ -793,7 +793,7 @@ Core.Config = {
         DefaultGunDropESP = true,
         DefaultAutoGunPickup = false,
         AutoGunCooldown = 0.6,
-        AutoGunRemoteNames = { "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
+        AutoGunRemoteNames = { "NEXUMAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
         DefaultMurderColor = Color3.fromRGB(235, 78, 42),
         DefaultSheriffColor = Color3.fromRGB(45, 130, 245),
     },
@@ -823,7 +823,7 @@ Core.Config = {
         SmoothSpeed = 13,
         ServerSyncRate = 1 / 15,
         SyncAngleEpsilon = 0.015,
-        RenderStepName = "PlayerControlHeadTracking",
+        RenderStepName = "NEXUMHeadTracking",
         RemoteNames = { "HeadTrackingSync", "NeckReplication", "LookReplication" },
     },
     Chat = {
@@ -1118,7 +1118,7 @@ Core.Diagnostics = (function()
         local rank = SEVERITY_RANK[sev] or 2
         if rank >= minConsoleLevel then
             local formatted = string.format(
-                "[PlayerControl][%s][%s][%s][%s] %s",
+                "[NEXUM][%s][%s][%s][%s] %s",
                 entry.timestamp.wall,
                 sev,
                 entry.module,
@@ -3586,7 +3586,7 @@ Core.Documentation = (function()
         description = "Supervise les 22 modules via Core.ModuleManager, distingue premier chargement / rechargement / nouvelle version et nettoie proprement tout runtime précédent.",
         utility = "Assurer la stabilité de la session, éviter toute fuite mémoire et afficher « Version différente bien chargée ! » uniquement lors d'un vrai changement de version.",
         location = "Couche Core (Runtime, Config, StateStore, RoleInspector, EventBus, ResourceManager)",
-        shortcut = "Aucun (PlayerControlApp.GetDiagnostics())",
+        shortcut = "Aucun (NEXUMApp.GetDiagnostics())",
         activation = "Initialisé automatiquement au lancement via App.Bootstrap().",
         deactivation = "Appeler App.Destroy() ou recharger le script pour nettoyer connexions, sons et interfaces.",
         dependencies = "Core.Runtime, Core.Config, Core.Environment, Core.Diagnostics, UI.Feedback",
@@ -9406,7 +9406,7 @@ Modules.Invisibility = (function()
     local Mod = {}
     local ctx = nil
     local boundRuntimeId = nil
-    local RENDER_RESTORE_NAME = "PlayerControlInvisibilityRestore"
+    local RENDER_RESTORE_NAME = "NEXUMInvisibilityRestore"
     local SAFE_ALTITUDE_OFFSET = 50000
     local MAX_RING_ENTRIES = 40
 
@@ -9777,7 +9777,7 @@ Modules.Invisibility = (function()
             end
         end
         for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
-            if desc:IsA("RemoteEvent") and desc:GetAttribute("PlayerControlInvisibilitySync") == true then
+            if desc:IsA("RemoteEvent") and desc:GetAttribute("NEXUMInvisibilitySync") == true then
                 return desc
             end
         end
@@ -12336,7 +12336,7 @@ Modules.HeadTracking = (function()
         if typeof(inst) ~= "Instance" or not inst:IsA("RemoteEvent") then
             return false
         end
-        if inst:GetAttribute("PlayerControlHeadSync") == true then
+        if inst:GetAttribute("NEXUMHeadSync") == true then
             return true
         end
         local names = (ctx and ctx.Config.HeadTracking.RemoteNames) or {}
@@ -12361,7 +12361,7 @@ Modules.HeadTracking = (function()
         end
 
         for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
-            if desc:IsA("RemoteEvent") and desc:GetAttribute("PlayerControlHeadSync") == true then
+            if desc:IsA("RemoteEvent") and desc:GetAttribute("NEXUMHeadSync") == true then
                 return desc
             end
         end
@@ -12671,7 +12671,7 @@ Modules.HeadTracking = (function()
             ctx.Maid:CleanTask("Signal_HeadTrackRender")
         end
         if isRenderBound and ctx and ctx.Services.RunService then
-            local bindName = ctx.Config.HeadTracking.RenderStepName or "PlayerControlHeadTracking"
+            local bindName = ctx.Config.HeadTracking.RenderStepName or "NEXUMHeadTracking"
             pcall(function()
                 ctx.Services.RunService:UnbindFromRenderStep(bindName)
             end)
@@ -12686,7 +12686,7 @@ Modules.HeadTracking = (function()
 
         local myRuntimeId = boundRuntimeId
         local cfg = ctx.Config.HeadTracking
-        local bindName = cfg.RenderStepName or "PlayerControlHeadTracking"
+        local bindName = cfg.RenderStepName or "NEXUMHeadTracking"
 
         -- Stepped s'exécute après PreAnimation (Transform à jour avant le rendu physique)
         ctx.Diag.SafeConnect(ctx.Maid, RunService.Stepped, "HeadTracking", "HeadTrackStepped", function(_, stepDt)
@@ -19129,7 +19129,7 @@ Modules.MM2 = (function()
         for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
             if desc:IsA("RemoteEvent") then
                 local okAttr, isTagged = pcall(function()
-                    return desc:GetAttribute("PlayerControlAutoGunSync") == true
+                    return desc:GetAttribute("NEXUMAutoGunSync") == true
                 end)
                 if okAttr and isTagged then
                     return desc
@@ -31346,7 +31346,7 @@ function App.Bootstrap()
         "App",
         "BOOT_COMPLETE",
         string.format(
-            "Player Control %s initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
+            "NEXUM %s initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
             App.Version,
             tostring(runtimeSession.InstanceId),
             tostring(runtimeSession.LoadType or "FIRST_LOAD"),

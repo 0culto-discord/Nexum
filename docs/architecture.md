@@ -14,7 +14,7 @@ The initial source file is organized into numbered sections. Its header describe
 8. MM2-related section
 9. Final cleanup and disconnection
 
-The exact section boundaries and implementation details remain in `src/PlayerControl.lua`. This document is a navigation aid, not a substitute for reviewing the source.
+The exact section boundaries and implementation details remain in `src/NEXUM.lua`. This document is a navigation aid, not a substitute for reviewing the source.
 
 ## Change discipline
 
