@@ -17,7 +17,7 @@ NEXUM is a single-file LuaU application organized around a central runtime, a UI
 - [🇬🇧 English](#-english)
   - [Overview](#overview)
   - [Installation and loading](#installation-and-loading)
-  - [Interface](#interface)
+  - [Interface](#interface-en)
   - [Architecture and modules](#architecture-and-modules)
   - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Limitations and compatibility](#limitations-and-compatibility)
@@ -25,7 +25,7 @@ NEXUM is a single-file LuaU application organized around a central runtime, a UI
 - [🇫🇷 Français](#-français)
   - [Présentation](#présentation)
   - [Installation et chargement](#installation-et-chargement)
-  - [Interface](#interface)
+  - [Interface](#interface-fr)
   - [Architecture et modules](#architecture-et-modules)
   - [Raccourcis clavier](#raccourcis-clavier)
   - [Limites et compatibilité](#limites-et-compatibilité)
@@ -59,6 +59,8 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/Ultima
 ```
 
 The command downloads the current file from the repository's `main` branch and executes it in the executor environment. Use the script only in an experience you own or in an environment where you have explicit authorization.
+
+<a id="interface-en"></a>
 
 ## Interface
 
