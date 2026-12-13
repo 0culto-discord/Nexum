@@ -10,7 +10,7 @@
 
 </div>
 
-NEXUM is an independent LuaU project organized around a central runtime, a UI layer and 23 registered modules. This README documents the source structure and declared behavior; it does not certify that every feature works in every Roblox experience or execution environment.
+NEXUM is a single-file LuaU application organized around a central runtime, a UI layer and 23 registered modules. This README documents the source structure and declared behavior; it does not certify that every feature works in every Roblox experience or execution environment.
 
 ## Contents / Sommaire
 
@@ -25,7 +25,7 @@ NEXUM is an independent LuaU project organized around a central runtime, a UI la
 - [🇫🇷 Français](#-français)
   - [Présentation](#présentation)
   - [Installation et chargement](#installation-et-chargement)
-  - [Interface](#interface-1)
+  - [Interface](#interface)
   - [Architecture et modules](#architecture-et-modules)
   - [Raccourcis clavier](#raccourcis-clavier)
   - [Limites et compatibilité](#limites-et-compatibilité)
@@ -199,7 +199,7 @@ Client-side inspection is not server authority. Any security decision or permiss
 
 ## Présentation
 
-NEXUM est une application LuaU monofichier. Son point d’entrée est `src/NEXUM.lua`. Le code répartit les responsabilités entre les services Core, les composants UI et les modules fonctionnels enregistrés.
+NEXUM est une application LuaU monofichier organisée autour d’un runtime central, d’une couche UI et de 23 modules enregistrés. Son point d’entrée est `src/NEXUM.lua`. Le code répartit les responsabilités entre les services Core, les composants UI et les modules fonctionnels enregistrés.
 
 | Métadonnée | Valeur |
 |---|---|
