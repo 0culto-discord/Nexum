@@ -2,6 +2,13 @@
 
 All notable project changes are recorded here.
 
+## 2026-12-13 — Construction 3.7.1 (Radar : marqueurs figés corrigés)
+
+- Les membres non représentants d'un cluster sont masqués proprement ; un marqueur redevenu représentant se resynchronise immédiatement sur la position courante du joueur.
+- Diagnostics d'état `MARKER_CLAMPED` / `MARKER_REENTERED_RANGE` / `MARKER_HIDDEN` / `MARKER_DESTROYED` (transitions seulement).
+- Banc : `tools/test-radar.sh`. Compilation OK, inventaire inchangé.
+
+
 ## 2026-12-13 — Construction 3.7.0 (Radar : densité, bip synchronisé, profondeur)
 
 - Regroupement visuel des marqueurs proches (pastille de comptage), labels rationnés aux plus proches.
