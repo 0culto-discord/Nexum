@@ -4193,13 +4193,21 @@ UI.MainMenu = (function()
         local C = Core.Config.UI.Colors
         local order = sectionDef.order or (#sectionOrder + 1)
 
-        local container = Instance.new("Frame")
+        local container = Instance.new("ScrollingFrame")
         container.Name = "Section_" .. id
         container.Size = UDim2.fromScale(1, 1)
         container.BackgroundTransparency = 1
+        container.BorderSizePixel = 0
         container.Visible = false
         container.ClipsDescendants = true
         container.ZIndex = 6
+        container.ScrollBarThickness = 6
+        container.ScrollBarImageColor3 = C.ELECTRIC_VIOLET
+        container.ScrollBarImageTransparency = 0.20
+        container:SetAttribute("BaseScrollTrans", 0.20)
+        container.CanvasSize = UDim2.new(0, 0, 0, 0)
+        container.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        container.ScrollingDirection = Enum.ScrollingDirection.Y
         container.Parent = contentArea
 
         local navButton = Instance.new("TextButton")
@@ -4269,6 +4277,13 @@ UI.MainMenu = (function()
         addHoverGlow(navButton, maid, 0.06, navStroke)
         UI.Feedback.AttachButtonFeedback(navButton, maid)
 
+        -- Sections qui gerent deja leur propre zone scrollable interne :
+            -- on desactive le scroll externe pour eviter un double scrollbar.
+        local hasInternalScroll = (id == "players" or id == "server_scan" or id == "commands")
+        if hasInternalScroll then
+            container.AutomaticCanvasSize = Enum.AutomaticSize.None
+        end
+
         local entry = {
             id = id,
             label = sectionDef.label or id,
@@ -4276,6 +4291,7 @@ UI.MainMenu = (function()
             order = order,
             disabled = (sectionDef.disabled == true),
             container = container,
+            scroll = container,
             navButton = navButton,
             navLabel = navLabel,
             navStroke = navStroke,
