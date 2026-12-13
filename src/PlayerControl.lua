@@ -782,6 +782,9 @@ Core.Config = {
         MurderTools = { "Knife", "MurdererKnife", "KnifeTool" },
         ScanInterval = 0.5,
         EnvCheckInterval = 2.0,
+        MainPlaceId = 142823291,
+        ServerSearchPages = 3,
+        ServerSearchMinFree = 2,
         DefaultShowMurderer = true,
         DefaultShowSheriff = true,
         DefaultGunDropESP = true,
@@ -906,6 +909,7 @@ Core.Environment = (function()
             "Stats",
             "LogService",
             "Lighting",
+            "TeleportService",
         
             -- Services utilisés par EmotesSystem
             "CoreGui",
@@ -5240,8 +5244,11 @@ UI.MainMenu = (function()
         if elements.mm2AutoGunCard then
             elements.mm2AutoGunCard.Position = UDim2.fromOffset(433, locked and 362 or 324)
         end
+        if elements.mm2JoinCard then
+            elements.mm2JoinCard.Position = UDim2.fromOffset(24, locked and 560 or 522)
+        end
         if elements.mm2InfoCard then
-            elements.mm2InfoCard.Position = UDim2.fromOffset(24, locked and 560 or 522)
+            elements.mm2InfoCard.Position = UDim2.fromOffset(24, locked and 662 or 624)
         end
 
         for _, card in ipairs(mm2LockManaged.cards) do
@@ -5589,7 +5596,46 @@ UI.MainMenu = (function()
         mm2AutoGunStatusLabel.Parent = autoGunCard
         table.insert(mm2LockManaged.labels, mm2AutoGunStatusLabel)
 
-        local infoCard = createCard(container, "MM2InfoCard", UDim2.fromOffset(24, 560), UDim2.fromOffset(803, 92), C.SURFACE)
+        local joinCard = createCard(container, "MM2JoinServerCard", UDim2.fromOffset(24, 560), UDim2.fromOffset(803, 92), C.SURFACE)
+        local joinTitle = Instance.new("TextLabel")
+        joinTitle.Position = UDim2.fromOffset(18, 10)
+        joinTitle.Size = UDim2.fromOffset(520, 18)
+        joinTitle.BackgroundTransparency = 1
+        joinTitle.Text = "REJOINDRE LE SERVEUR MM2 LE MOINS PEUPLÉ"
+        joinTitle.TextColor3 = C.WHITE
+        joinTitle.Font = Enum.Font.GothamBold
+        joinTitle.TextSize = 13
+        joinTitle.TextXAlignment = Enum.TextXAlignment.Left
+        joinTitle.ZIndex = 7
+        joinTitle.Parent = joinCard
+
+        local mm2JoinStatusLabel = Instance.new("TextLabel")
+        mm2JoinStatusLabel.Name = "MM2JoinStatusLabel"
+        mm2JoinStatusLabel.Position = UDim2.fromOffset(18, 32)
+        mm2JoinStatusLabel.Size = UDim2.fromOffset(520, 36)
+        mm2JoinStatusLabel.BackgroundTransparency = 1
+        mm2JoinStatusLabel.Text = "Cherche un serveur MM2 avec le moins de joueurs, puis t'y téléporte."
+        mm2JoinStatusLabel.TextColor3 = C.MUTED
+        mm2JoinStatusLabel.Font = Enum.Font.Gotham
+        mm2JoinStatusLabel.TextSize = 12
+        mm2JoinStatusLabel.LineHeight = 1.22
+        mm2JoinStatusLabel.TextWrapped = true
+        mm2JoinStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+        mm2JoinStatusLabel.ZIndex = 7
+        mm2JoinStatusLabel.Parent = joinCard
+
+        local mm2JoinServerButton, mm2JoinServerStroke = createButton(
+            joinCard, "MM2JoinLeastPopulatedButton", "REJOINDRE SERVEUR PEU PEUPLÉ",
+            UDim2.fromOffset(553, 16), UDim2.fromOffset(232, 60), C.BUTTON, 6
+        )
+        mm2JoinServerButton.TextSize = 13
+        mm2JoinServerButton.TextWrapped = true
+
+        trackMM2Subtree(joinCard)
+        -- Volontairement PAS dans mm2LockManaged.buttons : ce bouton doit
+        -- rester cliquable hors MM2 pour pouvoir rejoindre un serveur MM2.
+
+        local infoCard = createCard(container, "MM2InfoCard", UDim2.fromOffset(24, 662), UDim2.fromOffset(803, 92), C.SURFACE)
         local infoTitle = Instance.new("TextLabel")
         infoTitle.Position = UDim2.fromOffset(18, 10)
         infoTitle.Size = UDim2.fromOffset(767, 18)
@@ -5624,6 +5670,10 @@ UI.MainMenu = (function()
         elements.mm2GunDropCard = gunDropCard
         elements.mm2AutoGunCard = autoGunCard
         elements.mm2InfoCard = infoCard
+        elements.mm2JoinCard = joinCard
+        elements.mm2JoinServerButton = mm2JoinServerButton
+        elements.mm2JoinServerStroke = mm2JoinServerStroke
+        elements.mm2JoinStatusLabel = mm2JoinStatusLabel
         elements.mm2EnvLabel = mm2EnvLabel
         elements.mm2RoundLabel = mm2RoundLabel
         elements.mm2MurderReadout = mm2MurderReadout
@@ -18242,6 +18292,118 @@ Modules.MM2 = (function()
         UI.MainMenu.SetMM2Locked(not onMM2)
     end
 
+    local mm2JoinInProgress = false
+
+    local function setJoinStatus(text, color)
+        local el = UI.MainMenu.GetElements()
+        if el.mm2JoinStatusLabel then
+            el.mm2JoinStatusLabel.Text = text
+            if color then el.mm2JoinStatusLabel.TextColor3 = color end
+        end
+        if ctx and ctx.Diag then
+            ctx.Diag.Info("MM2", "JOIN_LEAST_POPULATED", text)
+        end
+    end
+
+    -- Trouve le serveur MM2 (place principale) avec le moins de joueurs
+    -- puis s'y teleporte. API officielle TeleportService:GetServerList
+    -- (tri Ascendant = moins peuplé en premier), pagination par
+    -- AdvanceToNextPageAsync si exposee. Exclut le serveur actuel (JobId).
+    function Mod.JoinLeastPopulatedServer()
+        if not ctx then return false end
+        if mm2JoinInProgress then
+            setJoinStatus("Recherche déjà en cours…")
+            return false
+        end
+        local TeleportService = ctx.Services.TeleportService
+        if not TeleportService then
+            setJoinStatus("TeleportService indisponible dans cet environnement.")
+            return false
+        end
+        local lp = ctx.Env.LocalPlayer
+        if not lp then
+            setJoinStatus("Joueur local introuvable.")
+            return false
+        end
+        local cfg = ctx.Config.MM2 or {}
+        local placeId = cfg.MainPlaceId or game.PlaceId
+        if not placeId or placeId == 0 then
+            setJoinStatus("PlaceId MM2 inconnu (config).")
+            return false
+        end
+        mm2JoinInProgress = true
+        local C = ctx.Config.UI.Colors
+        local elBtn = UI.MainMenu.GetElements().mm2JoinServerButton
+        if elBtn then
+            elBtn.Text = "RECHERCHE…"
+            elBtn:SetAttribute("Disabled", true)
+            elBtn.Active = false
+        end
+        setJoinStatus("Recherche du serveur MM2 le moins peuplé…")
+        Core.Runtime.Spawn(function()
+            local okAll, errAll = pcall(function()
+                local currentJobId = game.JobId
+                local bestId, bestCount, bestMax = nil, math.huge, nil
+                local pages = 0
+                local maxPages = math.max(1, math.floor(cfg.ServerSearchPages or 3))
+                local minFree = math.max(0, math.floor(cfg.ServerSearchMinFree or 2))
+                local listOk, serverList = pcall(function()
+                    return TeleportService:GetServerList(placeId, "Asc", 100)
+                end)
+                if not listOk or not serverList then
+                    setJoinStatus("Liste des serveurs indisponible (GetServerList).", C.WARN_AMBER)
+                    return
+                end
+                while pages < maxPages do
+                    pages += 1
+                    local pageOk, pageData = pcall(function()
+                        return serverList:GetCurrentPage()
+                    end)
+                    local entries = (pageOk and type(pageData) == "table") and pageData or serverList
+                    if type(entries) ~= "table" then break end
+                    for _, server in ipairs(entries) do
+                        if server and server.Id ~= currentJobId then
+                            local count = tonumber(server.Playing) or 0
+                            local maximum = tonumber(server.MaxPlayers) or 0
+                            local free = (maximum > 0) and (maximum - count) or math.huge
+                            if count < bestCount and free >= minFree then
+                                bestCount, bestId, bestMax = count, server.Id, maximum
+                            end
+                        end
+                    end
+                    if bestCount and bestCount <= 1 then break end
+                    if not serverList.AdvanceToNextPageAsync then break end
+                    local advOk = pcall(function() serverList:AdvanceToNextPageAsync() end)
+                    if not advOk then break end
+                    if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
+                end
+                if not bestId then
+                    setJoinStatus("Aucun serveur MM2 peuplé trouvé avec assez de places libres.", C.WARN_AMBER)
+                    return
+                end
+                setJoinStatus(string.format("Serveur trouvé : %d/%d joueurs — téléportation…", bestCount, bestMax or 0), C.SUCCESS_GREEN)
+                ctx.Diag.Info("MM2", "JOIN_TELEPORT", string.format("Teleport place=%d job=%s joueurs=%d/%d", placeId, tostring(bestId), bestCount, bestMax or 0))
+                local tpOk, tpErr = pcall(function()
+                    TeleportService:TeleportToPlaceInstance(placeId, bestId, lp)
+                end)
+                if not tpOk then
+                    setJoinStatus("Échec de téléportation : " .. tostring(tpErr), C.WARN_AMBER)
+                end
+            end)
+            mm2JoinInProgress = false
+            if not okAll then
+                setJoinStatus("Erreur pendant la recherche : " .. tostring(errAll), C.WARN_AMBER)
+            end
+            local elBtn2 = UI.MainMenu.GetElements().mm2JoinServerButton
+            if elBtn2 and elBtn2.Parent then
+                elBtn2.Text = "REJOINDRE SERVEUR PEU PEUPLÉ"
+                elBtn2:SetAttribute("Disabled", false)
+                elBtn2.Active = true
+            end
+        end)
+        return true
+    end
+
     local function detectMM2()
         local Workspace = ctx and ctx.Services.Workspace
         local ReplicatedStorage = ctx and ctx.Services.ReplicatedStorage
@@ -18795,6 +18957,17 @@ Modules.MM2 = (function()
                     Color3.fromRGB(242, 190, 100),
                     0.14
                 )
+            end)
+        end
+
+        if el.mm2JoinServerButton then
+            -- NOTE : ce bouton n'est PAS verrouillé hors MM2 (SetMM2Locked le
+            -- désactive quand même visuellement ; le handler ci-dessous reste
+            -- volontairement sans garde onMM2 pour pouvoir rejoindre MM2
+            -- depuis un autre jeu).
+            ctx.Diag.SafeConnect(ctx.Maid, el.mm2JoinServerButton.MouseButton1Click, "MM2", "JoinLeastPopulated", function()
+                if not ctx then return end
+                Mod.JoinLeastPopulatedServer()
             end)
         end
 
