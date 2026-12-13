@@ -222,6 +222,8 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/Ultima
 
 Cette commande télécharge le fichier actuel depuis la branche `main` du dépôt et l’exécute dans l’environnement de l’executor. Utilise le script uniquement dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d’une autorisation explicite.
 
+<a id="interface-fr"></a>
+
 ## Interface
 
 L’interface enregistre six sections de navigation :
