@@ -4826,7 +4826,7 @@ UI.MainMenu = (function()
         discreetHint.Position = UDim2.fromOffset(16, 456)
         discreetHint.Size = UDim2.fromOffset(btnW, 30)
         discreetHint.BackgroundTransparency = 1
-        discreetHint.Text = "Le décor masque le corps : 1 frame de contact, puis retour oldPos."
+        discreetHint.Text = "Tir sniper : corps sous le décor pendant tout le contact, relance jusqu'à l'envol."
         discreetHint.TextColor3 = C.MUTED_DIM
         discreetHint.Font = Enum.Font.Gotham
         discreetHint.TextSize = 12
@@ -4881,7 +4881,7 @@ UI.MainMenu = (function()
         discreetStatus.Position = UDim2.fromOffset(16, 570)
         discreetStatus.Size = UDim2.fromOffset(btnW, 46)
         discreetStatus.BackgroundTransparency = 1
-        discreetStatus.Text = "Sol mesuré au raycast · jambe au ras du plancher, corps dessous"
+        discreetStatus.Text = "Sniper · sol mesuré, jambe au ras du plancher, contact masqué"
         discreetStatus.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         discreetStatus.Font = Enum.Font.Code
         discreetStatus.TextSize = 11
@@ -4902,9 +4902,9 @@ UI.MainMenu = (function()
         end
 
         local MODE_DESCRIPTIONS = {
-            floor = "Sol mesuré au raycast · jambe au ras du plancher, corps dessous",
-            wall = "Mur le plus proche · corps couché derrière, jambe qui traverse",
-            limb = "Sans décor (cible en vol) · corps retourné dans le vide",
+            floor = "Sniper · sol mesuré, jambe au ras du plancher, contact masqué",
+            wall = "Sniper · corps derrière le mur, jambe qui traverse, contact masqué",
+            limb = "Sniper sans décor · corps retourné, contact masqué",
             torso = "Corps entier à l'air libre · le plus repérable",
         }
 
@@ -15077,10 +15077,13 @@ Modules.Fling = (function()
     local hasSavedFPDH = false
     local savedFPDH = nil
     local savedOriginCFrame = nil
-    -- MODE DISCRET : pulsations ultra-courtes (1 frame sur la cible puis
-    -- retour immediat sur oldPos), camera figee cote client et corps masque
-    -- pour notre propre vue. Reduit fortement l'exposition visuelle.
+    -- MODE DISCRET : salve de touches re-visees, corps place SOUS le decor
+    -- pendant tout le contact (jamais de silhouette a l'air libre), camera
+    -- figee et corps masque pour notre propre vue, retour immediat sur oldPos
+    -- des la touche finie. Voir runDiscreetSequence.
     local discreetEnabled = true
+    -- Reglage historique du nombre de frames : reinterprete en touches bonus,
+    -- la duree du contact n'allonge plus l'exposition (le corps est masque).
     local discreetContactFrames = 1
     -- Avance (secondes) appliquee a la position visee, pour compenser le
     -- delai entre l'envoi de la position et sa prise en compte par le
@@ -15097,6 +15100,18 @@ Modules.Fling = (function()
     local DISCREET_MOTION_WINDOW = 0.28 -- fenetre d'historique (secondes)
     local DISCREET_MOTION_SAMPLES = 12
     local DISCREET_MIN_SAMPLE_DT = 0.005
+    -- TIR SNIPER : le corps est sous le decor pendant TOUTE la touche, donc la
+    -- duree du contact ne coute aucune visibilite. Elle doit en revanche
+    -- couvrir au moins une fenetre de replication (~20 Hz), sinon le serveur
+    -- peut ne jamais voir la position de contact : 3 frames = 50 ms.
+    local DISCREET_CONTACT_FRAMES = 3
+    local DISCREET_TOUCH_BASE = 3
+    local DISCREET_TOUCH_MAX = 6
+    local DISCREET_TOUCH_BUDGET = 1.5      -- secondes (garde-fou)
+    local DISCREET_CONFIRM_FRAMES = 3      -- observation apres une touche
+    -- Micro-balayage d'avance : chaque touche vise un horizon legerement
+    -- different, ce qui couvre une cible qui accelere pendant la salve.
+    local DISCREET_LEAD_STEPS = { 0, 0.03, 0.06, 0.09 }
     -- Portee utile d'un membre depuis le root (~2.5 studs). Un mur plus loin
     -- que cela ne peut pas servir de masque : la jambe n'atteindrait jamais
     -- la cible, on retombe donc sur le masque du sol.
@@ -15526,8 +15541,8 @@ Modules.Fling = (function()
 
         -- Mode discret : pas de BodyVelocity persistante. Elle pousserait le
         -- personnage des qu'on le replace sur oldPos entre deux pulsations
-        -- (le corps partirait depuis l'origine, donc visible). Les pulsations
-        -- imposent elles-memes la vitesse pendant 1 frame.
+        -- (le corps partirait depuis l'origine, donc visible). Chaque touche
+        -- impose elle-meme la vitesse pendant sa fenetre de contact.
         local bodyVelocity = nil
         if not discreetEnabled then
             bodyVelocity = Instance.new("BodyVelocity")
@@ -15850,14 +15865,18 @@ Modules.Fling = (function()
         -- Place le membre EXACTEMENT au point de contact, avec l'orientation
         -- du corps fournie.
         --   root = (CFrame du membre voulu) * (offset local membre->root)^-1
-        local function placeBodyAt(limb, contactPoint, bodyRot)
+        local function placeBodyAt(limb, contactPoint, bodyRot, offsetOverride)
             if not limb or not limb.Parent or not root or not root.Parent then
                 return false
             end
-            local okOff, localOffset = pcall(function()
-                return root.CFrame:ToObjectSpace(limb.CFrame)
-            end)
-            if not okOff or not localOffset then return false end
+            local localOffset = offsetOverride
+            if not localOffset then
+                local okOff, off = pcall(function()
+                    return root.CFrame:ToObjectSpace(limb.CFrame)
+                end)
+                if not okOff or not off then return false end
+                localOffset = off
+            end
             local desiredLimb = CFrame.new(contactPoint) * bodyRot
             local newRoot = desiredLimb * localOffset:Inverse()
             if newRoot ~= newRoot then return false end
@@ -15897,19 +15916,39 @@ Modules.Fling = (function()
             return floorBodyRotation()
         end
 
-        -- Retablit CanCollide depuis les valeurs sauvegardees par
-        -- applyLocalCollisionBypass. Reutilisable a chaque rafale, contrairement
-        -- a restoreCollisionState qui vide la table de sauvegarde.
+        -- Retablit CanCollide. Deux sources possibles :
+        --   1. PC_FlingSavedCanCollide (pose par applyLocalCollisionBypass) ;
+        --   2. PC_SniperCanCollide (pose par la premiere touche), indispensable
+        --      car applyLocalCollisionBypass ne couvre pas toutes les pieces.
+        -- Sans ce repli, une piece resterait sans collision et le personnage
+        -- tomberait a travers la carte apres le tir.
         local function restoreContactCollision()
             if not character or not character.Parent then return end
             for _, part in ipairs(character:GetDescendants()) do
                 if part:IsA("BasePart") then
                     local saved = part:GetAttribute("PC_FlingSavedCanCollide")
+                    if saved == nil then
+                        saved = part:GetAttribute("PC_SniperCanCollide")
+                    end
                     if saved ~= nil then
                         pcall(function() part.CanCollide = saved end)
                     end
                 end
             end
+        end
+
+        -- Offset membre -> root mesure AU REPOS. Pendant la touche le root
+        -- porte une vitesse enorme : relire l'offset frame apres frame
+        -- donnerait une geometrie fausse et decalerait le corps.
+        local function captureLimbOffset(limb)
+            if not limb or not limb.Parent or not root or not root.Parent then
+                return nil
+            end
+            local okOff, off = pcall(function()
+                return root.CFrame:ToObjectSpace(limb.CFrame)
+            end)
+            if not okOff or not off then return nil end
+            return off
         end
 
         -- Seul le membre qui touche garde CanCollide : sinon le decor ejecte
@@ -15918,6 +15957,11 @@ Modules.Fling = (function()
             if not character or not character.Parent then return end
             for _, part in ipairs(character:GetDescendants()) do
                 if part:IsA("BasePart") then
+                    if part:GetAttribute("PC_SniperCanCollide") == nil then
+                        pcall(function()
+                            part:SetAttribute("PC_SniperCanCollide", part.CanCollide)
+                        end)
+                    end
                     pcall(function() part.CanCollide = (part == limb) end)
                 end
             end
@@ -15953,138 +15997,162 @@ Modules.Fling = (function()
             return nil
         end
 
-        -- Rafale discrete : N frames de contact d'affilee (assez pour que la
-        -- physique serveur transfere l'energie), position REEVALUEE a chaque
-        -- frame pour suivre la cible en mouvement, puis retour IMMEDIAT sur
-        -- oldPos. Entre deux rafales le personnage est a l'origine : la
-        -- position repliquee reste oldPos l'essentiel du temps.
-        -- Retourne la distance minimale atteinte (diagnostic + relance).
-        local function flingHold(basePart, offset, angles, frames, leadSeconds)
-            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
-            if not root or not root.Parent then return nil end
-            if not basePart or not basePart.Parent then return nil end
+        -- ==================================================================
+        -- TIR SNIPER : contact entierement MASQUE par le decor
+        -- Le corps est deja place SOUS le decor (masque sol / mur) avant que
+        -- la position ne soit repliquee : rien a voir passer. Une touche =
+        -- positionnement + impulsion + une fenetre de 3 frames (une
+        -- replication) + retour immediat sur oldPos avec collisions et
+        -- vitesses retablies. La fenetre est invisible, donc sa duree ne
+        -- coute rien : seule compte la couverture reseau.
+        -- ==================================================================
+
+        -- Direction d'impulsion : verticale dominante (envol dans le vide) +
+        -- une derive laterale qui tourne a chaque touche. Si une geometrie
+        -- absorbe une direction, la suivante passe.
+        local function touchPushVector(index)
+            local spin = (index - 1) * (math.pi / 3)
+            local lateral = Vector3.new(math.cos(spin), 0, math.sin(spin))
+            return (Vector3.new(0, 1, 0) * 2 + lateral).Unit
+        end
+
+        local function zeroRootMotion()
+            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+            pcall(function() root.AssemblyAngularVelocity = Vector3.zero end)
+            pcall(function() root.Velocity = Vector3.zero end)
+            pcall(function() root.RotVelocity = Vector3.zero end)
+        end
+
+        local function singleTouch(basePart, extraLead, pushDir, spinSign)
+            if flingStopRequested then return nil end
+            if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
+            if not root or not root.Parent or not basePart or not basePart.Parent then return nil end
 
             local mode = discreetContactMode
-            local limb = nil
-            if mode ~= "torso" then
-                limb = resolveContactLimb()
-            end
+            local limb = (mode ~= "torso") and resolveContactLimb() or nil
+            -- Offset mesure au repos, reutilise pour toutes les frames de la
+            -- touche (voir captureLimbOffset).
+            local limbOffset = limb and captureLimbOffset(limb) or nil
+            local placed = false
+            local firstDist = nil
 
-            local minDist = math.huge
-            for _ = 1, math.max(1, frames or 2) do
-                local aimPos = contactAimPosition(basePart, leadSeconds)
+            local impulse = pushDir * 9e7
+            local spin = Vector3.new(9e8, 9e8, 9e8) * spinSign
+
+            -- Fenetre de contact : plusieurs frames, mais TOUJOURS sous le
+            -- decor. La position est re-visee a chaque frame, donc une cible
+            -- qui avance pendant la fenetre reste dans le volume.
+            for f = 1, math.max(1, DISCREET_CONTACT_FRAMES) do
+                if flingStopRequested then break end
+                if not root or not root.Parent or not basePart or not basePart.Parent then break end
+                if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
+
+                local aimPos = contactAimPosition(basePart, extraLead + (f - 1) * DISCREET_FRAME_TIME)
                 if not aimPos then break end
-                local placed = false
 
+                local touchPlaced = false
                 if limb and limb.Parent and mode ~= "torso" then
                     local contactPoint, bodyRot = resolveMaskedContact(aimPos)
                     if contactPoint and bodyRot then
-                        placed = placeBodyAt(limb, contactPoint, bodyRot)
+                        touchPlaced = placeBodyAt(limb, contactPoint, bodyRot, limbOffset)
                     end
                 end
 
-                if not placed then
-                    -- Repli : comportement historique (corps entier).
-                    setCFrame(CFrame.new(aimPos) * offset * angles)
-                elseif limb then
+                if not touchPlaced then
+                    setCFrame(CFrame.new(aimPos) * CFrame.Angles(math.rad(90), 0, 0))
+                else
+                    placed = true
                     -- Le corps est dans le decor : seule l'extremite collisionne,
                     -- sinon le sol/mur ejecte le personnage et le trahit.
                     setContactCollisionOnly(limb)
                 end
 
-                pcall(function() root.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7) end)
-                pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
-                root.Velocity = Vector3.new(9e7, 9e8, 9e7)
-                root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
+                -- Distance mesuree AVANT l'impulsion : apres, le root aura
+                -- parcouru une distance enorme dans la frame.
+                if firstDist == nil and targetRoot and targetRoot.Parent then
+                    local okD, d = pcall(function()
+                        return (root.Position - targetRoot.Position).Magnitude
+                    end)
+                    if okD then firstDist = d end
+                end
+
+                pcall(function() root.AssemblyLinearVelocity = impulse end)
+                pcall(function() root.AssemblyAngularVelocity = spin end)
+                pcall(function() root.Velocity = impulse end)
+                pcall(function() root.RotVelocity = spin end)
+
                 task.wait()
                 refreshCameraLock()
-
-                -- Mesure AVANT de quitter la position de contact.
-                if targetRoot and targetRoot.Parent then
-                    local d = (root.Position - targetRoot.Position).Magnitude
-                    if d < minDist then minDist = d end
-                end
-
-                -- Sortie immediate du volume : on remet la position d'origine
-                -- ET les collisions, sinon le corps sans collision au-dessus du
-                -- vide traverserait le sol pendant l'attente entre rafales.
-                if placed then
-                    setCFrame(oldPos)
-                    restoreContactCollision()
-                end
             end
 
+            -- Sortie IMMEDIATE : position d'origine, collisions et vitesses
+            -- remises a zero. Le corps ne reste jamais sur place, donc la
+            -- frame suivante ne montre rien.
             setCFrame(oldPos)
-            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-            pcall(function() root.AssemblyAngularVelocity = Vector3.zero end)
-            root.Velocity = Vector3.zero
-            root.RotVelocity = Vector3.zero
-            return minDist
+            if placed then restoreContactCollision() end
+            zeroRootMotion()
+            refreshCameraLock()
+            return firstDist
+        end
+
+        -- Observation au repos : on laisse la replication arriver sans rien
+        -- exposer (le corps est sur oldPos).
+        local function awaitLaunch(frames)
+            for _ = 1, math.max(1, frames or 1) do
+                task.wait()
+                if targetLaunched(targetRoot, targetHumanoid) then return true end
+                if flingStopRequested then return false end
+            end
+            return false
         end
 
         local function runDiscreetSequence(basePart)
-            local pass = 0
-            local maxPasses = 3
-            local contactFrames = math.clamp(math.floor(tonumber(discreetContactFrames) or 1), 1, 4)
+            local touches = 0
             local bestDist = math.huge
             local launched = false
+            local startedAt = os.clock()
 
-            -- Cadence adaptee : une cible immobile demande peu de frames,
-            -- une cible mobile en demande un peu plus pour que le contact
-            -- survive a la reconciliation serveur. On ajoute des rafales
-            -- plutot que d'allonger l'exposition.
-            -- Pre-roll : 3 frames d'echantillonnage sans bouger, pour que la
-            -- premiere rafale parte d'une prediction deja fiable.
+            -- Pre-roll silencieux : la prediction est fiable des la 1re touche.
             primeTargetMotion(3)
 
             local startSpeed = targetVelocityVector().Magnitude
-            if startSpeed >= 3 then
-                contactFrames = math.clamp(contactFrames + 1, 1, 4)
-                maxPasses = 4
-            end
-            if startSpeed >= 25 then
-                maxPasses = 5
-            end
+            local maxTouches = DISCREET_TOUCH_BASE
+            if startSpeed >= 3 then maxTouches = DISCREET_TOUCH_BASE + 1 end
+            if startSpeed >= 25 then maxTouches = DISCREET_TOUCH_MAX end
+            -- Reglage Fling discret (frames) reinterprete en touches bonus :
+            -- on n'allonge jamais l'exposition.
+            maxTouches += math.clamp((tonumber(discreetContactFrames) or 1) - 1, 0, 3)
+            maxTouches = math.min(maxTouches, DISCREET_TOUCH_MAX)
 
-            local a90 = CFrame.Angles(math.rad(90), 0, 0)
-            local a0 = CFrame.Angles(0, 0, 0)
-
-            while pass < maxPasses do
-                pass += 1
+            while touches < maxTouches do
                 if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
                 if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
-                -- Le corps est encore sur oldPos : echantillonner ne coute
-                -- aucune exposition et garde la prediction a jour.
-                sampleTargetMotion()
                 if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
                 if targetPlayer.Parent ~= Players then break end
+                if (os.clock() - startedAt) > DISCREET_TOUCH_BUDGET then break end
+
                 if targetLaunched(targetRoot, targetHumanoid) then
                     launched = true
                     break
                 end
 
-                -- Deux angles alternes par rafale : l'un pousse vers le haut,
-                -- l'autre lateralement, ce qui transfere l'energie quel que
-                -- soit l'orientation de la cible en mouvement.
-                local offsetA = (pass % 2 == 1) and CFrame.new(0, 1.2, 0) or CFrame.new(1.0, 0, -1.0)
-                local dt = flingHold(basePart, offsetA, a90, contactFrames, discreetLeadSeconds)
-                if dt and dt < bestDist then bestDist = dt end
-                if flingStopRequested then break end
-                if targetLaunched(targetRoot, targetHumanoid) then
-                    launched = true
-                    break
-                end
-                task.wait(0.02)
+                touches += 1
+                -- Echantillon frais + micro-balayage d'avance : chaque touche
+                -- vise l'instant REEL de son contact, donc une cible qui
+                -- accelere ou tourne est quand meme couverte.
+                sampleTargetMotion()
+                local stepLead = DISCREET_LEAD_STEPS[((touches - 1) % #DISCREET_LEAD_STEPS) + 1]
+                local spinSign = (touches % 2 == 0) and -1 or 1
+                local dir = touchPushVector(touches)
 
-                local offsetB = (pass % 2 == 1) and CFrame.new(0, -1.2, 0) or CFrame.new(-1.0, 0, 1.0)
-                local dt2 = flingHold(basePart, offsetB, a0, contactFrames, discreetLeadSeconds)
-                if dt2 and dt2 < bestDist then bestDist = dt2 end
+                local d = singleTouch(basePart, stepLead, dir, spinSign)
+                if d and d < bestDist then bestDist = d end
                 if flingStopRequested then break end
-                if targetLaunched(targetRoot, targetHumanoid) then
+
+                if awaitLaunch(DISCREET_CONFIRM_FRAMES) then
                     launched = true
                     break
                 end
-                task.wait(0.02)
             end
 
             flingSuccessSeen = launched or flingSuccessSeen
@@ -16093,14 +16161,14 @@ Modules.Fling = (function()
                 or "aucun contact mesure"
             if bestDist ~= math.huge and bestDist > 6 then
                 ctx.Diag.Warn("Fling", "DISCREET_MISS", string.format(
-                    "[FLING-DISCRET] cible rapide : %s (vitesse %.0f) -> augmenter Fling discret frames/avance si besoin",
-                    hitText, startSpeed))
+                    "[FLING-SNIPER] raté : %s (vitesse %.0f, %d touches)",
+                    hitText, startSpeed, touches))
             end
             ctx.Diag.Info("Fling", "DISCREET_SEQUENCE_DONE", string.format(
-                "[FLING-DISCRET] masque=%s · %d rafale(s) · %d frame(s) · vitesse %.0f · accel %.0f · latence %.0fms · %s · oldPos %s",
-                tostring(discreetContactMode), pass, contactFrames, startSpeed,
+                "[FLING-SNIPER] masque=%s · %d touche(s) x %d frames · vitesse %.0f · accel %.0f · latence %.0fms · %s · %s",
+                tostring(discreetContactMode), touches, DISCREET_CONTACT_FRAMES, startSpeed,
                 estimateTargetAccel().Magnitude, latencyOneWay * 2000, hitText,
-                tostring(launched and "(cible projetee)" or "")))
+                launched and "cible envoyee dans le vide" or "cible non projetee"))
         end
 
         local function runFlingSequence(basePart)
@@ -16211,6 +16279,16 @@ Modules.Fling = (function()
             end
             flingVelocity = nil
             restoreCollisionState()
+            -- Les attributs de collision poses par le tir sniper ne doivent
+            -- pas survivre a la sequence (sinon un CanCollide perime reste
+            -- colle sur les pieces pour les flings suivants).
+            if character and character.Parent then
+                for _, part in ipairs(character:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        pcall(function() part:SetAttribute("PC_SniperCanCollide", nil) end)
+                    end
+                end
+            end
 
             restoreFPDH()
 
