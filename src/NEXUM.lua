@@ -3,20 +3,42 @@
     NEXUM | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
 ================================================================================
     Fichier unique : aucun module externe, aucune dependance a charger.
-    A coller tel quel dans l'executor. Version 2026-12-13.
+    A coller tel quel dans l'executor.
 
-    Refonte architecturale & évolution complète :
-      - Couche Core : Environment, Logger, Diagnostics, Maid (ResourceManager),
-        EventBus, StateStore, RoleInspector, Config, ModuleManager, Documentation.
-      - Couche UI : Feedback (sons & effets), MainMenu (châssis étendu 980×700,
-        sidebar à 6 sections : Général, Liste des joueurs, MM2, Scan serveur, Commandes, Test).
-      - Couche Modules (23 modules autonomes à faible couplage) :
-        CameraFOV, Invisibility, Aimbot, WalkSpeed, Noclip, ESP, Flight,
-        HeadTracking, ClickTeleport, Follow, Stalk, Spectate, Fling,
-        PhysicsDiagnostics, PlayerList, Radar, MM2, ServerScan, Respawn,
-        Hotkeys, ChatSender, EmotesSystem (silencieux).
+    IDENTITE DE CETTE BUILD
+      Nom          : NEXUM
+      Version      : 3.5.0          (SemVer : MAJOR.MINOR.PATCH)
+      Canal        : surveillance
+      BuildSignature : NEXUM_3_5_0_SURVEILLANCE_V9
+      Date de build  : 2026-12-13
+      RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
 
-    CONTRAT MODULE STANDARDISÉ :
+    Source unique de verite : App.Version / App.BuildChannel /
+    App.BuildSignature / App.BuildDate (section « 00 », juste apres cet en-tete).
+    La signature est relue par Runtime.GetDiagnostics, les attributs PC_Version
+    des instances, le journal BOOT_COMPLETE et les notifications de chargement.
+
+    COMPATIBILITE (ne pas casser)
+      - LegacyRuntimeKeys conserve les anciennes cles (__PLAYER_CONTROL_RUNTIME_V3,
+        _V2 et sans suffixe) : sans elles, une instance deja chargee ne serait
+        plus retrouvee ni detruite au demarrage.
+      - Les attributs PC_* et les anciens noms de bindings/remotes restent
+        reconnus ; seul le tag ecrit change (voir journal d'audit).
+
+    ARCHITECTURE
+      - Core : Runtime (cycle de vie & nettoyage), Config, Environment, Logger,
+        Diagnostics, Maid (ResourceManager), EventBus, StateStore, RoleInspector,
+        ModuleManager, Documentation.
+      - UI : Feedback (sons & effets), MainMenu (panneau 1080x720, sidebar a
+        6 sections : General, Liste des joueurs, MM2, Scan serveur, Commandes,
+        Test).
+      - Modules (23, autonomes a faible couplage) : CameraFOV, Invisibility,
+        Aimbot, WalkSpeed, Noclip, ESP, Flight, HeadTracking, ClickTeleport,
+        Follow, Stalk, Spectate, Fling, PhysicsDiagnostics, PlayerList, Radar,
+        MM2, ServerScan, Respawn, Hotkeys, ChatSender, EmotesSystem (silencieux),
+        CheatDetector.
+
+    CONTRAT MODULE STANDARDISE
       Init(ctx) -> boolean, string?
       Start() -> boolean, string?
       Stop()
@@ -25,10 +47,81 @@
       GetStatus() -> { state, enabled, ... }
       GetDiagnostics() -> { ... }
 
-    PRÉSERVATION INTÉGRALE :
-      - Fonctionnalités existantes et raccourcis F1-F8 conservés sans régression.
-      - Suppression ciblée du raccourci G pour l'invisibilité.
+    PRESERVATION INTEGRALE
+      - Fonctionnalites existantes et raccourcis F1-F8 conserves sans regression.
       - Nettoyage global strictement idempotent.
+      - Aucun module n'envoie de RemoteEvent vers un protocole tiers non
+        explicite : voir le bloc reseau du module Flight.
+
+    HISTORIQUE
+      Le CHANGELOG ci-dessous est la reference. Il ne documente que ce qui est
+      verifiable dans le code ou dans l'historique Git du depot
+      0culto-discord/UltimateMenu ; les dates non verifiables sont signalees.
+================================================================================
+
+CHANGELOG
+---------
+Convention : MAJOR = rupture architecturale ou de compatibilite,
+             MINOR = fonctionnalite significative retrocompatible,
+             PATCH = correction / optimisation / ajustement.
+Chaque build change Version ET BuildSignature ensemble.
+
+[3.5.0] 2026-12-13 — Dynamique de vol
+  Reference : commit 3041d7131209166995c00b0e416f62b32177c4bb
+  « Enhance flight dynamics and state management » (fichier src/NEXUM.lua,
+  +531 / -74 lignes). Verifie ligne par ligne dans le diff du commit.
+  - Parametres de vol ajoutes (Core.Config.Flight) : MaxTurnRateDeg (150),
+    VerticalAcceleration (3.2), VerticalSpeedRatio (0.62), AltitudeDamping
+    (2.4), PitchClimbRatio (0.55), BankGain (0.05), BankMaxDeg (26), PitchGain
+    (0.004), PitchMaxDeg (20), CameraPitchFactor (0.55), SpringStiffness (26),
+    SpringDamping (8.5), AnimationBlendRate (6), ServerSyncAttribute,
+    SyncRateHz (12), SyncMinInterval (1/12).
+  - Noyau mathematique pur FMath (approach, flat, rotateTowards, spring,
+    step) entre les marqueurs NEXUM-FLIGHT-MATH-* : aucune API Roblox, donc
+    testable hors jeu (tools/test-flight.sh, 27 verifications).
+  - Gestion d'etat : flightState observe (mode idle/hover/cruise, vitesses
+    horizontale et verticale, acceleration longitudinale, yawRate, pitch,
+    roll) remis a zero dans StopFlight ; GetStatus/GetDiagnostics ne
+    renvoient que des faits mesures.
+  - Mouvement : acceleration et freinage progressifs, virage borne a
+    MaxTurnRateDeg (plus de demi-tour instantane), altitude stable sans
+    entree, dt borne a [0.001, 0.05].
+  - Attitude : ressort amorti pour le tangage et le roulis (remplace le
+    Lerp), plafonds ecretes ; le roulis vient du lacet x vitesse, le tangage
+    de l'acceleration longitudinale et de la camera.
+  - Animations : fondu croise par poids Hover <-> Movement (AdjustWeight),
+    facteur calcule avec le dt reel ; pose Hover affichee des la premiere
+    frame ; suppression du Stop/Play brutal.
+  - Reseau : decouverte stricte d'un RemoteEvent portant l'attribut
+    NEXUMFlightSync = true, envoi plafonne a 12 Hz avec payload primitif.
+    Statuts local_only / authorized_idle / sent_unverified / send_error.
+    IMPORTANT : « sent_unverified » ne prouve aucune acceptation serveur
+    (aucun echo) ; le vol reste local sauf remote explicitement autorise.
+  - Corrections mesurees par le banc d'essai : derive d'altitude sous
+    0,06 studs/s a l'arret (mise a zero), depassement du plafond de roulis
+    par le ressort (26,2 deg pour 26 annonces), tangage camera ajoute apres
+    le plafond (total desormais ecrete).
+  - Reste ouvert : HeadTracking garde le libelle « server_replicated_authorized »
+    apres un simple envoi, sans echo ; meme ecart que celui corrige ici.
+  Aucune rupture de compatibilite : cles runtime, attributs PC_* et anciens
+  noms de bindings/remotes preserves.
+
+[3.4.0-surveillance-v8] (version precedente)
+  - Rebranding UltimateMenu / PlayerControl -> NEXUM : titre, GUI persistantes
+    (NEXUM, NEXUMRadar, NEXUM_ToastNotificationGUI), handle NEXUMApp, prefixes
+    de journaux, bindings de rendu NEXUM*, remotes NEXUM* cherches en premier.
+  - RuntimeKey __NEXUM_RUNTIME_V4 ; anciennes cles conservees dans
+    LegacyRuntimeKeys ; tag d'instance « NEXUM » ecrit, « PlayerControl »
+    toujours reconnu en lecture.
+  - Corrections Fling : Trail.WidthScale, ancrages aL1/aR1, verrou de
+    re-entree, restauration des collisions au niveau module, et diagnostics
+    fondes sur une mesure (succes sur variation de vitesse projetee).
+
+[Historique anterieur — non verifiable dans ce fichier]
+  Les numeros anterieurs a 3.4.0 (dont le « v3.4 » du README du depot) et les
+  dates de chaque lot ne sont pas marques dans le code : ils sont consigne dans
+  docs/audit-2026-12.md (journal des lots du 2026-12-13). Ne pas inventer de
+  dates ni de numeros que le code ne confirme pas.
 ================================================================================
 ]]
 
@@ -36,9 +129,21 @@
 -- 00 | CONTENEUR APPLICATIF & REGISTRE VIRTUEL DE MODULES
 -- ============================================================================
 
+-- ============================================================================
+-- VERSION : SemVer (MAJOR.MINOR.PATCH) + canal de build.
+--   MAJOR : rupture architecturale ou de compatibilite
+--   MINOR : fonctionnalite significative, retrocompatible
+--   PATCH : correction, optimisation, ajustement sans changement fonctionnel
+-- Toute nouvelle build doit mettre a jour Version ET BuildSignature ensemble :
+-- la signature est ce qui distingue deux fichiers portant le meme numero, et
+-- c'est elle que TeardownPrevious compare pour classer l'instance precedente.
+-- Historique complet : section CHANGELOG en tete de fichier.
+-- ============================================================================
 local App = {
-    Version = "3.4.0-surveillance-v8",
-    BuildSignature = "NEXUM_3_4_0_SURVEILLANCE_V8",
+    Version = "3.5.0",
+    BuildChannel = "surveillance",
+    BuildSignature = "NEXUM_3_5_0_SURVEILLANCE_V9",
+    BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
     -- chargee ne serait plus retrouvee ni detruite au demarrage.
@@ -607,7 +712,9 @@ Core.Runtime = (function()
             instanceId = currentRecord and currentRecord.InstanceId or nil,
             generation = runtimeGeneration,
             version = App.Version,
+            buildChannel = App.BuildChannel,
             buildSignature = App.BuildSignature,
+            buildDate = App.BuildDate,
             loadType = currentRecord and currentRecord.LoadType or "UNKNOWN",
             status = currentRecord and currentRecord.Status or "UNINITIALIZED",
             replacedPreviousCount = currentRecord and currentRecord.ReplacedCount or 0,
@@ -1326,6 +1433,7 @@ Core.Diagnostics = (function()
         return {
             system = {
                 version = App.Version,
+                buildSignature = App.BuildSignature,
                 state = systemState,
                 uptimeSeconds = os.clock() - App.StartedAt,
                 destroyed = App.Destroyed,
@@ -3362,14 +3470,14 @@ Core.Documentation = (function()
         id = "flight",
         category = "movement",
         name = "Vol R15 (Propulsion aérienne)",
-        description = "Vol orienté caméra via LinearVelocity et AlignOrientation, fondu continu des pistes d'animation sans coupure sur Q/D et traînées aérodynamiques.",
-        utility = "Se déplacer dans les airs avec inclinaison fluide, sillage adaptatif à la vitesse et réplication Animator native.",
+        description = "Vol R15 piloté par le noyau pur FMath (accélération progressive, virages bornés, altitude tenue) appliqué via LinearVelocity et AlignOrientation. Tangage et roulis par ressort amorti, fondu croisé Hover/Movement sans coupure.",
+        utility = "Se déplacer dans les airs avec trajectoire et posture lisibles, sillage adaptatif à la vitesse. Effet local : aucune réplication serveur sans RemoteEvent explicitement autorisé (attribut NEXUMFlightSync).",
         location = "Général > Carte Propulsion aérienne",
         shortcut = "F5",
         activation = "Cliquer sur VOL : OFF ou appuyer sur F5 ; ajuster la vitesse avec le curseur (10 à 500).",
         deactivation = "Cliquer sur VOL : ON ou appuyer sur F5 pour rétablir Humanoid.PlatformStand et nettoyer les traînées.",
         dependencies = "Modules.Flight, UI.Feedback, RunService, UserInputService",
-        notes = "Les alternances rapides Q/D conservent le défilement temporel de l'animation via AdjustWeight.",
+        notes = "Depuis 3.5.0 : noyau FMath testable hors jeu (tools/test-flight.sh), attitude par ressort amorti, statut réseau « sent_unverified » tant qu'aucun écho serveur ne confirme. GetDiagnostics expose mode, vitesses mesurées, yawRate, pitch, roll, animation et poids, contraintes et compteurs réseau.",
     })
     registerEntry({
         id = "walkspeed",
@@ -11731,6 +11839,26 @@ end)()
 -- ============================================================================
 -- 16 | MODULE : FLIGHT (VOL R15, PHYSIQUE, ANIMATIONS & SON DYNAMIQUE)
 -- ============================================================================
+-- Role         : vol libre R15, moteur de contraintes (LinearVelocity +
+--                AlignOrientation), joues, son de vent dynamique et effets.
+-- Dependances  : RunService, UserInputService, UI.Feedback, Camera.
+-- Raccourci    : F5 (bascule) ; vitesse reglee par le curseur de la carte VOL.
+-- Etats        : idle -> hover -> cruise, inverses a l'arret (voir flightState).
+-- Parametres   : Core.Config.Flight (vitesse, dynamiques, attitude,
+--                animations, reseau). Le tableau de bord complet est expose
+--                par GetDiagnostics : mode, vitesses mesurees, acceleration
+--                longitudinale, yawRate, pitch, roll, animation et poids,
+--                contraintes, statut reseau et compteurs d'envoi.
+-- Limitations  : tout est LOCAL tant qu'aucun RemoteEvent n'est explicitement
+--                autorise (attribut NEXUMFlightSync = true pose par le
+--                developpeur de l'experience). Meme dans ce cas, l'envoi reste
+--                « sent_unverified » : sans echo serveur, rien ne prouve
+--                l'acceptation, et aucun protocole tiers n'est devine.
+-- Historique   : refonte 3.5.0 (noyau FMath pur, ressort d'attitude, fondu
+--                croise, decouverte stricte du remote). Avant : Lerp direct
+--                vers la direction camera, roulis toujours nul, Stop/Play
+--                brutal, RemoteNames declare mais jamais utilise.
+-- ============================================================================
 
 Modules.Flight = (function()
     local Mod = {}
@@ -11935,7 +12063,7 @@ Modules.Flight = (function()
 
     -- Reseau : un remote n'est utilise que s'il est explicitement autorise.
     local syncRemote = nil
-    local syncMode = "local_only"   -- local_only | sent_unverified | send_error
+    local syncMode = "local_only"   -- local_only | authorized_idle | sent_unverified | send_error
     local lastSyncSentAt = 0
     local syncSentCount = 0
     local syncErrorCount = 0
@@ -31927,8 +32055,9 @@ function App.Bootstrap()
         "App",
         "BOOT_COMPLETE",
         string.format(
-            "NEXUM %s initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
+            "NEXUM %s [%s] initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
             App.Version,
+            tostring(App.BuildSignature),
             tostring(runtimeSession.InstanceId),
             tostring(runtimeSession.LoadType or "FIRST_LOAD"),
             tonumber(runtimeSession.ReplacedCount or 0)
