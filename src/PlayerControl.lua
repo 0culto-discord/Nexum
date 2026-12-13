@@ -4826,7 +4826,7 @@ UI.MainMenu = (function()
         discreetHint.Position = UDim2.fromOffset(16, 456)
         discreetHint.Size = UDim2.fromOffset(btnW, 30)
         discreetHint.BackgroundTransparency = 1
-        discreetHint.Text = "Tir sniper : corps sous le décor pendant tout le contact, relance jusqu'à l'envol."
+        discreetHint.Text = "1 appui = salve auto : projectile lancé, contact sous le décor, relance jusqu'à l'envol. Aucun re-clic pour arrêter."
         discreetHint.TextColor3 = C.MUTED_DIM
         discreetHint.Font = Enum.Font.Gotham
         discreetHint.TextSize = 12
@@ -5136,7 +5136,7 @@ UI.MainMenu = (function()
         legend.Position = UDim2.fromOffset(18, 64)
         legend.Size = UDim2.fromOffset(767, 16)
         legend.BackgroundTransparency = 1
-        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = Fling  ·  Miniatures toujours en 1re pers."
+        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = salve automatique (1 appui, aucun arrêt à recliquer)  ·  Miniatures toujours en 1re pers."
         legend.TextColor3 = C.MUTED_DIM
         legend.Font = Enum.Font.Gotham
         legend.TextSize = 11
@@ -15105,10 +15105,19 @@ Modules.Fling = (function()
     -- couvrir au moins une fenetre de replication (~20 Hz), sinon le serveur
     -- peut ne jamais voir la position de contact : 3 frames = 50 ms.
     local DISCREET_CONTACT_FRAMES = 3
-    local DISCREET_TOUCH_BASE = 3
-    local DISCREET_TOUCH_MAX = 6
+    local DISCREET_TOUCH_MIN_FAST = 5
     local DISCREET_TOUCH_BUDGET = 1.5      -- secondes (garde-fou)
     local DISCREET_CONFIRM_FRAMES = 3      -- observation apres une touche
+    -- Projectile : la touche part de la position REELLE du joueur (deja
+    -- visible, donc gratuite en exposition) avec une vitesse colossale vers
+    -- la cible, puis frappe au contact masque. Le serveur voit un projectile
+    -- lancer -> impact, pas une teleportation immobile.
+    local DISCREET_PROJECTILE_SPEED = 9e8
+    -- Plafond dur de la salve automatique : on continue tant que la cible
+    -- n'est pas projetee et que le budget le permet. Aucun re-clic.
+    local DISCREET_TOUCH_HARD_MAX = 8
+    -- Plancher de touches avant d'espacer la cadence (cible qui resiste).
+    local DISCREET_TOUCH_BASE = 3
     -- Micro-balayage d'avance : chaque touche vise un horizon legerement
     -- different, ce qui couvre une cible qui accelere pendant la salve.
     local DISCREET_LEAD_STEPS = { 0, 0.03, 0.06, 0.09 }
@@ -16027,6 +16036,7 @@ Modules.Fling = (function()
             if flingStopRequested then return nil end
             if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
             if not root or not root.Parent or not basePart or not basePart.Parent then return nil end
+            if not oldPos then return nil end
 
             local mode = discreetContactMode
             local limb = (mode ~= "torso") and resolveContactLimb() or nil
@@ -16036,12 +16046,40 @@ Modules.Fling = (function()
             local placed = false
             local firstDist = nil
 
-            local impulse = pushDir * 9e7
+            -- ==========================================================
+            -- PHASE 1 : LANCEMENT PROJECTILE (1 frame)
+            -- Le corps est a sa position REELLE (oldPos), donc cette frame
+            -- n'expose rien de nouveau. En revanche elle envoie au serveur un
+            -- vecteur vitesse colossal vers la cible : le personnage est
+            -- reellement un projectile qui part de la ou il est.
+            -- ==========================================================
+            local aim0 = contactAimPosition(basePart, extraLead)
+            if not aim0 then return nil end
+            local flight = aim0 - oldPos.Position
+            local flightDir = flight.Magnitude > 0.05 and flight.Unit or Vector3.new(0, 1, 0)
+
+            setCFrame(oldPos)
+            -- 0,94 vers la cible + 0,10 vers le haut : la trajectoire reste
+            -- alignee (5 deg) tout en passant au-dessus des petits obstacles.
+            local launchVel = (flightDir * 0.94 + Vector3.new(0, 0.10, 0)).Unit * DISCREET_PROJECTILE_SPEED
+            pcall(function() root.AssemblyLinearVelocity = launchVel end)
+            pcall(function() root.Velocity = launchVel end)
+            task.wait()
+            refreshCameraLock()
+
+            if flingStopRequested then
+                setCFrame(oldPos)
+                zeroRootMotion()
+                return nil
+            end
+
+            -- ==========================================================
+            -- PHASE 2 : IMPACT MASQUE (quelques frames)
+            -- Le corps est sous le decor, invisible, et frappe la cible.
+            -- ==========================================================
+            local impulse = pushDir * DISCREET_PROJECTILE_SPEED * 0.15
             local spin = Vector3.new(9e8, 9e8, 9e8) * spinSign
 
-            -- Fenetre de contact : plusieurs frames, mais TOUJOURS sous le
-            -- decor. La position est re-visee a chaque frame, donc une cible
-            -- qui avance pendant la fenetre reste dans le volume.
             for f = 1, math.max(1, DISCREET_CONTACT_FRAMES) do
                 if flingStopRequested then break end
                 if not root or not root.Parent or not basePart or not basePart.Parent then break end
@@ -16116,15 +16154,17 @@ Modules.Fling = (function()
             primeTargetMotion(3)
 
             local startSpeed = targetVelocityVector().Magnitude
-            local maxTouches = DISCREET_TOUCH_BASE
-            if startSpeed >= 3 then maxTouches = DISCREET_TOUCH_BASE + 1 end
-            if startSpeed >= 25 then maxTouches = DISCREET_TOUCH_MAX end
-            -- Reglage Fling discret (frames) reinterprete en touches bonus :
-            -- on n'allonge jamais l'exposition.
-            maxTouches += math.clamp((tonumber(discreetContactFrames) or 1) - 1, 0, 3)
-            maxTouches = math.min(maxTouches, DISCREET_TOUCH_MAX)
+            -- Rythme de depart : tire tout de suite, puis enchaine. Le nombre
+            -- de touches n'est qu'un PLANCHER, pas une limite : la boucle
+            -- continue tant que la cible n'est pas projetee.
+            local minTouches = DISCREET_TOUCH_BASE
+            if startSpeed >= 3 then minTouches = DISCREET_TOUCH_BASE + 1 end
+            if startSpeed >= 25 then minTouches = DISCREET_TOUCH_MIN_FAST end
 
-            while touches < maxTouches do
+            -- UN APPUI = SALVE AUTOMATIQUE. Pas de re-clic, pas d'arret
+            -- manuel : on tire 1, 2, 3... fois tant que la cible tient debout,
+            -- dans la limite du plafond dur et du budget de temps.
+            while touches < DISCREET_TOUCH_HARD_MAX do
                 if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
                 if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
                 if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
@@ -16153,6 +16193,13 @@ Modules.Fling = (function()
                     launched = true
                     break
                 end
+
+                -- Apres le plancher de touches, on ne s'acharne pas sur une
+                -- cible qui ne reagit pas : on espace un peu pour laisser la
+                -- reconciliation serveur arriver, sans jamais demander de clic.
+                if touches >= minTouches then
+                    task.wait(0.03)
+                end
             end
 
             flingSuccessSeen = launched or flingSuccessSeen
@@ -16161,12 +16208,13 @@ Modules.Fling = (function()
                 or "aucun contact mesure"
             if bestDist ~= math.huge and bestDist > 6 then
                 ctx.Diag.Warn("Fling", "DISCREET_MISS", string.format(
-                    "[FLING-SNIPER] raté : %s (vitesse %.0f, %d touches)",
+                    "[FLING-SNIPER] rate : %s (vitesse %.0f, %d touches)",
                     hitText, startSpeed, touches))
             end
             ctx.Diag.Info("Fling", "DISCREET_SEQUENCE_DONE", string.format(
-                "[FLING-SNIPER] masque=%s · %d touche(s) x %d frames · vitesse %.0f · accel %.0f · latence %.0fms · %s · %s",
-                tostring(discreetContactMode), touches, DISCREET_CONTACT_FRAMES, startSpeed,
+                "[FLING-SNIPER] masque=%s · %d touche(s) x %d frames · projectile %.2f s · vitesse %.0f · accel %.0f · latence %.0fms · %s · %s",
+                tostring(discreetContactMode), touches, DISCREET_CONTACT_FRAMES,
+                os.clock() - startedAt, startSpeed,
                 estimateTargetAccel().Magnitude, latencyOneWay * 2000, hitText,
                 launched and "cible envoyee dans le vide" or "cible non projetee"))
         end
@@ -16314,16 +16362,20 @@ Modules.Fling = (function()
         end)
     end
 
+    -- UN APPUI = SALVE COMPLETE. Aucun second clic n'arrete le tir : la salve
+    -- se termine d'elle-meme quand la cible est projetee, quand elle disparait,
+    -- quand le joueur meurt, ou apres le budget de temps. Re-appuyer pendant
+    -- une salve sur la MEME cible ne fait rien (sinon on relancerait la
+    -- sequence et on depenserait le budget pour rien).
     function Mod.Toggle(targetPlayer)
         local activeTarget = ctx.State.Get("flingActiveTarget")
         if activeTarget == targetPlayer then
-            -- Re-appui sur le meme bouton KILL = arret immediat + retour oldPos.
-            Mod.Stop()
-            ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
-            UI.Feedback.CyberFeedback("targetAction", "FLING ARRÊTÉ · RETOUR POSITION", Color3.fromRGB(255, 75, 100), 0.18)
+            UI.Feedback.CyberFeedback("targetAction", "SALVE DÉJÀ EN COURS", Color3.fromRGB(245, 175, 90), 0.12)
             return
         end
 
+        -- Nouvelle cible : on abandonne proprement la precedente (ce n'est pas
+        -- un arret manuel, c'est un changement de cible).
         if activeTarget and activeTarget ~= targetPlayer then
             local previous = activeTarget
             Mod.Stop()
@@ -16333,7 +16385,7 @@ Modules.Fling = (function()
         end
 
         ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, true)
-        UI.Feedback.CyberFeedback("targetAction", "FLING ACTIVÉ : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
+        UI.Feedback.CyberFeedback("targetAction", "TIR : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
         Mod.StartFling(targetPlayer)
     end
 
