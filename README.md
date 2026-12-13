@@ -2,7 +2,7 @@
 
 # ULTIMATE MENU
 
-**PLAYER CONTROL · LUAU**
+**LUAU**
 
 [🇬🇧 English documentation](#-english) · [🇫🇷 Documentation française](#-français)
 
