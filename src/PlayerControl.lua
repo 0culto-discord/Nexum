@@ -4826,7 +4826,7 @@ UI.MainMenu = (function()
         discreetHint.Position = UDim2.fromOffset(16, 462)
         discreetHint.Size = UDim2.fromOffset(btnW, 56)
         discreetHint.BackgroundTransparency = 1
-        discreetHint.Text = "Pulsations ultra-courtes : le personnage ne reste que 1 frame sur la cible puis revient sur oldPos. Réduit fortement l'exposition visuelle."
+        discreetHint.Text = "Visée recalée à chaque frame : suit la cible en mouvement, reste 2 à 4 frames sur elle puis revient aussitôt sur oldPos."
         discreetHint.TextColor3 = C.MUTED_DIM
         discreetHint.Font = Enum.Font.Gotham
         discreetHint.TextSize = 12
@@ -4841,7 +4841,7 @@ UI.MainMenu = (function()
         discreetStatus.Position = UDim2.fromOffset(16, 524)
         discreetStatus.Size = UDim2.fromOffset(btnW, 34)
         discreetStatus.BackgroundTransparency = 1
-        discreetStatus.Text = "État : ACTIVÉ · pulsations 1 frame, retour oldPos immédiat"
+        discreetStatus.Text = "État : ACTIVÉ · suivi de cible, retour oldPos immédiat"
         discreetStatus.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         discreetStatus.Font = Enum.Font.Code
         discreetStatus.TextSize = 12
@@ -4860,7 +4860,7 @@ UI.MainMenu = (function()
                 discreetBtn.Text = enabled and "FLING DISCRET : ON" or "FLING DISCRET : OFF"
             end
             discreetStatus.Text = enabled
-                and "État : ACTIVÉ · pulsations 1 frame, retour oldPos immédiat"
+                and "État : ACTIVÉ · suivi de cible, retour oldPos immédiat"
                 or "État : DÉSACTIVÉ · balayage complet (plus visible)"
             discreetStatus.TextColor3 = enabled and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(245, 175, 90)
         end
@@ -14992,6 +14992,15 @@ Modules.Fling = (function()
     -- pour notre propre vue. Reduit fortement l'exposition visuelle.
     local discreetEnabled = true
     local discreetContactFrames = 2
+    -- Avance (secondes) appliquee a la position visee, pour compenser le
+    -- delai entre l'envoi de la position et sa prise en compte par le
+    -- serveur. Volontairement TRES courte : viser loin devant une cible
+    -- mobile fait rater le contact.
+    local discreetLeadSeconds = 0.05
+    -- Plafond d'avance en DISTANCE : au-dela, le corps est place devant la
+    -- cible sans jamais la toucher (cas des cibles tres rapides). La zone de
+    -- contact d'un personnage fait ~2 studs de rayon.
+    local DISCREET_MAX_LEAD = 1.5
     local savedCamera = nil
 
     function Mod.SetDiscreetEnabled(enabled)
@@ -15006,6 +15015,11 @@ Modules.Fling = (function()
     function Mod.SetDiscreetContactFrames(frames)
         discreetContactFrames = math.clamp(math.floor(tonumber(frames) or 2), 1, 4)
         return discreetContactFrames
+    end
+
+    function Mod.SetDiscreetLeadSeconds(seconds)
+        discreetLeadSeconds = math.clamp(tonumber(seconds) or 0.05, 0, 0.25)
+        return discreetLeadSeconds
     end
 
     local function lockCameraForDiscretion()
@@ -15258,7 +15272,7 @@ Modules.Fling = (function()
     local PREDICT_MAX_HORIZON = 0.35
     local PREDICT_MAX_LEAD = 90
 
-    local function predictTargetPosition(part, humanoidPart)
+    local function predictTargetPosition(part, humanoidPart, forceHorizon)
         if not part or not part.Parent then return nil, Vector3.zero, 0 end
         local vel = Vector3.zero
         pcall(function() vel = part.AssemblyLinearVelocity end)
@@ -15278,7 +15292,11 @@ Modules.Fling = (function()
         if speed < 1 then
             return part.Position, Vector3.zero, 0
         end
-        local horizon = math.clamp(18 / speed, PREDICT_MIN_HORIZON, PREDICT_MAX_HORIZON)
+        -- forceHorizon : utilise par le mode discret pour viser l'instant
+        -- exact du contact au lieu de 0.35 s devant la cible.
+        local horizon = forceHorizon
+            and math.clamp(tonumber(forceHorizon) or 0, 0, PREDICT_MAX_HORIZON)
+            or math.clamp(18 / speed, PREDICT_MIN_HORIZON, PREDICT_MAX_HORIZON)
         local lead = vel * horizon
         if lead.Magnitude > PREDICT_MAX_LEAD then
             lead = lead.Unit * PREDICT_MAX_LEAD
@@ -15444,9 +15462,51 @@ Modules.Fling = (function()
             end)
         end
 
+        -- Vitesse courante de la cible (assembly, puis repli Humanoid).
+        local function targetVelocityVector()
+            local vel = Vector3.zero
+            if targetRoot and targetRoot.Parent then
+                pcall(function() vel = targetRoot.AssemblyLinearVelocity end)
+                if vel.Magnitude < 1 then
+                    pcall(function() vel = targetRoot.Velocity end)
+                end
+            end
+            if vel.Magnitude < 1 and targetHumanoid and targetHumanoid.Parent then
+                local dir, ws = Vector3.zero, 16
+                pcall(function() dir = targetHumanoid.MoveDirection end)
+                pcall(function() ws = targetHumanoid.WalkSpeed end)
+                if dir.Magnitude > 0.01 and ws and ws > 0 then
+                    vel = dir.Unit * ws
+                end
+            end
+            return vel
+        end
+
+        -- Position de contact visee, recalculee a l'instant T : on veut etre
+        -- la ou la cible SERA au moment ou le serveur traite la position,
+        -- pas la ou elle etait au debut de la rafale. L'avance est courte
+        -- (discreetLeadSeconds) : viser loin devant rate une cible mobile.
+        local function contactAimPosition(basePart, leadSeconds)
+            if not targetRoot or not targetRoot.Parent then return nil end
+            local vel = targetVelocityVector()
+            local horizon = math.clamp(tonumber(leadSeconds) or discreetLeadSeconds, 0, 0.25)
+            local lead = vel * horizon
+            if lead.Magnitude > DISCREET_MAX_LEAD then
+                lead = lead.Unit * DISCREET_MAX_LEAD
+            end
+            local aim = targetRoot.Position + lead
+            if basePart and basePart ~= targetRoot and basePart.Parent then
+                -- decalage basePart<->root relu maintenant (la cible tourne).
+                aim = aim + (basePart.Position - targetRoot.Position)
+            end
+            return aim
+        end
+
         local function flingAt(basePart, offset, angles, predictedPos)
             if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) or not root or not root.Parent then return end
-            local aimPos = predictedPos or (basePart and basePart.Position)
+            local aimPos = predictedPos
+                or contactAimPosition(basePart, discreetLeadSeconds)
+                or (basePart and basePart.Position)
             if not aimPos then return end
             local cf = CFrame.new(aimPos) * offset * angles
             setCFrame(cf)
@@ -15461,72 +15521,113 @@ Modules.Fling = (function()
         end
 
         -- Rafale discrete : N frames de contact d'affilee (assez pour que la
-        -- physique serveur transfere l'energie), puis retour IMMEDIAT sur
-        -- oldPos. Entre deux rafales, le personnage est a l'origine : la
-        -- position repliquee aux autres joueurs reste oldPos l'essentiel du
-        -- temps, l'exposition se limite a quelques frames.
-        local function flingHold(basePart, offset, angles, predictedPos, frames)
-            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return false end
-            if not root or not root.Parent then return false end
-            local aimPos = predictedPos or (basePart and basePart.Position)
-            if not aimPos then return false end
-            local cf = CFrame.new(aimPos) * offset * angles
+        -- physique serveur transfere l'energie), position REEVALUEE a chaque
+        -- frame pour suivre la cible en mouvement, puis retour IMMEDIAT sur
+        -- oldPos. Entre deux rafales le personnage est a l'origine : la
+        -- position repliquee reste oldPos l'essentiel du temps.
+        -- Retourne la distance minimale atteinte (diagnostic + relance).
+        local function flingHold(basePart, offset, angles, frames, leadSeconds)
+            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
+            if not root or not root.Parent then return nil end
+            if not basePart or not basePart.Parent then return nil end
+
+            local minDist = math.huge
             for _ = 1, math.max(1, frames or 2) do
-                -- Re-applique la position A CHAQUE frame : la vitesse extreme
-                -- ferait sortir le corps de la cible des la premiere frame.
-                setCFrame(cf)
+                local aimPos = contactAimPosition(basePart, leadSeconds)
+                if not aimPos then break end
+                setCFrame(CFrame.new(aimPos) * offset * angles)
                 pcall(function() root.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7) end)
                 pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
                 root.Velocity = Vector3.new(9e7, 9e8, 9e7)
                 root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
                 task.wait()
                 refreshCameraLock()
+                if targetRoot and targetRoot.Parent then
+                    local d = (root.Position - targetRoot.Position).Magnitude
+                    if d < minDist then minDist = d end
+                end
             end
+
             setCFrame(oldPos)
             pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
             pcall(function() root.AssemblyAngularVelocity = Vector3.zero end)
             root.Velocity = Vector3.zero
             root.RotVelocity = Vector3.zero
-            return true
+            return minDist
         end
 
         local function runDiscreetSequence(basePart)
-            local passes = 0
+            local pass = 0
             local maxPasses = 4
             local contactFrames = math.clamp(math.floor(tonumber(discreetContactFrames) or 2), 1, 4)
-            while passes < maxPasses do
-                passes += 1
+            local bestDist = math.huge
+            local launched = false
+
+            -- Cadence adaptee : une cible immobile demande peu de frames,
+            -- une cible mobile en demande un peu plus pour que le contact
+            -- survive a la reconciliation serveur. On ajoute des rafales
+            -- plutot que d'allonger l'exposition.
+            local startSpeed = targetVelocityVector().Magnitude
+            if startSpeed >= 3 then
+                contactFrames = math.clamp(contactFrames + 1, 1, 4)
+                maxPasses = 5
+            end
+            if startSpeed >= 25 then
+                contactFrames = math.clamp(contactFrames + 1, 1, 4)
+                maxPasses = 6
+            end
+
+            local a90 = CFrame.Angles(math.rad(90), 0, 0)
+            local a0 = CFrame.Angles(0, 0, 0)
+
+            while pass < maxPasses do
+                pass += 1
                 if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
                 if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
                 if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
                 if targetPlayer.Parent ~= Players then break end
                 if targetLaunched(targetRoot, targetHumanoid) then
-                    flingSuccessSeen = true
-                    ctx.Diag.Info("Fling", "TARGET_LAUNCHED", "[FLING] cible projetee -> arret automatique (discret) : " .. tostring(targetPlayer.Name))
+                    launched = true
                     break
                 end
 
-                local aimRootPos, leadVec = predictTargetPosition(targetRoot, targetHumanoid)
-                local aimBasePos = aimRootPos
-                if basePart ~= targetRoot and aimRootPos and targetRoot and targetRoot.Parent then
-                    aimBasePos = aimRootPos + (basePart.Position - targetRoot.Position)
-                end
-
-                local a90 = CFrame.Angles(math.rad(90), 0, 0)
-                flingHold(basePart, CFrame.new(0, 1.2, 0), a90, aimBasePos, contactFrames)
-                task.wait(0.02)
+                -- Deux angles alternes par rafale : l'un pousse vers le haut,
+                -- l'autre lateralement, ce qui transfere l'energie quel que
+                -- soit l'orientation de la cible en mouvement.
+                local offsetA = (pass % 2 == 1) and CFrame.new(0, 1.2, 0) or CFrame.new(1.0, 0, -1.0)
+                local dt = flingHold(basePart, offsetA, a90, contactFrames, discreetLeadSeconds)
+                if dt and dt < bestDist then bestDist = dt end
                 if flingStopRequested then break end
                 if targetLaunched(targetRoot, targetHumanoid) then
-                    flingSuccessSeen = true
+                    launched = true
                     break
                 end
-                local secondPos = aimBasePos and (aimBasePos + (leadVec or Vector3.zero)) or nil
-                flingHold(basePart, CFrame.new(0, -1.2, 0), a90, secondPos, contactFrames)
+                task.wait(0.02)
+
+                local offsetB = (pass % 2 == 1) and CFrame.new(0, -1.2, 0) or CFrame.new(-1.0, 0, 1.0)
+                local dt2 = flingHold(basePart, offsetB, a0, contactFrames, discreetLeadSeconds)
+                if dt2 and dt2 < bestDist then bestDist = dt2 end
+                if flingStopRequested then break end
+                if targetLaunched(targetRoot, targetHumanoid) then
+                    launched = true
+                    break
+                end
                 task.wait(0.02)
             end
+
+            flingSuccessSeen = launched or flingSuccessSeen
+            local hitText = (bestDist ~= math.huge)
+                and string.format("contact min %.1f studs", bestDist)
+                or "aucun contact mesure"
+            if bestDist ~= math.huge and bestDist > 6 then
+                ctx.Diag.Warn("Fling", "DISCREET_MISS", string.format(
+                    "[FLING-DISCRET] cible rapide : %s (vitesse %.0f) -> augmenter Fling discret frames/avance si besoin",
+                    hitText, startSpeed))
+            end
             ctx.Diag.Info("Fling", "DISCREET_SEQUENCE_DONE", string.format(
-                "[FLING-DISCRET] %d rafale(s) de %d frame(s), position d'origine conservee %s",
-                passes, contactFrames, tostring(flingSuccessSeen and "(cible projetee)" or "")))
+                "[FLING-DISCRET] %d rafale(s) · %d frame(s) · vitesse cible %.0f · %s · oldPos conserve %s",
+                pass, contactFrames, startSpeed, hitText,
+                tostring(launched and "(cible projetee)" or "")))
         end
 
         local function runFlingSequence(basePart)
@@ -15552,7 +15653,7 @@ Modules.Fling = (function()
                 local moveDir = (targetHumanoid and targetHumanoid.MoveDirection) or Vector3.zero
                 local walkSpeed = (targetHumanoid and targetHumanoid.WalkSpeed) or 16
                 if angle == 0 then
-                    local pPos, pLead, pHor = predictTargetPosition(targetRoot, targetHumanoid)
+                    local pPos, pLead, pHor = predictTargetPosition(targetRoot, targetHumanoid, discreetLeadSeconds)
                     if pPos then
                         ctx.Diag.Info("Fling", "PREDICT", string.format(
                             "[FLING-PREDICT] cible=%s avance=%.1f studs horizon=%.2fs vitesseRoot=%.0f",
@@ -15561,40 +15662,38 @@ Modules.Fling = (function()
                     end
                 end
 
-                -- PREDICTION : vise la ou la cible SERA, pas seulement ou elle est.
-                local aimRootPos, leadVec, horizon = predictTargetPosition(targetRoot, targetHumanoid)
-                local aimBasePos = aimRootPos
-                if basePart ~= targetRoot and aimRootPos and targetRoot and targetRoot.Parent then
-                    -- decalage constant basePart<->root conserve sur la prediction
-                    aimBasePos = aimRootPos + (basePart.Position - targetRoot.Position)
-                end
+                -- PREDICTION : chaque passe relit la cible a SON instant et
+                -- vise l'instant de contact (avance courte). L'ancienne
+                -- version visait 0.35 s devant : elle depassait les cibles
+                -- en mouvement et ne touchait que les cibles immobiles.
                 if basePart.Velocity.Magnitude < 500 then
                     angle += 100
                     local a90 = CFrame.Angles(math.rad(angle), 0, 0)
-                    -- balayage le long de la trajectoire : arriere, actuel, predit, pousse
-                    flingAt(basePart, CFrame.new(0, 1.5, 0), a90, aimBasePos and (aimBasePos - leadVec * 0.5) or nil)
+                    -- balayage le long de la trajectoire : contact, leger
+                    -- retard, puis legerement en avance.
+                    flingAt(basePart, CFrame.new(0, 1.5, 0), a90, contactAimPosition(basePart, discreetLeadSeconds))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0), a90, aimBasePos)
+                    flingAt(basePart, CFrame.new(0, -1.5, 0), a90, contactAimPosition(basePart, 0.02))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(2.25, 1.5, -2.25), a90, aimBasePos)
+                    flingAt(basePart, CFrame.new(2.25, 1.5, -2.25), a90, contactAimPosition(basePart, discreetLeadSeconds))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(-2.25, -1.5, 2.25), a90, aimBasePos and (aimBasePos + leadVec * 0.5) or nil)
+                    flingAt(basePart, CFrame.new(-2.25, -1.5, 2.25), a90, contactAimPosition(basePart, 0.08))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, 1.5, 0) + moveDir, a90, aimBasePos and (aimBasePos + leadVec) or nil)
+                    flingAt(basePart, CFrame.new(0, 1.5, 0) + moveDir, a90, contactAimPosition(basePart, 0.10))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0) + moveDir, a90, aimBasePos)
+                    flingAt(basePart, CFrame.new(0, -1.5, 0) + moveDir, a90, contactAimPosition(basePart, 0.04))
                     task.wait(0.01)
                 else
                     local spd = targetRoot.Velocity.Magnitude
-                    flingAt(basePart, CFrame.new(0, 1.5, walkSpeed), CFrame.Angles(math.rad(90), 0, 0), aimBasePos)
+                    flingAt(basePart, CFrame.new(0, 1.5, walkSpeed), CFrame.Angles(math.rad(90), 0, 0), contactAimPosition(basePart, discreetLeadSeconds))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, -walkSpeed), CFrame.Angles(0, 0, 0), aimBasePos)
+                    flingAt(basePart, CFrame.new(0, -1.5, -walkSpeed), CFrame.Angles(0, 0, 0), contactAimPosition(basePart, 0.02))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, 1.5, spd / 1.25), CFrame.Angles(math.rad(90), 0, 0), aimBasePos)
+                    flingAt(basePart, CFrame.new(0, 1.5, spd / 1.25), CFrame.Angles(math.rad(90), 0, 0), contactAimPosition(basePart, 0.08))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, -spd / 1.25), CFrame.Angles(0, 0, 0), aimBasePos)
+                    flingAt(basePart, CFrame.new(0, -1.5, -spd / 1.25), CFrame.Angles(0, 0, 0), contactAimPosition(basePart, 0.50))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(-90), 0, 0), aimBasePos)
+                    flingAt(basePart, CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(-90), 0, 0), contactAimPosition(basePart, discreetLeadSeconds))
                     task.wait(0.01)
                 end
             until flingStopRequested
