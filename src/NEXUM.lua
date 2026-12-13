@@ -7,9 +7,9 @@
 
     IDENTITE DE CETTE BUILD
       Nom          : NEXUM
-      Version      : 3.6.0          (SemVer : MAJOR.MINOR.PATCH)
+      Version      : 3.7.0          (SemVer : MAJOR.MINOR.PATCH)
       Canal        : surveillance
-      BuildSignature : NEXUM_3_6_0_SURVEILLANCE_V13
+      BuildSignature : NEXUM_3_7_0_SURVEILLANCE_V14
       Date de build  : 2026-12-13
       RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
 
@@ -65,6 +65,24 @@ Convention : MAJOR = rupture architecturale ou de compatibilite,
              MINOR = fonctionnalite significative retrocompatible,
              PATCH = correction / optimisation / ajustement.
 Chaque build change Version ET BuildSignature ensemble.
+
+[3.7.0] 2026-12-13 — Radar : densite, bip synchronise sur le balayage, profondeur verticale
+  - Config.Core.Radar : ClusterRadiusPx/ClusterRadiusDenseMultiplier/MaxLabels,
+    AltitudeNear/Mid/Far + AltitudeMidColor/AltitudeFarColor,
+    SweepSpeedDeg/BeepAngleStepDeg/BeepVolumeNear/BeepVolumeFar/BeepSpeedNear.
+  - updateRadarDots : projection de tous les joueurs, regroupement glouton
+    (proximite ecran + bande d'altitude + signe ▲/▼), pastille de comptage
+    creee une fois et reutilisee, labels rationnes aux plus proches
+    (MaxLabels). Aucun joueur supprime par le rendu ; la collecte garde
+    sa troncature MaxTargets existante (comportement inchange).
+  - altitudeColor(base, deltaY) : interpolation lineaire base -> intermediaire
+    -> gris selon |deltaY| (seuils 6/24/60 studs), jamais de bascule.
+    Le ▲/▼ du label est conserve.
+  - Balayage/bip : sweepAngleDeg est l'unique reference temporelle ; le bip
+    part quand floor(angle/BeepAngleStepDeg) change (defaut 45 deg, soit
+    8 bips/tour a 85 deg/s). radarBeepTimer supprime ; volumes/vitesse
+    proche-loin conserves desormais en config. Stop coupe tout comme avant.
+  - Compile Luau OK ; inventaire inchange (23 modules, 6 sections, F1-F8).
 
 [3.6.0] 2026-12-13 — Refonte architecturale progressive (Phase 3/4, retrocompatible)
   Objectif : rendre l'ajout de modules simple et sure, sans regression.
@@ -249,9 +267,9 @@ Chaque build change Version ET BuildSignature ensemble.
 -- Historique complet : section CHANGELOG en tete de fichier.
 -- ============================================================================
 local App = {
-    Version = "3.6.0",
+    Version = "3.7.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_6_0_SURVEILLANCE_V13",
+    BuildSignature = "NEXUM_3_7_0_SURVEILLANCE_V14",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -1022,6 +1040,22 @@ Core.Config = {
         EnvScanInterval = 0.6,
         MaxEnvParts = 45,
         MinEnvSize = 3.5,
+        -- Densite (regroupement visuel, aucun joueur supprime)
+        ClusterRadiusPx = 20,
+        ClusterRadiusDenseMultiplier = 1.35,
+        MaxLabels = 8,
+        -- Profondeur verticale (studs, |deltaY|)
+        AltitudeNear = 6,
+        AltitudeMid = 24,
+        AltitudeFar = 60,
+        AltitudeMidColor = Color3.fromRGB(140, 146, 168),
+        AltitudeFarColor = Color3.fromRGB(96, 102, 122),
+        -- Balayage + bip synchronise sur l'angle du faisceau
+        SweepSpeedDeg = 85,
+        BeepAngleStepDeg = 45,
+        BeepVolumeNear = 0.24,
+        BeepVolumeFar = 0.16,
+        BeepSpeedNear = 1.26,
     },
     MM2 = {
         KnownGameIds = {
@@ -18340,7 +18374,8 @@ Modules.Radar = (function()
     local envPool = {}
     local cachedEnvParts = {}
     local radarUpdateTimer = 0
-    local radarBeepTimer = 0
+    local sweepAngleDeg = 0
+    local lastBeepSweepIndex = -1
     local envScanTimer = 0
     local lastRenderOrigin = nil
     local lastFlatForward = nil
@@ -18375,6 +18410,29 @@ Modules.Radar = (function()
             return ctx.Config.Radar.DefaultSoundEnabled ~= false
         end
         return val == true
+    end
+
+    --[[ Pure : couleur de profondeur selon |deltaY| (studs). Interpolation
+    lineaire entre la couleur de base, AltitudeMidColor et AltitudeFarColor. ]]
+    local function altitudeColor(base, deltaY)
+        local cfgR = (ctx and ctx.Config.Radar) or {}
+        local near = tonumber(cfgR.AltitudeNear) or 6
+        local mid = tonumber(cfgR.AltitudeMid) or 24
+        local far = tonumber(cfgR.AltitudeFar) or 60
+        local midC = cfgR.AltitudeMidColor or Color3.fromRGB(140, 146, 168)
+        local farC = cfgR.AltitudeFarColor or Color3.fromRGB(96, 102, 122)
+        mid = math.max(mid, near + 0.001)
+        far = math.max(far, mid + 0.001)
+        local d = math.abs(deltaY or 0)
+        if d <= near then return base, 0 end
+        if d <= mid then
+            local t = (d - near) / (mid - near)
+            return base:Lerp(midC, t), t
+        elseif d <= far then
+            local t = (d - mid) / (far - mid)
+            return midC:Lerp(farC, t), 0.55 + 0.45 * t
+        end
+        return farC, 1
     end
 
     local function clampOffsetInsideCircle(offset, maxRadius)
@@ -19140,8 +19198,13 @@ Modules.Radar = (function()
             frame = frame,
             stroke = dotStroke,
             label = label,
+            countLabel = nil,
             isPlayer = isPlayer,
             position = Vector2.new(half, half),
+            clusterCount = 1,
+            clusterY = 0,
+            elevBand = 0,
+            elevSign = 0,
         }
         radarDots[root] = marker
         return marker
@@ -19186,75 +19249,181 @@ Modules.Radar = (function()
         local _, half, displayRadius = getRadarMetrics()
         local center = Vector2.new(half, half)
         local pxPerStud = displayRadius / math.max(activeRange, 1)
-        local seen = {}
+        local clusterRadius = math.max(8, tonumber(cfg.ClusterRadiusPx) or 20)
+        local maxLabels = math.max(0, math.floor(tonumber(cfg.MaxLabels) or 8))
 
+        -- 1) Projection de tous les joueurs (aucun n'est supprime ici).
+        local projected = {}
         for _, target in ipairs(targets) do
             local root = target.root
             if root and root.Parent then
-                seen[root] = true
-                local marker = getRadarMarker(root, radar, target.name or "CIBLE", target.isPlayer)
                 local offset = root.Position - origin
-                local dist3d = offset.Magnitude
-                local forwardDistance = offset:Dot(flatForward)
-                local rightDistance = offset:Dot(flatRight)
-
-                local isClosePlayer = target.isPlayer and dist3d < closeDist
-                local dotSize = isClosePlayer and 13 or (target.isPlayer and 11 or 6)
-                local maxDotRadius = math.max(12, displayRadius - dotSize * 0.5 - 2)
-
-                -- Ratio 1:1 exact avec la mini-échelle (displayRadius / activeRange)
-                local raw = Vector2.new(rightDistance, -forwardDistance) * pxPerStud
-                local clampedRaw, wasClamped = clampOffsetInsideCircle(raw, maxDotRadius)
-
-                local targetPosition = center + clampedRaw
-                if instantSnap then
-                    marker.position = targetPosition
-                else
-                    local alpha = 1 - math.exp(-math.max(deltaTime, 0) * 18)
-                    local lerped = marker.position:Lerp(targetPosition, alpha)
-                    local lerpedRel = clampOffsetInsideCircle(lerped - center, maxDotRadius)
-                    marker.position = center + lerpedRel
-                end
-                marker.frame.Position = UDim2.fromOffset(marker.position.X, marker.position.Y)
-                marker.frame.Size = UDim2.fromOffset(dotSize, dotSize)
-
-                if target.isPlayer then
-                    marker.frame.BackgroundColor3 = isClosePlayer
-                        and Color3.fromRGB(255, 64, 92)
-                        or Color3.fromRGB(242, 74, 118)
-                    marker.frame.BackgroundTransparency = wasClamped and 0.20 or 0
-                    marker.stroke.Color = wasClamped
-                        and C.ELECTRIC_VIOLET_SOFT
-                        or (isClosePlayer and Color3.fromRGB(255, 234, 238) or Color3.fromRGB(255, 255, 255))
-                    marker.label.TextColor3 = isClosePlayer
-                        and Color3.fromRGB(255, 198, 206)
-                        or (wasClamped and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(246, 247, 255))
-                else
-                    marker.frame.BackgroundTransparency = wasClamped and 0.42 or 0.22
-                    marker.stroke.Color = wasClamped and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(245, 214, 152)
-                    marker.label.TextColor3 = wasClamped and C.MUTED or Color3.fromRGB(224, 198, 142)
-                end
-
-                local elev = ""
-                if offset.Y > 6 then
-                    elev = " ▲"
-                elseif offset.Y < -6 then
-                    elev = " ▼"
-                end
-                local shortName = tostring(target.name or "CIBLE")
-                if #shortName > 14 then
-                    shortName = string.sub(shortName, 1, 13) .. "…"
-                end
-                local labelText = shortName .. elev
-                marker.label.Text = labelText
-                placeLabelInsideCircle(marker.label, marker.position, center, displayRadius, dotSize, labelText)
-                marker.frame.Visible = true
-                marker.label.Visible = true
+                local fwd = offset:Dot(flatForward)
+                local right = offset:Dot(flatRight)
+                local raw = Vector2.new(right, -fwd) * pxPerStud
+                local clampedRaw, wasClamped = clampOffsetInsideCircle(raw, math.max(12, displayRadius - 8))
+                projected[#projected + 1] = {
+                    target = target, root = root,
+                    pos = center + clampedRaw,
+                    clamped = wasClamped,
+                    deltaY = offset.Y,
+                    dist3d = offset.Magnitude,
+                }
             end
+        end
+        -- Priorite : joueurs d'abord, puis les plus proches (stabilite des clusters).
+        table.sort(projected, function(a, b)
+            if a.target.isPlayer ~= b.target.isPlayer then return a.target.isPlayer end
+            return a.dist3d < b.dist3d
+        end)
+
+        -- 2) Regroupement glouton : repre de cluster = premier membre (fixe ce
+        --    rendu, evite les clignotements entre frames). Les altitudes
+        --    differentes ne fusionnent pas (bandes : meme niveau de profondeur).
+        local function elevBandOf(dy)
+            local near = tonumber(cfg.AltitudeNear) or 6
+            local mid = tonumber(cfg.AltitudeMid) or 24
+            local ady = math.abs(dy)
+            if ady <= near then return 0 end
+            if ady <= mid then return 1 end
+            return 2
+        end
+        local clusters = {}
+        for _, p in ipairs(projected) do
+            local band = elevBandOf(p.deltaY)
+            local sign = p.deltaY > 6 and 1 or (p.deltaY < -6 and -1 or 0)
+            local found = nil
+            for _, cl in ipairs(clusters) do
+                if cl.band == band and cl.sign == sign
+                    and (cl.rep.pos - p.pos).Magnitude <= clusterRadius then
+                    found = cl
+                    break
+                end
+            end
+            if found then
+                found.members[#found.members + 1] = p
+            else
+                clusters[#clusters + 1] = { rep = p, members = { p }, band = band, sign = sign }
+            end
+        end
+        -- Densite extreme : elargir legerement le rayon evite un ecran de pastilles.
+        if #clusters > (cfg.MaxTargets or 24) * 2 then
+            clusterRadius = clusterRadius * (tonumber(cfg.ClusterRadiusDenseMultiplier) or 1.35)
+            clusters = {}
+            for _, p in ipairs(projected) do
+                local band = elevBandOf(p.deltaY)
+                local sign = p.deltaY > 6 and 1 or (p.deltaY < -6 and -1 or 0)
+                local found = nil
+                for _, cl in ipairs(clusters) do
+                    if cl.band == band and cl.sign == sign
+                        and (cl.rep.pos - p.pos).Magnitude <= clusterRadius then
+                        found = cl
+                        break
+                    end
+                end
+                if found then
+                    found.members[#found.members + 1] = p
+                else
+                    clusters[#clusters + 1] = { rep = p, members = { p }, band = band, sign = sign }
+                end
+            end
+        end
+
+        -- 3) Rendu : un marqueur par cluster ; tous les joueurs existent dans
+        --    `projected`, seuls les etiquettes sont rationnees (plus proches).
+        local seen = {}
+        local labelBudget = maxLabels
+        for _, cl in ipairs(clusters) do
+            local rep = cl.rep
+            local target = rep.target
+            for _, m in ipairs(cl.members) do seen[m.root] = true end
+            local marker = getRadarMarker(rep.root, radar, target.name or "CIBLE", target.isPlayer)
+            local isClosePlayer = target.isPlayer and rep.dist3d < closeDist
+            local count = #cl.members
+            local dotSize = isClosePlayer and 13 or (target.isPlayer and 11 or 6)
+            if count > 1 then dotSize = math.min(dotSize + 4, 17) end
+            local maxDotRadius = math.max(12, displayRadius - dotSize * 0.5 - 2)
+
+            local targetPosition = rep.pos
+            if instantSnap then
+                marker.position = targetPosition
+            else
+                local alpha = 1 - math.exp(-math.max(deltaTime, 0) * 18)
+                local lerped = marker.position:Lerp(targetPosition, alpha)
+                local lerpedRel = clampOffsetInsideCircle(lerped - center, maxDotRadius)
+                marker.position = center + lerpedRel
+            end
+            marker.frame.Position = UDim2.fromOffset(marker.position.X, marker.position.Y)
+            marker.frame.Size = UDim2.fromOffset(dotSize, dotSize)
+
+            -- Couleur de profondeur : base selon type/proximite, attenuee par |deltaY|.
+            local base = target.isPlayer
+                and (isClosePlayer and Color3.fromRGB(255, 64, 92) or Color3.fromRGB(242, 74, 118))
+                or Color3.fromRGB(212, 168, 86)
+            local col, fadeT = altitudeColor(base, rep.deltaY)
+            marker.frame.BackgroundColor3 = col
+            if target.isPlayer then
+                marker.frame.BackgroundTransparency = (rep.clamped and 0.20 or 0) + fadeT * 0.35
+                marker.stroke.Color = rep.clamped and C.ELECTRIC_VIOLET_SOFT
+                    or (isClosePlayer and Color3.fromRGB(255, 234, 238) or Color3.fromRGB(255, 255, 255))
+                marker.label.TextColor3 = isClosePlayer
+                    and Color3.fromRGB(255, 198, 206)
+                    or (rep.clamped and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(246, 247, 255))
+            else
+                marker.frame.BackgroundTransparency = (rep.clamped and 0.42 or 0.22) + fadeT * 0.3
+                marker.stroke.Color = rep.clamped and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(245, 214, 152)
+                marker.label.TextColor3 = rep.clamped and C.MUTED or Color3.fromRGB(224, 198, 142)
+            end
+
+            local elev = cl.sign > 0 and " ▲" or (cl.sign < 0 and " ▼" or "")
+            local shortName = tostring(target.name or "CIBLE")
+            if #shortName > 14 then shortName = string.sub(shortName, 1, 13) .. "…" end
+            local labelText = shortName .. elev
+
+            -- Pastille de comptage du cluster (cree une fois, reutilisee).
+            if count > 1 then
+                if not marker.countLabel or not marker.countLabel.Parent then
+                    local badge = Instance.new("TextLabel")
+                    badge.Name = "ClusterCount"
+                    badge.AnchorPoint = Vector2.new(0.5, 0.5)
+                    badge.BackgroundColor3 = Color3.fromRGB(10, 11, 17)
+                    badge.BackgroundTransparency = 0.25
+                    badge.BorderSizePixel = 0
+                    badge.TextColor3 = C.WHITE
+                    badge.Font = Enum.Font.GothamBold
+                    badge.TextSize = 10
+                    badge.ZIndex = 14
+                    local bc = Instance.new("UICorner")
+                    bc.CornerRadius = UDim.new(1, 0)
+                    bc.Parent = badge
+                    badge.Parent = marker.frame
+                    marker.countLabel = badge
+                end
+                marker.countLabel.Text = tostring(count)
+                marker.countLabel.Position = UDim2.fromScale(1, 0)
+                marker.countLabel.Size = UDim2.fromOffset(16, 16)
+                marker.countLabel.Visible = true
+            elseif marker.countLabel then
+                marker.countLabel.Visible = false
+            end
+
+            marker.label.Text = labelText
+            local showLabel = labelBudget > 0 and (target.isPlayer or count > 1)
+            if showLabel then labelBudget -= 1 end
+            if showLabel then
+                placeLabelInsideCircle(marker.label, marker.position, center, displayRadius, dotSize, labelText)
+            end
+            marker.label.Visible = showLabel
+            marker.frame.Visible = true
+            marker.clusterCount = count
+            marker.clusterY = rep.deltaY
+            marker.elevBand = cl.band
+            marker.elevSign = cl.sign
         end
 
         for root, marker in pairs(radarDots) do
             if not seen[root] then
+                if marker.countLabel then marker.countLabel:Destroy() end
                 if marker.label then marker.label:Destroy() end
                 if marker.frame then marker.frame:Destroy() end
                 radarDots[root] = nil
@@ -19266,7 +19435,8 @@ Modules.Radar = (function()
         if not ctx or ctx.State.Get("radarEnabled") then return end
         ctx.State.Set("radarEnabled", true)
         radarUpdateTimer = 10
-        radarBeepTimer = 0
+        sweepAngleDeg = 0
+        lastBeepSweepIndex = -1
         envScanTimer = 10
         local npcScanTimer = 10
         local cachedNPCs = {}
@@ -19320,7 +19490,8 @@ Modules.Radar = (function()
             end
             if not enabled and radarSound and radarSound.IsPlaying then
                 radarSound:Stop()
-                radarBeepTimer = 0
+                sweepAngleDeg = 0
+        lastBeepSweepIndex = -1
             end
         end
 
@@ -19424,9 +19595,9 @@ Modules.Radar = (function()
                 if not ctx.State.Get("radarEnabled") or not radarGui or not radarGui.Parent then return end
 
                 local activeRange = getActiveRange()
-                sweep.Rotation = (sweep.Rotation + deltaTime * 85) % 360
+                sweepAngleDeg = (sweepAngleDeg + deltaTime * (tonumber(cfg.SweepSpeedDeg) or 85)) % 360
+                sweep.Rotation = sweepAngleDeg
                 radarUpdateTimer += deltaTime
-                radarBeepTimer += deltaTime
                 envScanTimer += deltaTime
 
                 local lp = ctx.Env.LocalPlayer
@@ -19601,27 +19772,22 @@ Modules.Radar = (function()
 
                 if isSoundEnabled() and nearestPlayerDist ~= nil and radarSound then
                     local closeDist = cfg.CloseAlertDistance or 10
-                    local beepInterval
-                    if nearestPlayerDist < closeDist then
-                        local nearRatio = math.clamp(nearestPlayerDist / closeDist, 0, 1)
-                        beepInterval = 0.08 + nearRatio * 0.06
-                        radarSound.PlaybackSpeed = 1.26
-                        radarSound.Volume = 0.24
-                    else
-                        local farRatio = math.clamp((nearestPlayerDist - closeDist) / math.max(activeRange - closeDist, 1), 0, 1)
-                        beepInterval = 0.36 + farRatio * 0.74
-                        radarSound.PlaybackSpeed = 1.0
-                        radarSound.Volume = 0.16
-                    end
-
-                    if radarBeepTimer >= beepInterval then
-                        radarBeepTimer = 0
+                    local sweepIndex = math.floor(sweepAngleDeg / math.max(tonumber(cfg.BeepAngleStepDeg) or 45, 1))
+                    if sweepIndex ~= lastBeepSweepIndex then
+                        lastBeepSweepIndex = sweepIndex
+                        if nearestPlayerDist < closeDist then
+                            radarSound.PlaybackSpeed = tonumber(cfg.BeepSpeedNear) or 1.26
+                            radarSound.Volume = tonumber(cfg.BeepVolumeNear) or 0.24
+                        else
+                            radarSound.PlaybackSpeed = 1.0
+                            radarSound.Volume = tonumber(cfg.BeepVolumeFar) or 0.16
+                        end
                         if radarSound.IsPlaying then radarSound:Stop() end
                         radarSound.TimePosition = 0.3
                         radarSound:Play()
                     end
                 else
-                    radarBeepTimer = 0
+                    lastBeepSweepIndex = -1
                     if radarSound and radarSound.IsPlaying then
                         radarSound:Stop()
                     end
