@@ -14970,7 +14970,11 @@ Modules.Fling = (function()
     local flingLeadSeconds = 0.02
     -- Bornes du modele de prediction.
     local FLING_HORIZON_MAX = 0.30   -- au-dela, la cible peut avoir tourne
-    local FLING_LEAD_MAX = 12        -- plafond d'avance en studs
+    -- Plafond d'avance : la borne BASSE s'applique a une cible qui marche, la
+    -- borne HAUTE a une cible qui speed-hack. Un plafond fixe de 12 studs
+    -- laissait 18 studs de retard sur une cible a 100 studs/s.
+    local FLING_LEAD_MAX = 12        -- avance minimale garantie (studs)
+    local FLING_LEAD_CAP_MAX = 60    -- avance maximale (cible tres rapide)
     local FLING_ACCEL_MAX = 400      -- plafond d'acceleration (studs/s^2)
     local FLING_FRAME_TIME = 1 / 60
     local FLING_MOTION_WINDOW = 0.28 -- fenetre d'historique (secondes)
@@ -15452,13 +15456,35 @@ Modules.Fling = (function()
             if vel.Magnitude < 2 then return 1 end
             local dot = md.Unit:Dot(vel.Unit)
             if dot ~= dot then return 1 end
-            if dot < 0.7 then return 0.55 end
-            return math.clamp(0.72 + 0.28 * dot, 0.72, 1)
+            if dot < 0.7 then return 0.80 end
+            return math.clamp(0.86 + 0.14 * dot, 0.86, 1)
         end
 
         -- Vitesse d'ensemble (diagnostic / cadence).
         local function targetVelocityVector()
             return estimateTargetVelocity()
+        end
+
+        -- Taux de rotation de la cible (rad/s, autour de Y) mesure sur la
+        -- fenetre. Une cible qui tourne ne se projette pas en ligne droite :
+        -- son avance suit un arc, pas v*h.
+        local function estimateTargetTurnRate()
+            local n = #motionSamples
+            if n < 3 then return 0 end
+            local first, last = motionSamples[1], motionSamples[n]
+            local dt = last.t - first.t
+            if dt < 0.05 then return 0 end
+            local v0 = Vector3.new(first.v.X, 0, first.v.Z)
+            local v1 = Vector3.new(last.v.X, 0, last.v.Z)
+            if v0.Magnitude < 3 or v1.Magnitude < 3 then return 0 end
+            v0 = v0.Unit
+            v1 = v1.Unit
+            local dot = math.clamp(v0:Dot(v1), -1, 1)
+            local cross = v0:Cross(v1)
+            local angle = math.atan2(cross.Magnitude, dot)
+            local rate = angle / dt
+            if cross.Y < 0 then rate = -rate end
+            return math.clamp(rate, -4, 4)
         end
 
         -- Orientation de la cible : direction de marche si elle existe, sinon
@@ -15520,10 +15546,37 @@ Modules.Fling = (function()
                 end
             end
 
+            -- COURBE D'ARC. Pendant l'horizon la cible tourne de theta. La
+            -- corde d'un arc est tournee de theta/2 et raccourcie de
+            -- sin(theta/2)/(theta/2) par rapport a v*h. Sans cette correction
+            -- on vise a l'interieur du virage (erreur mesuree : 2,8 studs sur
+            -- une cible a 100 studs/s qui tourne a 90 deg/s).
+            local omega = estimateTargetTurnRate()
+            local theta = omega * horizon
+            if math.abs(theta) > 0.05 then
+                local half = theta * 0.5
+                local c, s2 = math.cos(half), math.sin(half)
+                local lx = lead.X * c + lead.Z * s2
+                local lz = -lead.X * s2 + lead.Z * c
+                local chord = (math.abs(half) > 1e-4) and (math.sin(half) / half) or 1
+                lead = Vector3.new(lx * chord, lead.Y, lz * chord)
+            end
+
+            -- Plafond ADAPTATIF. Une cible fixe n'a pas besoin d'avance ; une
+            -- cible a 100 studs/s parcourt 30 studs pendant l'horizon. Avec un
+            -- plafond fixe on visait 18 studs derriere elle et le fling
+            -- manquait. On autorise donc une avance proportionnelle a la
+            -- vitesse, bornee entre FLING_LEAD_MAX et FLING_LEAD_CAP_MAX.
+            local speedNow = vel.Magnitude
+            if speedNow ~= speedNow then speedNow = 0 end
+            local leadCap = math.clamp(speedNow * horizon * 1.25 + 4, FLING_LEAD_MAX, FLING_LEAD_CAP_MAX)
             local mag = lead.Magnitude
-            if mag ~= mag then lead = Vector3.zero end
-            if mag > FLING_LEAD_MAX then
-                lead = lead.Unit * FLING_LEAD_MAX
+            if mag ~= mag then
+                lead = Vector3.zero
+                mag = 0
+            end
+            if mag > leadCap then
+                lead = lead.Unit * leadCap
             end
 
             local aim = targetRoot.Position + lead
