@@ -6148,7 +6148,9 @@ UI.MainMenu = (function()
             Core.Diagnostics.Info("UI.MainMenu", "TEST_SPAM_TOGGLE", "[TEST] spam salut " .. (spamming and "DÉMARRÉ" or "ARRÊTÉ"))
             if not spamming then return end
             task.spawn(function()
-                while spamming and spamBtn.Parent do
+                -- LOT 2 : borne aussi par la session (avant : Parent seul,
+                -- la boucle pouvait survivre a un reload du script).
+                while spamming and spamBtn.Parent and Core.Runtime.IsCurrentAlive() do
                     local chatMod = Modules and Modules.ChatSender
                     local launched = false
                     if chatMod and chatMod.SendMessage then
@@ -10820,6 +10822,8 @@ Modules.ESP = (function()
     local ctx = nil
     local espFolder = nil
     local espObjects = {}
+    local espTextClock = {} -- cache texte/couleur par joueur (AUDIT Lot 1)
+    local espLastTextAt = 0
     local gunESPTag = nil
 
     local function removeLegacyESP()
@@ -10974,9 +10978,6 @@ Modules.ESP = (function()
         end
         return nil, nil
     end
-
-    local espTextClock = {} -- cache texte/couleur par joueur (AUDIT Lot 1)
-    local espLastTextAt = 0
 
     local function updatePlayersESP()
         if not ctx.State.Get("espEnabled") or not espFolder then return end
@@ -14571,6 +14572,9 @@ Modules.PhysicsDiagnostics = (function()
     end
 
     function Mod.Stop()
+        -- LOT 2 : vide volontairement. Manager.StopModule nettoie le Maid
+        -- (abonnement Player:Removing connecte dans Init). lastReport est un
+        -- cache lecture seule, conserve pour l'affichage du menu.
     end
 
     function Mod.Destroy()
@@ -18664,6 +18668,10 @@ Modules.MM2 = (function()
         scanCount = 0
         lastScanAt = 0
         gunDropDetections = 0
+        -- LOT 2 : vider l'etat GunDrop (Mod.Stop->stopRoundWatcher le fait deja
+        -- pour processedGunDrops/activeGunDrop ; filet explicite ici).
+        table.clear(processedGunDrops)
+        activeGunDrop = nil
         if ctx and ctx.Maid then
             ctx.Maid:DoCleaning()
         end
@@ -20277,6 +20285,19 @@ Modules.CheatDetector = (function()
 
     function Mod.Stop()
         Mod.StopDetection()
+        -- LOT 2 : les connexions par joueur (Activated/ChildAdded/CharacterAdded)
+        -- vivent dans des tables plain, hors Maid. Sans ce nettoyage, un Stop
+        -- les laissait actives (doublons au Start suivant). Les records sont
+        -- conserves (removeRecord=false) ; Init les rebind proprement.
+        local uids = {}
+        for uid in pairs(playerConnsByUserId) do table.insert(uids, uid) end
+        for uid in pairs(charConnsByUserId) do
+            if playerConnsByUserId[uid] == nil then table.insert(uids, uid) end
+        end
+        for _, uid in ipairs(uids) do
+            cleanPlayerTracking(uid, false)
+        end
+        table.clear(samplesByUserId)
     end
 
     function Mod.Destroy()
@@ -20407,11 +20428,13 @@ Modules.Hotkeys = (function()
         MouseButton2 = "Aimbot Hold",
     }
 
-    function Mod.Init(context)
-        ctx = context
-        boundRuntimeId = Core.Runtime.GetCurrentId()
+    local inputBound = false
+
+    local function bindInput()
+        if inputBound or not ctx then return end
         local UIS = ctx.Services.UserInputService
         local CAS = ctx.Services.ContextActionService
+        inputBound = true
 
         -- Liaison unique de F3 via ContextActionService (bloque l'action native Roblox)
         if CAS then
@@ -20559,7 +20582,16 @@ Modules.Hotkeys = (function()
         return true
     end
 
+    function Mod.Init(context)
+        ctx = context
+        boundRuntimeId = Core.Runtime.GetCurrentId()
+        bindInput()
+        return true
+    end
+
     function Mod.Start()
+        -- Raccourcis F1-F8 : (re)lier a chaque Start, meme sans Init rejoue.
+        bindInput()
         return true
     end
 
@@ -20568,6 +20600,9 @@ Modules.Hotkeys = (function()
         if type(keys) == "table" then
             table.clear(keys)
         end
+        -- Apres StopModule, le Maid aura deconnecte InputBegan/Ended et l'action
+        -- CAS F3 : autoriser bindInput() a relier au prochain Start.
+        inputBound = false
     end
 
     function Mod.Destroy()
@@ -20576,6 +20611,7 @@ Modules.Hotkeys = (function()
             ctx.Maid:DoCleaning()
         end
         noclipBound = false
+        inputBound = false
     end
 
     function Mod.GetStatus()
@@ -20886,6 +20922,9 @@ Modules.ChatSender = (function()
     end
 
     function Mod.Stop()
+        -- LOT 2 : vide volontairement. Manager.StopModule nettoie le Maid
+        -- (compteur texte + bouton Send connectes dans Init). Aucun etat
+        -- applique au monde a restaurer ici.
     end
 
     function Mod.Destroy()
@@ -20979,6 +21018,9 @@ Modules.EmotesSystem = (function()
     local function trackGui(guiObj)
         if guiObj and typeof(guiObj) == "Instance" then
             trackedGuis[guiObj] = true
+            -- LOT 2 : tag runtime -> CleanupCurrent detruit aussi les GUI
+            -- legacy oubliees par trackedGuis (zero TagInstance avant).
+            pcall(function() Core.Runtime.TagInstance(guiObj) end)
         end
         return guiObj
     end
@@ -21064,6 +21106,17 @@ Modules.EmotesSystem = (function()
             end
             if type(emotesEnv.disconnectAllConnections) == "function" then
                 pcall(emotesEnv.disconnectAllConnections)
+            end
+            -- LOT 2 : ces deux Heartbeat forces etaient assignes sans
+            -- Disconnect prealable -> fuite de l'ancienne connexion a la
+            -- reassignation. On les ferme ici explicitement.
+            if emotesEnv.State and emotesEnv.State.CustomAnimForceVisibleConn then
+                pcall(function() emotesEnv.State.CustomAnimForceVisibleConn:Disconnect() end)
+                emotesEnv.State.CustomAnimForceVisibleConn = nil
+            end
+            if emotesEnv.HUD and emotesEnv.HUD.ForceVisibleConn then
+                pcall(function() emotesEnv.HUD.ForceVisibleConn:Disconnect() end)
+                emotesEnv.HUD.ForceVisibleConn = nil
             end
             if emotesEnv.HUD and type(emotesEnv.HUD.Connections) == "table" then
                 for _, c in ipairs(emotesEnv.HUD.Connections) do
@@ -23874,6 +23927,7 @@ Modules.EmotesSystem = (function()
                 if not exists then State.customAnimationEditorActive = false; return end
                 emotesWheel.Visible = true
 
+                if State.CustomAnimForceVisibleConn then pcall(function() State.CustomAnimForceVisibleConn:Disconnect() end) end
                 State.CustomAnimForceVisibleConn = RunService.Heartbeat:Connect(function()
                     if not State.customAnimationEditorActive then return end
                     pcall(function()
@@ -28650,6 +28704,7 @@ Modules.EmotesSystem = (function()
                 if not exists then State.hudEditorActive = false; return end
                 emotesWheel.Visible = true
 
+                if HUD.ForceVisibleConn then pcall(function() HUD.ForceVisibleConn:Disconnect() end) end
                 HUD.ForceVisibleConn = RunService.Heartbeat:Connect(function()
                     if not State.hudEditorActive then return end
                     pcall(function()
@@ -29365,8 +29420,14 @@ Modules.EmotesSystem = (function()
                     return r, g, b2
                 end
 
+                local hudPropsLastAt = 0
                 table.insert(HUD.Connections, RunService.RenderStepped:Connect(function()
                     if not propertiesPanel.Visible then return end
+                    -- LOT 2 : throttle ~10 Hz des champs proprietes (avant :
+                    -- string.format + ~10 ecritures Text chaque frame).
+                    local nowH = os.clock()
+                    if nowH - hudPropsLastAt < 0.1 then return end
+                    hudPropsLastAt = nowH
                     local e = HUD.LastTouchedElement
                     local eName = HUD.LastTouchedName
                     if e and e.Parent then
@@ -29964,7 +30025,16 @@ Modules.EmotesSystem = (function()
     end
 
     function Mod.Stop()
+        -- LOT 2 : Stop() reel. Avant, seul running=false etait pose :
+        -- started restait true (Stop->Start inoperant) et les connexions/GUI
+        -- legacy survivaient. On nettoie MAINTENANT (running encore true pour
+        -- que les fonctions env ne sortent pas tot via isAlive), puis Start
+        -- pourra relancer l'environnement isole proprement.
+        if started or emotesEnv ~= nil or #trackedConns > 0 then
+            pcall(cleanupRuntimeArtifacts)
+        end
         running = false
+        started = false
     end
 
     function Mod.Destroy()
