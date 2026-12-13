@@ -1,6 +1,6 @@
 <div align="center">
 
-# ⟐ ULTIMATE MENU ⟐
+# ⟐ NEXUM ⟐
 
 [🇬🇧 English documentation](#-english) · [🇫🇷 Documentation française](#-français)
 
@@ -35,7 +35,7 @@
 
 <div align="center">
 
-# 🇬🇧 ULTIMATE MENU
+# 🇬🇧 NEXUM
 
 **ENGLISH DOCUMENTATION**
 
@@ -43,17 +43,17 @@
 
 <div align="center">
 
-# ULTIMATE MENU
+# NEXUM
 
 **PLAYER CONTROL · LUAU**
 
-**UltimateMenu** is a single-file LuaU script that brings together character controls, visual tools and interaction systems for Roblox. Its feature set includes flight, movement speed, invisibility, fling, teleportation and stalk, alongside ESP and Murder Mystery 2-specific features such as Murderer and Sheriff role indicators, gun-drop detection and automatic gun-drop pickup. An English-to-French translation option is also available.
+**NEXUM** is a single-file LuaU script that brings together character controls, visual tools and interaction systems for Roblox. Its feature set includes flight, movement speed, invisibility, fling, teleportation and stalk, alongside ESP and Murder Mystery 2-specific features such as Murderer and Sheriff role indicators, gun-drop detection and automatic gun-drop pickup. An English-to-French translation option is also available.
 
 These features are presented through a centralized interface with keyboard shortcuts, diagnostics and a module management system. Use and test the script only in private experiences you own or in environments where you have explicit authorization.
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/SOURCE-ULTIMATEMENU.LUA-6D5BD0?style=for-the-badge" alt="Main source">
-<img src="https://img.shields.io/badge/BUILD-02a470f-5141A8?style=for-the-badge" alt="Build identifier">
+<img src="https://img.shields.io/badge/SOURCE-NEXUM.LUA-6D5BD0?style=for-the-badge" alt="Main source">
+<img src="https://img.shields.io/badge/BUILD-1.0.0-5141A8?style=for-the-badge" alt="Build identifier">
 
 [Overview](#overview) · [Interface](#interface) · [Registered modules](#registered-modules) · [Architecture](#architecture) · [Declared shortcuts](#shortcuts-declared-in-the-code) · [Conditions and limitations](#conditions-and-limitations)
 
@@ -63,21 +63,21 @@ These features are presented through a centralized interface with keyboard short
 
 ## Loading with an external executor
 
-To load **UltimateMenu** in a Roblox experience, open your external executor and run the following Luau command:
+To load **NEXUM** in a Roblox experience, open your external executor and run the following Luau command:
 
 ```lua
 --[[
-    https://github.com/0culto-discord/UltimateMenu/blob/main/src/UltimateMenu.lua
+    https://github.com/0culto-discord/NEXUM/blob/main/src/NEXUM.lua
 ]]
 
-loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/UltimateMenu.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/NEXUM/refs/heads/main/src/NEXUM.lua"))()
 ```
 
-This command retrieves `src/UltimateMenu.lua` from the `main` branch and executes it in the executor environment. The executor must support `game:HttpGet` and `loadstring`. Run the script only in an experience you own or in an environment for which you have explicit authorization.
+This command retrieves `src/NEXUM.lua` from the `main` branch and executes it in the executor environment. The executor must support `game:HttpGet` and `loadstring`. Run the script only in an experience you own or in an environment for which you have explicit authorization.
 
 ## Overview
 
-**UltimateMenu** is a LuaU project whose entry point is [`src/UltimateMenu.lua`](src/UltimateMenu.lua).
+**NEXUM** is a LuaU project whose entry point is [`src/NEXUM.lua`](src/NEXUM.lua).
 
 The source file organizes the application into three areas:
 
@@ -85,7 +85,7 @@ The source file organizes the application into three areas:
 - **UI**: feedback system and main menu.
 - **Modules**: components registered with the central module manager.
 
-The build identifier declared in the code is `02a470f`. This is the value assigned to `App.Version`; it is not a claim that this is a published release or that compatibility has been verified.
+The build identifier declared in the code is `1.0.0`. This is the value assigned to `App.Version`; it is not a claim that this is a published release or that compatibility has been verified.
 
 ## Interface
 
@@ -238,20 +238,20 @@ The following points are directly relevant when reading the source:
 The repository structure visible in the project is:
 
 ```text
-UltimateMenu/
+NEXUM/
 ├── README.md
 ├── CHANGELOG.md
 ├── docs/
 │   └── architecture.md
 └── src/
-    └── UltimateMenu.lua
+    └── NEXUM.lua
 ```
 
 The Lua file contains the main implementation. The other paths above are documentation files in the repository, not additional Lua modules.
 
 ## Security and authorized use
 
-UltimateMenu is an independent project and is not an official Roblox product.
+NEXUM is an independent project and is not an official Roblox product.
 
 The code includes character-control and interaction features. Use and test these features only in an experience you own or in an environment for which you have explicit authorization. Do not use them to disrupt, target or disadvantage players in public experiences.
 
@@ -261,8 +261,8 @@ Client-side observations do not replace server-side validation. Security checks 
 
 <div align="center">
 
-**ULTIMATE MENU**  
-<sub>Documentation based on reading <code>src/UltimateMenu.lua</code>.</sub>
+**NEXUM**  
+<sub>Documentation based on reading <code>src/NEXUM.lua</code>.</sub>
 
 <sub>Descriptions reflect what the code declares or attempts to do, not a certification of runtime behavior.</sub>
 
@@ -274,7 +274,7 @@ Client-side observations do not replace server-side validation. Security checks 
 
 <div align="center">
 
-# 🇫🇷 ULTIMATE MENU
+# 🇫🇷 NEXUM
 
 **DOCUMENTATION FRANÇAISE**
 
@@ -282,17 +282,17 @@ Client-side observations do not replace server-side validation. Security checks 
 
 <div align="center">
 
-# ULTIMATE MENU
+# NEXUM
 
 **CONTRÔLE DU JOUEUR · LUAU**
 
-**UltimateMenu** est un script LuaU monofichier qui regroupe des commandes de personnage, des outils visuels et des systèmes d'interaction pour Roblox. Il comprend notamment le vol, le réglage de la vitesse, l'invisibilité, le fling, la téléportation et les interactions de type stalk/troll, ainsi que l'ESP et des fonctionnalités propres à Murder Mystery 2 : indicateurs des rôles Murderer et Sheriff, détection du gun drop et récupération automatique du gun drop. Une option de traduction de l'anglais vers le français est également disponible.
+**NEXUM** est un script LuaU monofichier qui regroupe des commandes de personnage, des outils visuels et des systèmes d'interaction pour Roblox. Il comprend notamment le vol, le réglage de la vitesse, l'invisibilité, le fling, la téléportation et les interactions de type stalk/troll, ainsi que l'ESP et des fonctionnalités propres à Murder Mystery 2 : indicateurs des rôles Murderer et Sheriff, détection du gun drop et récupération automatique du gun drop. Une option de traduction de l'anglais vers le français est également disponible.
 
 Ces fonctionnalités sont réunies dans une interface centralisée avec des raccourcis clavier, des diagnostics et un système de gestion des modules. Utilise et teste le script uniquement dans des expériences privées que tu possèdes ou dans des environnements pour lesquels tu disposes d'une autorisation explicite.
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/SOURCE-ULTIMATEMENU.LUA-6D5BD0?style=for-the-badge" alt="Source principale">
-<img src="https://img.shields.io/badge/BUILD-02a470f-5141A8?style=for-the-badge" alt="Identifiant de build">
+<img src="https://img.shields.io/badge/SOURCE-NEXUM.LUA-6D5BD0?style=for-the-badge" alt="Source principale">
+<img src="https://img.shields.io/badge/BUILD-1.0.0-5141A8?style=for-the-badge" alt="Identifiant de build">
 
 [Présentation](#présentation) · [Interface](#interface) · [Modules enregistrés](#modules-enregistrés) · [Architecture](#architecture) · [Raccourcis déclarés](#raccourcis-déclarés-dans-le-code) · [Conditions et limites](#conditions-et-limites)
 
@@ -302,21 +302,21 @@ Ces fonctionnalités sont réunies dans une interface centralisée avec des racc
 
 ## Chargement avec un executor externe
 
-Pour charger **UltimateMenu** dans une expérience Roblox, ouvre ton executor externe et exécute la commande Luau suivante :
+Pour charger **NEXUM** dans une expérience Roblox, ouvre ton executor externe et exécute la commande Luau suivante :
 
 ```lua
 --[[
-    https://github.com/0culto-discord/UltimateMenu/blob/main/src/UltimateMenu.lua
+    https://github.com/0culto-discord/NEXUM/blob/main/src/NEXUM.lua
 ]]
 
-loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/UltimateMenu.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/NEXUM/refs/heads/main/src/NEXUM.lua"))()
 ```
 
-Cette commande récupère le fichier `src/UltimateMenu.lua` depuis la branche `main`, puis l'exécute dans l'environnement de l'executor. Celui-ci doit prendre en charge `game:HttpGet` et `loadstring`. N'exécute le script que dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d'une autorisation explicite.
+Cette commande récupère le fichier `src/NEXUM.lua` depuis la branche `main`, puis l'exécute dans l'environnement de l'executor. Celui-ci doit prendre en charge `game:HttpGet` et `loadstring`. N'exécute le script que dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d'une autorisation explicite.
 
 ## Présentation
 
-**UltimateMenu** est un projet LuaU dont le point d'entrée est le fichier [`src/UltimateMenu.lua`](src/UltimateMenu.lua).
+**NEXUM** est un projet LuaU dont le point d'entrée est le fichier [`src/NEXUM.lua`](src/NEXUM.lua).
 
 Le fichier source organise l'application en trois ensembles :
 
@@ -324,7 +324,7 @@ Le fichier source organise l'application en trois ensembles :
 - **UI** : système de feedback et menu principal.
 - **Modules** : composants enregistrés auprès du gestionnaire central.
 
-L'identifiant de build déclaré dans le code est `02a470f`. Il s'agit de la valeur affectée à `App.Version`, et non d'une affirmation concernant une version publiée ou une compatibilité vérifiée.
+L'identifiant de build déclaré dans le code est `1.0.0`. Il s'agit de la valeur affectée à `App.Version`, et non d'une affirmation concernant une version publiée ou une compatibilité vérifiée.
 
 ## Interface
 
@@ -477,20 +477,20 @@ Les points suivants sont directement pertinents à la lecture du code :
 La structure visible du dépôt est la suivante :
 
 ```text
-UltimateMenu/
+NEXUM/
 ├── README.md
 ├── CHANGELOG.md
 ├── docs/
 │   └── architecture.md
 └── src/
-    └── UltimateMenu.lua
+    └── NEXUM.lua
 ```
 
 Le fichier Lua contient l'implémentation principale. Les autres chemins indiqués ci-dessus sont des fichiers de documentation du dépôt, et non des modules Lua supplémentaires.
 
 ## Sécurité et utilisation autorisée
 
-UltimateMenu est un projet indépendant et n'est pas un produit officiel de Roblox.
+NEXUM est un projet indépendant et n'est pas un produit officiel de Roblox.
 
 Le code comprend des fonctionnalités de contrôle et d'interaction avec des personnages. Utilise et teste ces fonctionnalités uniquement dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d'une autorisation explicite. Ne les utilise pas pour perturber, cibler ou désavantager des joueurs dans des expériences publiques.
 
@@ -500,8 +500,8 @@ Les observations côté client ne remplacent pas la validation côté serveur. L
 
 <div align="center">
 
-**ULTIMATE MENU**  
-<sub>Documentation établie à partir de la lecture de <code>src/UltimateMenu.lua</code>.</sub>
+**NEXUM**  
+<sub>Documentation établie à partir de la lecture de <code>src/NEXUM.lua</code>.</sub>
 
 <sub>Les descriptions indiquent ce que le code déclare ou tente de réaliser, et ne constituent pas une certification du comportement à l'exécution.</sub>
 
