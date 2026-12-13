@@ -4209,32 +4209,37 @@ UI.MainMenu = (function()
         container.ScrollBarImageTransparency = 0.20
         container:SetAttribute("BaseScrollTrans", 0.20)
         container.CanvasSize = UDim2.new(0, 0, 0, 0)
+        container.AutomaticCanvasSize = Enum.AutomaticSize.None
         container.ScrollingDirection = Enum.ScrollingDirection.Y
+        container.ScrollingEnabled = true
         container.Parent = contentArea
 
         -- SCROLL FIABLE : les builders utilisent des Position absolues, que
-        -- AutomaticCanvasSize ne prend pas en compte. On calcule donc le
-        -- CanvasSize en balayant les enfants directs (Position.Y+Size.Y,
-        -- AbsolutePosition converti via AbsoluteSize du conteneur visible).
-        -- Recalcule au changement de section et toutes les 0.5s tant que la
-        -- section est visible (cartes MM2 deplacees par SetMM2Locked, etc).
+        -- AutomaticCanvasSize ne prend pas en compte. On calcule donc la
+        -- hauteur TOTALE du CanvasSize en balayant les enfants directs
+        -- (Position.Y + hauteur, +24 px de marge basse). Recalcule au
+        -- changement de section, apres SetMM2Locked et toutes les 0.5s.
         local function refreshSectionCanvas()
             if not container.Parent then return end
+            if container:GetAttribute("PC_RefreshCanvas") == false then return end
             local viewH = container.AbsoluteSize.Y
             if viewH <= 0 then return end
             local maxBottom = 0
             for _, child in ipairs(container:GetChildren()) do
                 if child:IsA("GuiObject") and child.Visible then
-                    local bottom = child.Position.Y.Offset + child.AbsoluteSize.Y
-                    -- Position en Scale : convertir via la taille du conteneur.
-                    if child.Position.Y.Scale ~= 0 then
-                        bottom = child.Position.Y.Scale * viewH + child.Position.Y.Offset + child.AbsoluteSize.Y
+                    local childH = child.AbsoluteSize.Y
+                    if childH <= 0 then
+                        childH = child.Size.Y.Scale * viewH + child.Size.Y.Offset
                     end
+                    local topY = child.Position.Y.Scale * viewH + child.Position.Y.Offset
+                    local bottom = topY + childH
                     if bottom > maxBottom then maxBottom = bottom end
                 end
             end
-            local needed = math.max(0, math.ceil(maxBottom + 16 - viewH))
-            local want = UDim2.new(0, 0, 0, needed)
+            local totalHeight = math.ceil(maxBottom + 24)
+            local want = (totalHeight > viewH)
+                and UDim2.new(0, 0, 0, totalHeight)
+                or UDim2.new(0, 0, 0, 0)
             if container.CanvasSize ~= want then
                 container.CanvasSize = want
             end
@@ -5284,6 +5289,10 @@ UI.MainMenu = (function()
         end
         if elements.mm2InfoCard then
             elements.mm2InfoCard.Position = UDim2.fromOffset(24, locked and 662 or 624)
+        end
+        local mm2Sec = sectionRegistry["mm2"]
+        if mm2Sec and mm2Sec.refreshCanvas then
+            task.defer(mm2Sec.refreshCanvas)
         end
 
         for _, card in ipairs(mm2LockManaged.cards) do
@@ -14949,9 +14958,11 @@ Modules.Fling = (function()
     local flingStopRequested = false
     local flingVelocity = nil
     local flingThread = nil
+    local flingRestoreThread = nil
     local flingSuccessSeen = false
     local hasSavedFPDH = false
     local savedFPDH = nil
+    local savedOriginCFrame = nil
 
     local function restoreFPDH()
         if hasSavedFPDH and ctx and ctx.Services.Workspace then
@@ -14962,6 +14973,101 @@ Modules.Fling = (function()
                 ctx.Services.Workspace.FallenPartsDestroyHeight = valToRestore
             end)
         end
+    end
+
+    local function zeroCharacterMotion(character)
+        if not character or not character.Parent then return end
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                pcall(function() part.AssemblyLinearVelocity = Vector3.zero end)
+                pcall(function() part.AssemblyAngularVelocity = Vector3.zero end)
+                pcall(function() part.Velocity = Vector3.zero end)
+                pcall(function() part.RotVelocity = Vector3.zero end)
+            end
+        end
+    end
+
+    local function applyCharacterCFrame(character, root, cf)
+        if not root or not root.Parent or not cf then return end
+        pcall(function() root.CFrame = cf end)
+        if character and character.Parent then
+            pcall(function() character:PivotTo(cf) end)
+        end
+    end
+
+    -- Remet immediatement le joueur local a sa position initiale (oldPos)
+    -- puis maintient la position pendant quelques frames pour absorber
+    -- toute inertie residuelle du fling (discretion maximale).
+    local function restoreToOrigin(originCf)
+        if not originCf or not ctx then return end
+        local lp = ctx.Env.LocalPlayer
+        local character = lp and lp.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not character or not root or not root.Parent then return end
+
+        local targetCf = originCf * CFrame.new(0, 0.35, 0)
+        zeroCharacterMotion(character)
+        applyCharacterCFrame(character, root, targetCf)
+        zeroCharacterMotion(character)
+
+        if humanoid and humanoid.Parent then
+            humanoid.PlatformStand = false
+            humanoid.AutoRotate = true
+            pcall(function()
+                humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end)
+        end
+
+        if flingRestoreThread then
+            local running = coroutine.running()
+            if flingRestoreThread ~= running then
+                pcall(function() task.cancel(flingRestoreThread) end)
+            end
+            flingRestoreThread = nil
+        end
+
+        -- Renforcement court (~0.25s) pour neutraliser toute vitesse residuelle
+        -- sans bloquer l'appelant ni empecher un redemarrage immediat.
+        local myRuntimeId = boundRuntimeId
+        flingRestoreThread = Core.Runtime.Spawn(function()
+            local deadline = os.clock() + 0.28
+            local stableFrames = 0
+            while os.clock() < deadline do
+                if not Core.Runtime.IsCurrentAlive(myRuntimeId) then break end
+                if ctx.State.Get("flingActiveTarget") ~= nil then break end
+                local curChar = lp and lp.Character
+                local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+                local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+                if not curChar or not curRoot or not curRoot.Parent then break end
+
+                local dist = (curRoot.Position - targetCf.Position).Magnitude
+                local spd = 0
+                pcall(function() spd = curRoot.AssemblyLinearVelocity.Magnitude end)
+                if dist > 2.5 or spd > 6 then
+                    zeroCharacterMotion(curChar)
+                    applyCharacterCFrame(curChar, curRoot, targetCf)
+                    zeroCharacterMotion(curChar)
+                    stableFrames = 0
+                else
+                    stableFrames += 1
+                    if stableFrames >= 3 then break end
+                end
+                if curHum and curHum.Parent then
+                    curHum.PlatformStand = false
+                    curHum.AutoRotate = true
+                end
+                task.wait(0.015)
+            end
+            local curChar2 = lp and lp.Character
+            local curHum2 = curChar2 and curChar2:FindFirstChildOfClass("Humanoid")
+            if curHum2 and curHum2.Parent then
+                curHum2.PlatformStand = false
+                curHum2.AutoRotate = true
+                pcall(function() curHum2:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+            end
+            flingRestoreThread = nil
+        end)
     end
 
     function Mod.Stop()
@@ -14999,23 +15105,27 @@ Modules.Fling = (function()
 
         restoreFPDH()
 
-        local lp = ctx.Env.LocalPlayer
-        local character = lp and lp.Character
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-
-        if humanoid and humanoid.Parent then
-            humanoid.PlatformStand = false
-            humanoid.AutoRotate = true
-            pcall(function()
-                humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-            end)
+        -- Retour immediat et garanti a la position initiale (oldPos)
+        local originToRestore = savedOriginCFrame
+        savedOriginCFrame = nil
+        if originToRestore then
+            restoreToOrigin(originToRestore)
+            ctx.Diag.Info("Fling", "ORIGIN_RESTORED", "[FLING] retour immédiat à la position initiale (oldPos)")
+        else
+            local lp = ctx.Env.LocalPlayer
+            local character = lp and lp.Character
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            if humanoid and humanoid.Parent then
+                humanoid.PlatformStand = false
+                humanoid.AutoRotate = true
+                pcall(function()
+                    humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+                end)
+            end
+            zeroCharacterMotion(character)
         end
 
-        if root and root.Parent then
-            root.Velocity = Vector3.zero
-            root.RotVelocity = Vector3.zero
-        end
+        flingStopRequested = false
 
         if previousTarget then
             ctx.Bus.Emit("PlayerList:SetFlingState", previousTarget, false)
@@ -15185,7 +15295,12 @@ Modules.Fling = (function()
         end
         applyLocalCollisionBypass()
 
-        local oldPos = root.CFrame
+        if flingRestoreThread then
+            pcall(function() task.cancel(flingRestoreThread) end)
+            flingRestoreThread = nil
+        end
+        local oldPos = savedOriginCFrame or root.CFrame
+        savedOriginCFrame = oldPos
         humanoid.PlatformStand = true
         humanoid.AutoRotate = false
 
@@ -15326,44 +15441,18 @@ Modules.Fling = (function()
 
             restoreFPDH()
 
-            local restoreDeadline = os.clock() + 2
-            repeat
-                if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
-                if not root or not root.Parent then break end
-                setCFrame(oldPos * CFrame.new(0, 0.5, 0))
-                if humanoid and humanoid.Parent then
-                    pcall(function()
-                        humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-                    end)
-                end
-                if character and character.Parent then
-                    for _, part in ipairs(character:GetDescendants()) do
-                        if part:IsA("BasePart") then
-                            part.AssemblyLinearVelocity = Vector3.zero
-                            part.AssemblyAngularVelocity = Vector3.zero
-                        end
-                    end
-                end
-                task.wait(0.01)
-            until (root.Position - oldPos.Position).Magnitude < 25
-                or flingStopRequested
-                or not Core.Runtime.IsCurrentAlive(boundRuntimeId)
-                or os.clock() > restoreDeadline
-
-            if humanoid and humanoid.Parent then
-                humanoid.PlatformStand = false
-                humanoid.AutoRotate = true
-                pcall(function()
-                    humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-                end)
-            end
+            local originToRestore = savedOriginCFrame or oldPos
+            savedOriginCFrame = nil
 
             if ctx then
                 ctx.State.Set("flingActiveTarget", nil)
                 ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
             end
+
+            restoreToOrigin(originToRestore)
+
             if flingSuccessSeen then
-                ctx.Diag.Info("Fling", "SEQUENCE_DONE", "[FLING] projection reussie, restauration terminee : " .. tostring(targetPlayer.Name))
+                ctx.Diag.Info("Fling", "SEQUENCE_DONE", "[FLING] projection reussie, retour a oldPos termine : " .. tostring(targetPlayer.Name))
                 flingSuccessSeen = false
             end
             flingStopRequested = false
@@ -15373,11 +15462,11 @@ Modules.Fling = (function()
 
     function Mod.Toggle(targetPlayer)
         local activeTarget = ctx.State.Get("flingActiveTarget")
-        if activeTarget == targetPlayer and not flingStopRequested then
-            -- Re-appui sur le meme bouton KILL = arret immediat du fling.
+        if activeTarget == targetPlayer then
+            -- Re-appui sur le meme bouton KILL = arret immediat + retour oldPos.
             Mod.Stop()
             ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
-            UI.Feedback.CyberFeedback("targetAction", "FLING ARRÊTÉ : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
+            UI.Feedback.CyberFeedback("targetAction", "FLING ARRÊTÉ · RETOUR POSITION", Color3.fromRGB(255, 75, 100), 0.18)
             return
         end
 
@@ -18466,10 +18555,47 @@ Modules.MM2 = (function()
         end
     end
 
+    -- Requete HTTP GET client (compatible request / http_request / syn.request / game:HttpGet)
+    local function httpGetBody(url)
+        local reqFn = (type(http_request) == "function" and http_request)
+            or (type(request) == "function" and request)
+            or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+            or (type(http) == "table" and type(http.request) == "function" and http.request)
+            or (type(fluxus) == "table" and type(fluxus.request) == "function" and fluxus.request)
+
+        if reqFn then
+            local okReq, res = pcall(function()
+                return reqFn({
+                    Url = url,
+                    Method = "GET",
+                    Headers = {
+                        ["Accept"] = "application/json",
+                    },
+                })
+            end)
+            if okReq and type(res) == "table" then
+                local status = tonumber(res.StatusCode or res.Status) or 0
+                local body = res.Body or res.body
+                if type(body) == "string" and #body > 0 and (status == 0 or (status >= 200 and status < 300)) then
+                    return true, body, status
+                end
+                return false, "HTTP " .. tostring(status), status
+            end
+        end
+
+        local okGet, bodyGet = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if okGet and type(bodyGet) == "string" and #bodyGet > 0 then
+            return true, bodyGet, 200
+        end
+        return false, tostring(bodyGet or "HTTP indisponible"), 0
+    end
+
     -- Trouve le serveur MM2 (place principale) avec le moins de joueurs
-    -- puis s'y teleporte. API officielle TeleportService:GetServerList
-    -- (tri Ascendant = moins peuplé en premier), pagination par
-    -- AdvanceToNextPageAsync si exposee. Exclut le serveur actuel (JobId).
+    -- via l'API publique Roblox (games.roblox.com/v1/games/{placeId}/servers/Public?sortOrder=Asc&limit=100)
+    -- puis s'y teleporte via TeleportService:TeleportToPlaceInstance.
+    -- Exclut le serveur actuel (game.JobId).
     function Mod.JoinLeastPopulatedServer()
         if not ctx then return false end
         if mm2JoinInProgress then
@@ -18479,6 +18605,14 @@ Modules.MM2 = (function()
         local TeleportService = ctx.Services.TeleportService
         if not TeleportService then
             setJoinStatus("TeleportService indisponible dans cet environnement.")
+            return false
+        end
+        local HttpService = ctx.Services.HttpService
+        if not HttpService then
+            pcall(function() HttpService = game:GetService("HttpService") end)
+        end
+        if not HttpService then
+            setJoinStatus("HttpService indisponible pour lire la liste des serveurs.")
             return false
         end
         local lp = ctx.Env.LocalPlayer
@@ -18501,54 +18635,96 @@ Modules.MM2 = (function()
             elBtn.Active = false
         end
         setJoinStatus("Recherche du serveur MM2 le moins peuplé…")
+        UI.Feedback.CyberFeedback("uiClick", "MM2 : RECHERCHE SERVEUR PEU PEUPLÉ…", C.ELECTRIC_VIOLET, 0.16)
         Core.Runtime.Spawn(function()
             local okAll, errAll = pcall(function()
-                local currentJobId = game.JobId
+                local currentJobId = tostring(game.JobId or "")
                 local bestId, bestCount, bestMax = nil, math.huge, nil
+                local fallbackId, fallbackCount, fallbackMax = nil, math.huge, nil
                 local pages = 0
-                local maxPages = math.max(1, math.floor(cfg.ServerSearchPages or 3))
-                local minFree = math.max(0, math.floor(cfg.ServerSearchMinFree or 2))
-                local listOk, serverList = pcall(function()
-                    return TeleportService:GetServerList(placeId, "Asc", 100)
-                end)
-                if not listOk or not serverList then
-                    setJoinStatus("Liste des serveurs indisponible (GetServerList).", C.WARN_AMBER)
-                    return
-                end
+                local maxPages = math.max(1, math.floor(cfg.ServerSearchPages or 4))
+                local minFree = math.max(1, math.floor(cfg.ServerSearchMinFree or 2))
+                local cursor = nil
+                local lastHttpErr = nil
+
                 while pages < maxPages do
                     pages += 1
-                    local pageOk, pageData = pcall(function()
-                        return serverList:GetCurrentPage()
+                    local url = string.format(
+                        "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true",
+                        placeId
+                    )
+                    if cursor and cursor ~= "" then
+                        url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
+                    end
+
+                    local okHttp, bodyOrErr, statusCode = httpGetBody(url)
+                    if not okHttp then
+                        lastHttpErr = bodyOrErr
+                        ctx.Diag.Warn("MM2", "JOIN_HTTP_ERR", string.format("Page %d echec HTTP (%s, code=%s)", pages, tostring(bodyOrErr), tostring(statusCode)))
+                        break
+                    end
+
+                    local okDec, decoded = pcall(function()
+                        return HttpService:JSONDecode(bodyOrErr)
                     end)
-                    local entries = (pageOk and type(pageData) == "table") and pageData or serverList
-                    if type(entries) ~= "table" then break end
-                    for _, server in ipairs(entries) do
-                        if server and server.Id ~= currentJobId then
-                            local count = tonumber(server.Playing) or 0
-                            local maximum = tonumber(server.MaxPlayers) or 0
-                            local free = (maximum > 0) and (maximum - count) or math.huge
-                            if count < bestCount and free >= minFree then
-                                bestCount, bestId, bestMax = count, server.Id, maximum
+                    if not okDec or type(decoded) ~= "table" or type(decoded.data) ~= "table" then
+                        lastHttpErr = "Réponse JSON invalide"
+                        ctx.Diag.Warn("MM2", "JOIN_JSON_ERR", "Reponse API serveurs non exploitable")
+                        break
+                    end
+
+                    for _, server in ipairs(decoded.data) do
+                        if type(server) == "table" then
+                            local sid = tostring(server.id or "")
+                            if sid ~= "" and sid ~= currentJobId then
+                                local count = tonumber(server.playing) or 0
+                                local maximum = tonumber(server.maxPlayers) or 0
+                                local free = (maximum > 0) and (maximum - count) or 1
+                                if free >= 1 and count >= 1 then
+                                    if free >= minFree and count < bestCount then
+                                        bestCount, bestId, bestMax = count, sid, maximum
+                                    elseif count < fallbackCount then
+                                        fallbackCount, fallbackId, fallbackMax = count, sid, maximum
+                                    end
+                                end
                             end
                         end
                     end
-                    if bestCount and bestCount <= 1 then break end
-                    if not serverList.AdvanceToNextPageAsync then break end
-                    local advOk = pcall(function() serverList:AdvanceToNextPageAsync() end)
-                    if not advOk then break end
-                    if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
+
+                    if bestId and bestCount <= 2 then
+                        break
+                    end
+                    local nextCursor = decoded.nextPageCursor
+                    if type(nextCursor) ~= "string" or nextCursor == "" then
+                        break
+                    end
+                    cursor = nextCursor
+                    if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+                        break
+                    end
+                    task.wait(0.15)
                 end
-                if not bestId then
-                    setJoinStatus("Aucun serveur MM2 peuplé trouvé avec assez de places libres.", C.WARN_AMBER)
+
+                local chosenId = bestId or fallbackId
+                local chosenCount = bestId and bestCount or fallbackCount
+                local chosenMax = bestId and bestMax or fallbackMax
+
+                if not chosenId then
+                    local reason = lastHttpErr and (" (" .. tostring(lastHttpErr) .. ")") or ""
+                    setJoinStatus("Aucun serveur MM2 disponible trouvé" .. reason .. ".", C.WARN_AMBER)
+                    UI.Feedback.CyberFeedback("uiClick", "MM2 : AUCUN SERVEUR TROUVÉ", C.WARN_AMBER, 0.2)
                     return
                 end
-                setJoinStatus(string.format("Serveur trouvé : %d/%d joueurs — téléportation…", bestCount, bestMax or 0), C.SUCCESS_GREEN)
-                ctx.Diag.Info("MM2", "JOIN_TELEPORT", string.format("Teleport place=%d job=%s joueurs=%d/%d", placeId, tostring(bestId), bestCount, bestMax or 0))
+
+                setJoinStatus(string.format("Serveur trouvé : %d/%d joueurs — téléportation…", chosenCount, chosenMax or 0), C.SUCCESS_GREEN)
+                UI.Feedback.CyberFeedback("uiClick", string.format("MM2 : TÉLÉPORTATION (%d/%d)…", chosenCount, chosenMax or 0), C.SUCCESS_GREEN, 0.2)
+                ctx.Diag.Info("MM2", "JOIN_TELEPORT", string.format("Teleport place=%d job=%s joueurs=%d/%d", placeId, tostring(chosenId), chosenCount, chosenMax or 0))
                 local tpOk, tpErr = pcall(function()
-                    TeleportService:TeleportToPlaceInstance(placeId, bestId, lp)
+                    TeleportService:TeleportToPlaceInstance(placeId, chosenId, lp)
                 end)
                 if not tpOk then
                     setJoinStatus("Échec de téléportation : " .. tostring(tpErr), C.WARN_AMBER)
+                    UI.Feedback.CyberFeedback("uiClick", "MM2 : ÉCHEC TÉLÉPORTATION", C.WARN_AMBER, 0.2)
                 end
             end)
             mm2JoinInProgress = false
