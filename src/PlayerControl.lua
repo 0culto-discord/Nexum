@@ -4823,10 +4823,10 @@ UI.MainMenu = (function()
 
         local discreetHint = Instance.new("TextLabel")
         discreetHint.Name = "FlingDiscreetHint"
-        discreetHint.Position = UDim2.fromOffset(16, 460)
-        discreetHint.Size = UDim2.fromOffset(btnW, 34)
+        discreetHint.Position = UDim2.fromOffset(16, 456)
+        discreetHint.Size = UDim2.fromOffset(btnW, 30)
         discreetHint.BackgroundTransparency = 1
-        discreetHint.Text = "Un seul point de contact, 1 frame, puis retour oldPos."
+        discreetHint.Text = "Le décor masque le corps : 1 frame de contact, puis retour oldPos."
         discreetHint.TextColor3 = C.MUTED_DIM
         discreetHint.Font = Enum.Font.Gotham
         discreetHint.TextSize = 12
@@ -4840,10 +4840,10 @@ UI.MainMenu = (function()
         -- visibilité (corps entier, main, ou pied avec le corps sous le sol).
         local contactModeLabel = Instance.new("TextLabel")
         contactModeLabel.Name = "FlingContactModeLabel"
-        contactModeLabel.Position = UDim2.fromOffset(16, 494)
+        contactModeLabel.Position = UDim2.fromOffset(16, 486)
         contactModeLabel.Size = UDim2.fromOffset(btnW, 16)
         contactModeLabel.BackgroundTransparency = 1
-        contactModeLabel.Text = "POINT DE CONTACT"
+        contactModeLabel.Text = "MASQUE UTILISÉ (DÉCOR)"
         contactModeLabel.TextColor3 = C.MUTED_DIM
         contactModeLabel.Font = Enum.Font.Code
         contactModeLabel.TextSize = 11
@@ -4851,20 +4851,23 @@ UI.MainMenu = (function()
         contactModeLabel.ZIndex = 7
         contactModeLabel.Parent = systemsCard
 
-        local modeBtnW = math.floor((btnW - 12) / 3)
+        local modeBtnW = math.floor((btnW - 6) / 2)
         local contactModeButtons = {}
         local CONTACT_MODES = {
-            { id = "foot", label = "PIED · SOUS-SOL" },
-            { id = "hand", label = "MAIN" },
-            { id = "torso", label = "TORSE" },
+            { id = "floor", label = "SOL", row = 1, col = 1 },
+            { id = "wall", label = "MUR", row = 1, col = 2 },
+            { id = "limb", label = "MEMBRE", row = 2, col = 1 },
+            { id = "torso", label = "TORSE", row = 2, col = 2 },
         }
-        for i, modeDef in ipairs(CONTACT_MODES) do
+        for _, modeDef in ipairs(CONTACT_MODES) do
+            local yPos = 504 + (modeDef.row - 1) * 32
+            local xPos = 16 + (modeDef.col - 1) * (modeBtnW + 6)
             local b, bStroke = createButton(
                 systemsCard,
                 "FlingContactMode_" .. modeDef.id,
                 modeDef.label,
-                UDim2.fromOffset(16 + (i - 1) * (modeBtnW + 6), 512),
-                UDim2.fromOffset(modeBtnW, 30),
+                UDim2.fromOffset(xPos, yPos),
+                UDim2.fromOffset(modeBtnW, 28),
                 C.BUTTON,
                 5
             )
@@ -4875,10 +4878,10 @@ UI.MainMenu = (function()
 
         local discreetStatus = Instance.new("TextLabel")
         discreetStatus.Name = "FlingDiscreetStatus"
-        discreetStatus.Position = UDim2.fromOffset(16, 550)
-        discreetStatus.Size = UDim2.fromOffset(btnW, 44)
+        discreetStatus.Position = UDim2.fromOffset(16, 570)
+        discreetStatus.Size = UDim2.fromOffset(btnW, 46)
         discreetStatus.BackgroundTransparency = 1
-        discreetStatus.Text = "Activé · pied au contact, corps sous le sol"
+        discreetStatus.Text = "Sol mesuré au raycast · jambe au ras du plancher, corps dessous"
         discreetStatus.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         discreetStatus.Font = Enum.Font.Code
         discreetStatus.TextSize = 11
@@ -4891,15 +4894,18 @@ UI.MainMenu = (function()
         local function currentFlingMode()
             local flingMod = Modules and Modules.Fling
             if flingMod and flingMod.GetDiscreetContactMode then
-                return flingMod.GetDiscreetContactMode()
+                local m = flingMod.GetDiscreetContactMode()
+                if m == "foot" or m == "hand" then return "limb" end
+                return m
             end
-            return "foot"
+            return "floor"
         end
 
         local MODE_DESCRIPTIONS = {
-            foot = "Activé · pied au contact, corps sous le sol",
-            hand = "Activé · main au contact, corps debout",
-            torso = "Activé · corps entier (le plus repérable)",
+            floor = "Sol mesuré au raycast · jambe au ras du plancher, corps dessous",
+            wall = "Mur le plus proche · corps couché derrière, jambe qui traverse",
+            limb = "Sans décor (cible en vol) · corps retourné dans le vide",
+            torso = "Corps entier à l'air libre · le plus repérable",
         }
 
         local function refreshDiscreetUI()
@@ -4924,13 +4930,13 @@ UI.MainMenu = (function()
                 setBaseStrokeTrans(entry.stroke, sel and 0.10 or 0.26)
             end
 
-            local desc = MODE_DESCRIPTIONS[mode] or MODE_DESCRIPTIONS.foot
+            local desc = MODE_DESCRIPTIONS[mode] or MODE_DESCRIPTIONS.floor
             if not enabled then
                 discreetStatus.Text = "Désactivé · balayage complet (le plus visible)"
                 discreetStatus.TextColor3 = Color3.fromRGB(245, 175, 90)
             else
                 discreetStatus.Text = desc
-                discreetStatus.TextColor3 = (mode == "torso")
+                discreetStatus.TextColor3 = (mode == "torso" or mode == "limb")
                     and Color3.fromRGB(245, 175, 90)
                     or C.ELECTRIC_VIOLET_SOFT
             end
@@ -4943,7 +4949,7 @@ UI.MainMenu = (function()
                 flingMod.SetDiscreetContactMode(id)
                 refreshDiscreetUI()
                 Core.Diagnostics.Info("UI.MainMenu", "FLING_CONTACT_MODE", "[FLING] point de contact = " .. tostring(id))
-                UI.Feedback.CyberFeedback("uiClick", "CONTACT : " .. string.upper(id), C.ELECTRIC_VIOLET, 0.14)
+                UI.Feedback.CyberFeedback("uiClick", "MASQUE : " .. string.upper(id), C.ELECTRIC_VIOLET, 0.14)
             end)
         end
 
@@ -15085,13 +15091,21 @@ Modules.Fling = (function()
     -- cible sans jamais la toucher (cas des cibles tres rapides). La zone de
     -- contact d'un personnage fait ~2 studs de rayon.
     local DISCREET_MAX_LEAD = 1.5
+    -- Portee utile d'un membre depuis le root (~2.5 studs). Un mur plus loin
+    -- que cela ne peut pas servir de masque : la jambe n'atteindrait jamais
+    -- la cible, on retombe donc sur le masque du sol.
+    local DISCREET_LIMB_REACH = 2.2
     -- MODE DE CONTACT : quelle partie du corps touche la cible.
-    --  "foot"  (defaut) : pied au contact, corps retourne -> torse, tete et
-    --                     pseudo disparaissent SOUS le sol. Seule une jambe
-    --                     depasse, dans le corps de la cible.
-    --  "hand"           : main au contact, corps debout (moins camoufle).
+    --  "floor" (defaut) : le SOL sert de masque. Un raycast mesure la surface
+    --                     sous la cible, le pied affleure au ras du sol dans
+    --                     ses jambes et tout le corps reste SOUS le plan du
+    --                     plancher : aucune silhouette identifiable.
+    --  "wall"           : un MUR sert de masque. Le corps est couche derriere
+    --                     le mur le plus proche, seule une jambe le traverse.
+    --  "limb"           : pied au contact, corps retourne dans le vide (pas de
+    --                     decor a disposition : cible en vol).
     --  "torso"          : ancien comportement (tout le corps expose).
-    local discreetContactMode = "foot"
+    local discreetContactMode = "floor"
     local savedCamera = nil
 
     function Mod.SetDiscreetEnabled(enabled)
@@ -15115,8 +15129,10 @@ Modules.Fling = (function()
 
     function Mod.SetDiscreetContactMode(mode)
         local m = tostring(mode or ""):lower()
-        if m ~= "foot" and m ~= "hand" and m ~= "torso" then
-            m = "foot"
+        -- compatibilite avec les anciens noms
+        if m == "foot" or m == "hand" then m = "limb" end
+        if m ~= "floor" and m ~= "wall" and m ~= "limb" and m ~= "torso" then
+            m = "floor"
         end
         discreetContactMode = m
         return discreetContactMode
@@ -15624,13 +15640,11 @@ Modules.Fling = (function()
             root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
         end
 
-        -- Extremite utilisee comme point de contact. On prend la piece la
-        -- PLUS BASSE du rig (pied / jambe, compatible R6 et R15) pour le mode
-        -- "foot", et une main pour le mode "hand".
-        local function resolveContactLimb(mode)
-            if not character or not character.Parent then return nil, nil end
+        -- Extremite utilisee comme point de contact : la piece la PLUS BASSE
+        -- du rig (pied / jambe, compatible R6 et R15).
+        local function resolveContactLimb()
+            if not character or not character.Parent then return nil end
             local lowestPart, lowestY = nil, math.huge
-            local handPart = nil
             for _, d in ipairs(character:GetDescendants()) do
                 if d:IsA("BasePart") and d.Parent then
                     local okY, y = pcall(function() return d.Position.Y end)
@@ -15638,24 +15652,78 @@ Modules.Fling = (function()
                         lowestY = y
                         lowestPart = d
                     end
-                    if not handPart then
-                        local n = string.lower(d.Name)
-                        if string.find(n, "hand", 1, true) then
-                            handPart = d
-                        end
+                end
+            end
+            return lowestPart
+        end
+
+        -- Parametres de raycast communs : on ignore le personnage local et
+        -- celui de la cible, sinon on mesure notre propre corps.
+        local function buildRaycastParams()
+            local Workspace = ctx.Services.Workspace
+            if not Workspace then return nil, nil end
+            local okNew, params = pcall(function() return RaycastParams.new() end)
+            if not okNew or not params then return nil, Workspace end
+            local okEnum = pcall(function() params.FilterType = Enum.RaycastFilterType.Exclude end)
+            if not okEnum then
+                pcall(function() params.FilterType = Enum.RaycastFilterType.Blacklist end)
+            end
+            local filter = {}
+            if character then table.insert(filter, character) end
+            if targetCharacter then table.insert(filter, targetCharacter) end
+            pcall(function() params.FilterDescendantsInstances = filter end)
+            pcall(function() params.IgnoreWater = true end)
+            return params, Workspace
+        end
+
+        local function safeRaycast(origin, direction, params, Workspace)
+            if not params or not Workspace then return nil end
+            local ok, hit = pcall(function()
+                return Workspace:Raycast(origin, direction, params)
+            end)
+            if ok then return hit end
+            return nil
+        end
+
+        -- Surface sous la cible : renvoie la hauteur du sol + la distance
+        -- verticale a la cible (sert a valider que le sol est sous elle).
+        local function measureFloorAt(pos)
+            local params, Workspace = buildRaycastParams()
+            if not params then return nil end
+            local hit = safeRaycast(pos + Vector3.new(0, 6, 0), Vector3.new(0, -24, 0), params, Workspace)
+            if not hit then return nil end
+            local normal = hit.Normal or Vector3.new(0, 1, 0)
+            if normal.Y < 0.5 then return nil end
+            return hit.Position.Y, math.abs(pos.Y - hit.Position.Y)
+        end
+
+        -- Mur le plus proche autour de la cible : renvoie le point d'impact
+        -- et la normale (orientee vers la cible).
+        local function measureWallAt(pos)
+            local params, Workspace = buildRaycastParams()
+            if not params then return nil end
+            local best = nil
+            local bestDist = math.huge
+            for i = 0, 7 do
+                local a = (i / 8) * math.pi * 2
+                local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+                local hit = safeRaycast(pos, dir * 7, params, Workspace)
+                if hit then
+                    local n = hit.Normal or Vector3.zero
+                    local d = (hit.Position - pos).Magnitude
+                    if math.abs(n.Y) < 0.35 and d < bestDist and d > 0.5 then
+                        bestDist = d
+                        best = { position = hit.Position, normal = n, distance = d }
                     end
                 end
             end
-            if mode == "hand" then
-                return handPart or lowestPart, "main"
-            end
-            return lowestPart, "pied"
+            return best
         end
 
-        -- Place l'extremite EXACTEMENT au point de contact demande, puis
-        -- oriente le corps pour que le reste disparaisse dans le decor.
-        -- root = (CFrame du membre voulu) * (offset local membre->root)^-1
-        local function placeLimbAt(limb, aimPos, invert)
+        -- Place le membre EXACTEMENT au point de contact, avec l'orientation
+        -- du corps fournie.
+        --   root = (CFrame du membre voulu) * (offset local membre->root)^-1
+        local function placeBodyAt(limb, contactPoint, bodyRot)
             if not limb or not limb.Parent or not root or not root.Parent then
                 return false
             end
@@ -15663,21 +15731,99 @@ Modules.Fling = (function()
                 return root.CFrame:ToObjectSpace(limb.CFrame)
             end)
             if not okOff or not localOffset then return false end
-
-            local bodyRot = root.CFrame.Rotation
-            if invert then
-                -- Tete en bas : le corps s'etend VERS LE BAS depuis le pied.
-                bodyRot = bodyRot * CFrame.Angles(math.pi, 0, 0)
-            end
-            local desiredLimb = CFrame.new(aimPos) * bodyRot
+            local desiredLimb = CFrame.new(contactPoint) * bodyRot
             local newRoot = desiredLimb * localOffset:Inverse()
-            if invert then
-                -- Enfonce legerement : la cheville passe sous le sol, seule la
-                -- jambe depasse a hauteur du corps de la cible.
-                newRoot = newRoot - Vector3.new(0, 0.6, 0)
-            end
+            if newRoot ~= newRoot then return false end
             setCFrame(newRoot)
             return true
+        end
+
+        -- Rotation "tete en bas" : le corps s'etend vers le BAS depuis le
+        -- pied, donc sous le plan du sol.
+        local function floorBodyRotation()
+            -- Reference STABLE (oldPos) : pendant une rafale le root porte deja
+            -- la rotation retournee, la relire provoquerait un double flip et
+            -- remettrait le corps a l'endroit.
+            local base = oldPos and oldPos.Rotation or root.CFrame.Rotation
+            return base * CFrame.Angles(math.pi, 0, 0)
+        end
+
+        -- Rotation "couche derriere le mur" : l'axe vertical du corps pointe a
+        -- l'oppose de la normale, le corps s'etend donc de l'autre cote.
+        local function wallBodyRotation(normal)
+            local outward = -normal
+            if outward.Magnitude < 0.01 then
+                return floorBodyRotation()
+            end
+            outward = outward.Unit
+            local up = Vector3.new(0, 1, 0)
+            local right = outward:Cross(up)
+            if right.Magnitude < 0.01 then
+                right = Vector3.new(1, 0, 0)
+            end
+            right = right.Unit
+            local fwd = right:Cross(outward).Unit
+            local okMat, mat = pcall(function()
+                return CFrame.fromMatrix(Vector3.zero, right, outward, fwd)
+            end)
+            if okMat and mat then return mat end
+            return floorBodyRotation()
+        end
+
+        -- Retablit CanCollide depuis les valeurs sauvegardees par
+        -- applyLocalCollisionBypass. Reutilisable a chaque rafale, contrairement
+        -- a restoreCollisionState qui vide la table de sauvegarde.
+        local function restoreContactCollision()
+            if not character or not character.Parent then return end
+            for _, part in ipairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    local saved = part:GetAttribute("PC_FlingSavedCanCollide")
+                    if saved ~= nil then
+                        pcall(function() part.CanCollide = saved end)
+                    end
+                end
+            end
+        end
+
+        -- Seul le membre qui touche garde CanCollide : sinon le decor ejecte
+        -- le corps (le serveur le repousse hors du sol) et le trahit.
+        local function setContactCollisionOnly(limb)
+            if not character or not character.Parent then return end
+            for _, part in ipairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    pcall(function() part.CanCollide = (part == limb) end)
+                end
+            end
+        end
+
+        -- Resolution du contact selon le masque choisi. Renvoie
+        -- (pointDeContact, rotationCorps) ou nil si pas de decor exploitable.
+        local function resolveMaskedContact(aimPos)
+            local mode = discreetContactMode
+            if mode == "floor" or mode == "limb" then
+                local floorY, deltaY = measureFloorAt(aimPos)
+                if mode == "floor" and floorY and deltaY and deltaY <= 6 then
+                    -- Pied au ras du sol, dans les jambes de la cible.
+                    return Vector3.new(aimPos.X, floorY + 0.45, aimPos.Z), floorBodyRotation()
+                end
+                -- Pas de sol exploitable (cible en vol) : corps retourne dans
+                -- le vide, le moins exposant disponible.
+                return aimPos - Vector3.new(0, 1.5, 0), floorBodyRotation()
+            elseif mode == "wall" then
+                local wall = measureWallAt(aimPos)
+                if wall and wall.distance and wall.distance <= DISCREET_LIMB_REACH then
+                    -- La normale d'un raycast pointe vers l'origine du rayon,
+                    -- donc vers la cible : +normal = cote cible.
+                    local contact = wall.position + wall.normal * 0.35
+                    return contact, wallBodyRotation(wall.normal)
+                end
+                local floorY, deltaY = measureFloorAt(aimPos)
+                if floorY and deltaY and deltaY <= 6 then
+                    return Vector3.new(aimPos.X, floorY + 0.45, aimPos.Z), floorBodyRotation()
+                end
+                return aimPos - Vector3.new(0, 1.5, 0), floorBodyRotation()
+            end
+            return nil
         end
 
         -- Rafale discrete : N frames de contact d'affilee (assez pour que la
@@ -15692,9 +15838,9 @@ Modules.Fling = (function()
             if not basePart or not basePart.Parent then return nil end
 
             local mode = discreetContactMode
-            local limb, limbLabel = nil, nil
-            if mode == "foot" or mode == "hand" then
-                limb, limbLabel = resolveContactLimb(mode)
+            local limb = nil
+            if mode ~= "torso" then
+                limb = resolveContactLimb()
             end
 
             local minDist = math.huge
@@ -15702,31 +15848,42 @@ Modules.Fling = (function()
                 local aimPos = contactAimPosition(basePart, leadSeconds)
                 if not aimPos then break end
                 local placed = false
-                if limb and limb.Parent and aimPos then
-                    -- Pas de decalage vertical ici : en mode membre, c'est le
-                    -- membre qui touche, pas le torse.
-                    local contactPoint = aimPos
-                    if mode == "foot" then
-                        -- On vise les JAMBES de la cible (~1.8 studs sous le
-                        -- root) : le pied depasse a hauteur de tibia et tout
-                        -- le reste du corps passe sous le plancher.
-                        contactPoint = contactPoint - Vector3.new(0, 1.8, 0)
+
+                if limb and limb.Parent and mode ~= "torso" then
+                    local contactPoint, bodyRot = resolveMaskedContact(aimPos)
+                    if contactPoint and bodyRot then
+                        placed = placeBodyAt(limb, contactPoint, bodyRot)
                     end
-                    placed = placeLimbAt(limb, contactPoint, mode == "foot")
                 end
+
                 if not placed then
                     -- Repli : comportement historique (corps entier).
                     setCFrame(CFrame.new(aimPos) * offset * angles)
+                elseif limb then
+                    -- Le corps est dans le decor : seule l'extremite collisionne,
+                    -- sinon le sol/mur ejecte le personnage et le trahit.
+                    setContactCollisionOnly(limb)
                 end
+
                 pcall(function() root.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7) end)
                 pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
                 root.Velocity = Vector3.new(9e7, 9e8, 9e7)
                 root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
                 task.wait()
                 refreshCameraLock()
+
+                -- Mesure AVANT de quitter la position de contact.
                 if targetRoot and targetRoot.Parent then
                     local d = (root.Position - targetRoot.Position).Magnitude
                     if d < minDist then minDist = d end
+                end
+
+                -- Sortie immediate du volume : on remet la position d'origine
+                -- ET les collisions, sinon le corps sans collision au-dessus du
+                -- vide traverserait le sol pendant l'attente entre rafales.
+                if placed then
+                    setCFrame(oldPos)
+                    restoreContactCollision()
                 end
             end
 
@@ -15806,8 +15963,8 @@ Modules.Fling = (function()
                     hitText, startSpeed))
             end
             ctx.Diag.Info("Fling", "DISCREET_SEQUENCE_DONE", string.format(
-                "[FLING-DISCRET] mode=%s · %d rafale(s) · %d frame(s) · vitesse cible %.0f · %s · oldPos conserve %s",
-                discreetContactMode, pass, contactFrames, startSpeed, hitText,
+                "[FLING-DISCRET] masque=%s · %d rafale(s) · %d frame(s) · vitesse cible %.0f · %s · oldPos conserve %s",
+                tostring(discreetContactMode), pass, contactFrames, startSpeed, hitText,
                 tostring(launched and "(cible projetee)" or "")))
         end
 
