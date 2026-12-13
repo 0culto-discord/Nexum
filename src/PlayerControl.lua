@@ -5071,7 +5071,7 @@ UI.MainMenu = (function()
             playersSearchBar,
             "PlayersSearchClearButton",
             "✕",
-            UDim2.fromOffset(770, 6),
+            UDim2.fromOffset(738, 6),
             UDim2.fromOffset(26, 26),
             C.BUTTON,
             4
@@ -5080,6 +5080,20 @@ UI.MainMenu = (function()
         playersSearchClearBtn.TextColor3 = C.MUTED
         playersSearchClearBtn.Visible = false
         playersSearchClearBtn.ZIndex = 8
+
+        -- FLING TOUS : lance le fling en sequence sur tous les autres joueurs
+        -- (un a la fois, arret auto des qu'une cible est projetee en l'air).
+        local flingAllBtn, flingAllStroke = createButton(
+            playersSearchBar,
+            "FlingAllButton",
+            "TOUS 🔪",
+            UDim2.fromOffset(770, 6),
+            UDim2.fromOffset(66, 26),
+            C.FLING_OFF,
+            4
+        )
+        flingAllBtn.TextSize = 11
+        flingAllBtn.ZIndex = 8
 
         local teleportScroll = Instance.new("ScrollingFrame")
         teleportScroll.Name = "TeleportScroll"
@@ -5125,6 +5139,8 @@ UI.MainMenu = (function()
         elements.playersSearchInput = playersSearchInput
         elements.playersSearchResultLabel = playersSearchResultLabel
         elements.playersSearchClearBtn = playersSearchClearBtn
+        elements.flingAllBtn = flingAllBtn
+        elements.flingAllStroke = flingAllStroke
         elements.teleportScroll = teleportScroll
         elements.teleportLayout = teleportLayout
         elements.playerCountLabel = playerCountLabel
@@ -14610,6 +14626,9 @@ Modules.Fling = (function()
     local flingStopRequested = false
     local flingVelocity = nil
     local flingThread = nil
+    local flingAllActive = false
+    local flingAllThread = nil
+    local flingSuccessSeen = false
     local hasSavedFPDH = false
     local savedFPDH = nil
 
@@ -14626,6 +14645,14 @@ Modules.Fling = (function()
 
     function Mod.Stop()
         if not ctx then return end
+        flingAllActive = false
+        if flingAllThread then
+            local runningAll = coroutine.running()
+            if flingAllThread ~= runningAll then
+                pcall(function() task.cancel(flingAllThread) end)
+            end
+            flingAllThread = nil
+        end
         flingStopRequested = true
         local previousTarget = ctx.State.Get("flingActiveTarget")
         ctx.State.Set("flingActiveTarget", nil)
@@ -14680,6 +14707,33 @@ Modules.Fling = (function()
         if previousTarget then
             ctx.Bus.Emit("PlayerList:SetFlingState", previousTarget, false)
         end
+    end
+
+    local function targetLaunched(targetRootPart, targetHumanoidPart)
+        local part = targetRootPart
+        if not part or not part.Parent then return false end
+        local vel = part.Velocity.Magnitude
+        if vel >= 500 then return true end
+        if targetHumanoidPart and targetHumanoidPart.Parent
+            and targetHumanoidPart:GetState() == Enum.HumanoidStateType.Freefall
+            and vel >= 120 then
+            return true
+        end
+        return false
+    end
+
+    local function waitFlingIdle(deadlineSeconds)
+        local deadline = os.clock() + (deadlineSeconds or 6)
+        while os.clock() < deadline do
+            if flingStopRequested or not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+                return false
+            end
+            if not flingThread and not ctx.State.Get("flingActiveTarget") then
+                return true
+            end
+            task.wait(0.05)
+        end
+        return not flingThread and not ctx.State.Get("flingActiveTarget")
     end
 
     function Mod.StartFling(targetPlayer)
@@ -14837,6 +14891,13 @@ Modules.Fling = (function()
                 if not targetRoot or not targetRoot.Parent then break end
                 if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
                 if targetPlayer.Parent ~= Players then break end
+                -- FLING-AUTO-STOP : cible deja projetee en l'air -> arret immediat
+                -- (la restauration du joueur local suit dans le meme thread).
+                if targetLaunched(targetRoot, targetHumanoid) then
+                    flingSuccessSeen = true
+                    ctx.Diag.Info("Fling", "TARGET_LAUNCHED", "[FLING] cible projetee en l'air -> arret automatique : " .. tostring(targetPlayer.Name))
+                    break
+                end
                 -- NB: pas d'arret sur PV=0 : le mouvement se lance quand meme (OBJECTIF 1).
                 local moveDir = (targetHumanoid and targetHumanoid.MoveDirection) or Vector3.zero
                 local walkSpeed = (targetHumanoid and targetHumanoid.WalkSpeed) or 16
@@ -14945,14 +15006,82 @@ Modules.Fling = (function()
                 ctx.State.Set("flingActiveTarget", nil)
                 ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
             end
+            if flingSuccessSeen then
+                ctx.Diag.Info("Fling", "SEQUENCE_DONE", "[FLING] projection reussie, restauration terminee : " .. tostring(targetPlayer.Name))
+                flingSuccessSeen = false
+            end
             flingStopRequested = false
             flingThread = nil
         end)
     end
 
+    function Mod.ToggleAll()
+        if not ctx then return end
+        if flingAllActive then
+            Mod.Stop()
+            UI.Feedback.CyberFeedback("targetAction", "FLING TOUS ARRÊTÉ", Color3.fromRGB(255, 75, 100), 0.18)
+            return
+        end
+        local Players = ctx.Services.Players
+        local lp = ctx.Env.LocalPlayer
+        if not Players or not lp then return end
+        local targets = {}
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= lp and pl.Parent == Players then
+                table.insert(targets, pl)
+            end
+        end
+        if #targets == 0 then
+            UI.Feedback.CyberFeedback("targetAction", "AUCUNE CIBLE", Color3.fromRGB(245, 130, 90), 0.18)
+            return
+        end
+        flingAllActive = true
+        UI.Feedback.CyberFeedback("targetAction", "FLING TOUS : " .. tostring(#targets) .. " JOUEUR(S)", Color3.fromRGB(255, 75, 100), 0.18)
+        ctx.Diag.Info("Fling", "ALL_START", "[FLING-TOUS] demarrage sequentiel sur " .. tostring(#targets) .. " cible(s)")
+        flingAllThread = Core.Runtime.Spawn(function()
+            local done, launched = 0, 0
+            for _, targetPlayer in ipairs(targets) do
+                if not flingAllActive or flingStopRequested or not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+                    break
+                end
+                local stillThere = targetPlayer.Parent == Players
+                local char = stillThere and targetPlayer.Character or nil
+                local hasPart = false
+                if char then
+                    for _, d in ipairs(char:GetDescendants()) do
+                        if d:IsA("BasePart") then hasPart = true break end
+                    end
+                end
+                if stillThere and hasPart then
+                    flingSuccessSeen = false
+                    ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, true)
+                    Mod.StartFling(targetPlayer)
+                    done += 1
+                    if waitFlingIdle(8) and flingSuccessSeen then
+                        launched += 1
+                    end
+                    flingSuccessSeen = false
+                    task.wait(0.15)
+                end
+            end
+            flingAllActive = false
+            flingAllThread = nil
+            if ctx and Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+                ctx.Diag.Info("Fling", "ALL_DONE", string.format("[FLING-TOUS] termine : %d tentee(s), %d projetee(s)", done, launched))
+                UI.Feedback.CyberFeedback("targetAction", string.format("FLING TOUS TERMINÉ · %d/%d PROJETÉ(S)", launched, done), Color3.fromRGB(255, 75, 100), 0.18)
+            end
+        end)
+    end
+
     function Mod.Toggle(targetPlayer)
         local activeTarget = ctx.State.Get("flingActiveTarget")
+        if flingAllActive then
+            -- Un clic KILL pendant le mode "tous" arrete tout.
+            Mod.Stop()
+            return
+        end
         if activeTarget == targetPlayer and not flingStopRequested then
+            -- Re-appui sur le meme bouton KILL = arret immediat du fling.
             Mod.Stop()
             ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
             UI.Feedback.CyberFeedback("targetAction", "FLING ARRÊTÉ : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
@@ -15003,6 +15132,7 @@ Modules.Fling = (function()
             active = t ~= nil,
             target = t and t.Name or nil,
             stopRequested = flingStopRequested,
+            allActive = flingAllActive,
         }
     end
 
@@ -15950,6 +16080,19 @@ Modules.PlayerList = (function()
                 break
             end
         end
+        -- Bouton TOUS : reflete l'etat du mode sequentiel.
+        local elF = UI.MainMenu.GetElements()
+        local flingMod = ctx.GetModule("Fling")
+        local allOn = flingMod and flingMod.GetStatus and flingMod.GetStatus().allActive or false
+        if elF.flingAllBtn then
+            local col = allOn and C.FLING_ON or C.FLING_OFF
+            elF.flingAllBtn.BackgroundColor3 = col
+            elF.flingAllBtn:SetAttribute("BaseColor", col)
+            elF.flingAllBtn.Text = allOn and "ARRÊT" or "TOUS 🔪"
+            if elF.flingAllStroke then
+                elF.flingAllStroke.Color = allOn and C.ELECTRIC_VIOLET or C.BORDER
+            end
+        end
     end
 
     local function createRow(targetPlayer)
@@ -16322,6 +16465,17 @@ Modules.PlayerList = (function()
                     el.playersSearchInput.Text = ""
                 end
                 applySearchFilter()
+            end)
+        end
+        if el.flingAllBtn then
+            ctx.Diag.SafeConnect(ctx.Maid, el.flingAllBtn.MouseButton1Click, "PlayerList", "FlingAllClick", function()
+                local fling = ctx.GetModule("Fling")
+                if fling and fling.ToggleAll then
+                    ctx.Diag.Warn("Fling", "ALL_ATTEMPT", "[OBJECTIF1] bouton TOUS presse -> fling sequentiel sur tous les joueurs")
+                    fling.ToggleAll()
+                else
+                    ctx.Diag.Warn("PlayerList", "CARD_FLING_ALL_NO_MODULE", "[OBJECTIF1] bouton TOUS presse mais module Fling indisponible")
+                end
             end)
         end
         if el.spyPerspFirstBtn then
