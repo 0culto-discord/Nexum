@@ -1,8 +1,6 @@
 <div align="center">
 
-# ULTIMATE MENU
-
-**LUAU**
+# ⟐ ULTIMATE MENU ⟐
 
 [🇬🇧 English documentation](#-english) · [🇫🇷 Documentation française](#-français)
 
