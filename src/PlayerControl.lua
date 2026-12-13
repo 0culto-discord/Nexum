@@ -4977,7 +4977,7 @@ UI.MainMenu = (function()
         legend.Position = UDim2.fromOffset(18, 64)
         legend.Size = UDim2.fromOffset(767, 16)
         legend.BackgroundTransparency = 1
-        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = Fling (visée prédite)  ·  Miniatures toujours en 1re pers."
+        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = fling continu, re-appui = arrêt  ·  Miniatures toujours en 1re pers."
         legend.TextColor3 = C.MUTED_DIM
         legend.Font = Enum.Font.Gotham
         legend.TextSize = 11
@@ -15416,6 +15416,22 @@ Modules.Fling = (function()
             return estimateTargetVelocity()
         end
 
+        -- Orientation de la cible : direction de marche si elle existe, sinon
+        -- le regard. Utile quand la vitesse repliquee est trop faible pour
+        -- etre exploitable (strafe, correction serveur, animation).
+        local function estimateTargetOrientation()
+            local dir = Vector3.zero
+            if targetHumanoid and targetHumanoid.Parent then
+                pcall(function() dir = targetHumanoid.MoveDirection end)
+            end
+            if dir.Magnitude < 0.1 and targetRoot and targetRoot.Parent then
+                local ok, look = pcall(function() return targetRoot.CFrame.LookVector end)
+                if ok and look then dir = Vector3.new(look.X, 0, look.Z) end
+            end
+            if dir.Magnitude < 0.05 then return nil end
+            return dir.Unit
+        end
+
         -- Position de contact visee : prediction a l'instant ou le serveur
         -- traitera la position (latence aller + une frame + marge).
         local function contactAimPosition(basePart, extraLead)
@@ -15430,6 +15446,35 @@ Modules.Fling = (function()
             local vel = estimateTargetVelocity()
             local acc = estimateTargetAccel()
             local lead = vel * horizon + acc * (0.5 * horizon * horizon)
+
+            local orient = estimateTargetOrientation()
+
+            -- 1) Repli ORIENTATION : la cible avance mais sa vitesse repliquee
+            -- ne le montre pas encore (strafe, correction serveur, animation).
+            -- On projette alors sa direction de marche a sa vitesse de marche.
+            if vel.Magnitude < 2 and orient then
+                local walkSpeed = 16
+                if targetHumanoid and targetHumanoid.Parent then
+                    pcall(function() walkSpeed = targetHumanoid.WalkSpeed end)
+                end
+                if type(walkSpeed) ~= "number" or walkSpeed <= 0 then walkSpeed = 16 end
+                lead = lead + orient * (walkSpeed * horizon)
+            end
+
+            -- 2) COURBE : si l'orientation s'ecarte nettement de la vitesse, la
+            -- trajectoire s'incurve. On ajoute une composante laterale dans le
+            -- sens du virage, plafonnee pour ne jamais depasser la cible.
+            if orient and vel.Magnitude >= 2 then
+                local dot = vel.Unit:Dot(orient)
+                if dot == dot and dot < 0.92 then
+                    local side = vel.Unit:Cross(orient)
+                    if side.Magnitude > 0.05 then
+                        local turnAmount = math.clamp(1 - dot, 0, 1)
+                        lead = lead + side.Unit * (vel.Magnitude * horizon * 0.30 * turnAmount)
+                    end
+                end
+            end
+
             local mag = lead.Magnitude
             if mag ~= mag then lead = Vector3.zero end
             if mag > FLING_LEAD_MAX then
@@ -15485,9 +15530,12 @@ Modules.Fling = (function()
         -- ==================================================================
         local FLING_STRIKE_FRAMES = 2      -- tenue du contact (replication)
         local FLING_REST_FRAMES = 1        -- retour oldPos entre deux frappes
-        local FLING_PASS_MAX = 3
-        local FLING_TIME_BUDGET = 1.6
         local FLING_LEAD_STEPS = { 0, 0.04, 0.09 }
+        -- Boucle CONTINUE : pas de plafond de passes. La salve ne s'arrete que
+        -- sur envol de la cible ou sur re-appui du bouton (Mod.Stop).
+        local FLING_LOG_EVERY = 12         -- diagnostic periodique (passes)
+        local FLING_PAUSE_EVERY = 8        -- respiration entre deux passes
+        local FLING_PAUSE_SECONDS = 0.03
 
         -- Decalage = direction dans laquelle la cible part. Spin = rotation
         -- appliquee au corps au contact.
@@ -15554,14 +15602,15 @@ Modules.Fling = (function()
             local startSpeed = targetVelocityVector().Magnitude
             local leadText = 0
 
-            while pass < FLING_PASS_MAX do
+            -- Tant que le bouton n'est pas re-appuye et que la cible tient
+            -- debout, on continue : 1, 2, 3... autant de passes qu'il faut.
+            while not flingStopRequested do
                 pass += 1
                 for _, pose in ipairs(FLING_POSES) do
                     if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
                     if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
                     if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
                     if targetPlayer.Parent ~= Players then break end
-                    if (os.clock() - startedAt) > FLING_TIME_BUDGET then break end
 
                     if targetLaunched(targetRoot, targetHumanoid) then
                         launched = true
@@ -15580,7 +15629,20 @@ Modules.Fling = (function()
                     end
                 end
                 if launched or flingStopRequested then break end
-                if (os.clock() - startedAt) > FLING_TIME_BUDGET then break end
+
+                -- Diagnostic periodique : la salve dure tant qu'il faut, donc on
+                -- trace son avancement pour pouvoir regler la prediction.
+                if pass % FLING_LOG_EVERY == 0 then
+                    ctx.Diag.Info("Fling", "NORMAL_LONGRUN", string.format(
+                        "[FLING-NORMAL] toujours en cours · %d passe(s) · %d frappe(s) · %.1f s · cible %s",
+                        pass, strikes, os.clock() - startedAt, tostring(targetPlayer.Name)))
+                end
+
+                -- Petite respiration de temps en temps : laisse la reconciliation
+                -- serveur arriver sans relacher la pression.
+                if pass % FLING_PAUSE_EVERY == 0 then
+                    task.wait(FLING_PAUSE_SECONDS)
+                end
             end
 
             -- Log de prediction : ce qui a ete vise et avec quelle avance.
@@ -15670,12 +15732,16 @@ Modules.Fling = (function()
     function Mod.Toggle(targetPlayer)
         local activeTarget = ctx.State.Get("flingActiveTarget")
         if activeTarget == targetPlayer then
-            UI.Feedback.CyberFeedback("targetAction", "SALVE DÉJÀ EN COURS", Color3.fromRGB(245, 175, 90), 0.12)
+            -- RE-APPUI sur la meme cible = ARRET IMMEDIAT + retour a oldPos.
+            -- C'est le seul arret manuel : sinon la salve tourne jusqu'a
+            -- l'envol de la cible.
+            Mod.Stop()
+            ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
+            UI.Feedback.CyberFeedback("targetAction", "FLING ARRÊTÉ · RETOUR POSITION", Color3.fromRGB(255, 75, 100), 0.18)
             return
         end
 
-        -- Nouvelle cible : on abandonne proprement la precedente (ce n'est pas
-        -- un arret manuel, c'est un changement de cible).
+        -- Nouvelle cible : on abandonne proprement la precedente.
         if activeTarget and activeTarget ~= targetPlayer then
             local previous = activeTarget
             Mod.Stop()
@@ -15685,7 +15751,7 @@ Modules.Fling = (function()
         end
 
         ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, true)
-        UI.Feedback.CyberFeedback("targetAction", "TIR : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
+        UI.Feedback.CyberFeedback("targetAction", "FLING : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
         Mod.StartFling(targetPlayer)
     end
 
