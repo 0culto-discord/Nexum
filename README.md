@@ -7,7 +7,7 @@
 *Interface Roblox organisée autour d'un runtime, d'une couche UI et de modules enregistrés.*
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/SOURCE-PLAYERCONTROL.LUA-6D5BD0?style=for-the-badge" alt="Main source">
+<img src="https://img.shields.io/badge/SOURCE-ULTIMATEMENU.LUA-6D5BD0?style=for-the-badge" alt="Main source">
 <img src="https://img.shields.io/badge/BUILD-3.4.0--surveillance--v8-5141A8?style=for-the-badge" alt="Build identifier">
 
 [Présentation](#présentation) · [Interface](#interface) · [Modules](#modules-enregistrés) · [Architecture](#architecture) · [Raccourcis](#raccourcis-déclarés-dans-le-code) · [Limites](#conditions-et-limites)
@@ -16,9 +16,23 @@
 
 ---
 
+## Chargement dans un executor externe
+
+Pour charger **UltimateMenu** dans une expérience Roblox, ouvre ton executor externe et exécute la commande suivante :
+
+```lua
+--[[
+    https://github.com/0culto-discord/UltimateMenu/blob/main/src/UltimateMenu.lua
+]]
+
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/UltimateMenu.lua"))()
+```
+
+Cette commande récupère le fichier `src/UltimateMenu.lua` depuis la branche `main`, puis l'exécute dans l'environnement de l'executor. Elle nécessite que celui-ci prenne en charge `game:HttpGet` et `loadstring`. N'exécute le script que dans une expérience que tu possèdes ou pour laquelle tu as une autorisation explicite.
+
 ## Présentation
 
-**UltimateMenu** est un projet LuaU dont le point d'entrée est le fichier [`src/PlayerControl.lua`](src/PlayerControl.lua).
+**UltimateMenu** est un projet LuaU dont le point d'entrée est le fichier [`src/UltimateMenu.lua`](src/UltimateMenu.lua).
 
 Le fichier source définit une application structurée en trois ensembles :
 
@@ -203,7 +217,7 @@ Les observations faites côté client ne remplacent pas une validation côté se
 <div align="center">
 
 **ULTIMATE MENU**  
-<sub>Documentation établie à partir de la lecture de <code>src/PlayerControl.lua</code>.</sub>
+<sub>Documentation établie à partir de la lecture de <code>src/UltimateMenu.lua</code>.</sub>
 
 <sub>Les descriptions indiquent ce que le code déclare ou tente de réaliser, pas une certification de fonctionnement.</sub>
 
