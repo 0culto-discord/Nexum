@@ -7,9 +7,9 @@
 
     IDENTITE DE CETTE BUILD
       Nom          : NEXUM
-      Version      : 3.5.3          (SemVer : MAJOR.MINOR.PATCH)
+      Version      : 3.6.0          (SemVer : MAJOR.MINOR.PATCH)
       Canal        : surveillance
-      BuildSignature : NEXUM_3_5_3_SURVEILLANCE_V12
+      BuildSignature : NEXUM_3_6_0_SURVEILLANCE_V13
       Date de build  : 2026-12-13
       RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
 
@@ -65,6 +65,32 @@ Convention : MAJOR = rupture architecturale ou de compatibilite,
              MINOR = fonctionnalite significative retrocompatible,
              PATCH = correction / optimisation / ajustement.
 Chaque build change Version ET BuildSignature ensemble.
+
+[3.6.0] 2026-12-13 — Refonte architecturale progressive (Phase 3/4, retrocompatible)
+  Objectif : rendre l'ajout de modules simple et sure, sans regression.
+  Aucune fonctionnalite supprimee ; signatures publiques conservees.
+  - ModuleManager : meta.contract {hasInit,hasStart,hasStop,hasDestroy,
+    hasUpdate,hasGetStatus,hasGetDiagnostics} trace a l'enregistrement ;
+    nouvelles lectures sans effet de bord GetMeta / GetContract /
+    GetRegisteredNames / GetDiagnostics. ctx.GetModuleContract expose
+    l'etat+dependances d'un module pair. Avertissement CONTRACT_INCOMPLETE
+    si Init/Start absent (accepte, outils statiques possibles).
+  - Core.Config.Validate() : validation non bloquante (tables cles,
+    nombres Flight/Diagnostics, MinSpeed<MaxSpeed, couleurs UI). Appelee
+    au Boot ; issues journalisees en WARN, jamais de correction silencieuse.
+  - Core.EventBus : anti-doublon (meme module+callback+evenement ignore),
+    UnsubscribeModule(moduleName) cleanup cible, GetDiagnostics().
+    Providers diagnostics `modules` et `eventbus` ajoutes au Boot.
+  - UI.MainMenu : acces modules directs (Modules.X) migres vers
+    Core.ModuleManager.GetModule("X") (ChatSender, CheatDetector,
+    Spectate, PlayerList) — un module FAULTED n'est plus expose a l'UI.
+  - Tests : tools/test-refonte.sh (18 verifications sur le vrai fichier :
+    Config.Validate nominal + cas negatif, presence des APIs Manager,
+    EventBus reel anti-doublon/Unsubscribe). Compilation Luau OK ;
+    inventaire 23 modules / 6 sections / F1-F8 inchanges.
+  - Limites conservees : monofichier autonome (pas de require externe),
+    UI.MainMenu reste un gros composant (~5,5k lignes) decoupe en builders
+    de sections ; replication serveur toujours LOCAL_ONLY ou declaree.
 
 [3.5.3] 2026-12-13 — Correction du sens du roulis lateral
   Symptome (constate en jeu) : D inclinait a gauche, Q/A inclinait a droite.
@@ -223,9 +249,9 @@ Chaque build change Version ET BuildSignature ensemble.
 -- Historique complet : section CHANGELOG en tete de fichier.
 -- ============================================================================
 local App = {
-    Version = "3.5.3",
+    Version = "3.6.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_5_3_SURVEILLANCE_V12",
+    BuildSignature = "NEXUM_3_6_0_SURVEILLANCE_V13",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -1081,6 +1107,40 @@ Core.Config = {
     },
 }
 
+-- Validation additive (Phase 3) : ne modifie aucune valeur, rapporte seulement.
+-- Appeler Core.Config.Validate() au Boot pour tracer les cles absentes/invalides.
+function Core.Config.Validate()
+    local issues = {}
+    local function needNumber(path, tbl, key)
+        local v = tbl and tbl[key]
+        if type(v) ~= "number" then issues[#issues + 1] = path .. "." .. key .. " absent ou non-numerique" end
+    end
+    local function needTable(path, tbl, key)
+        if type(tbl and tbl[key]) ~= "table" then issues[#issues + 1] = path .. "." .. key .. " absent/non-table" end
+    end
+    local C = Core.Config
+    needTable("Config", C, "UI"); needTable("Config.UI", C.UI, "Colors")
+    needTable("Config", C, "Sounds"); needTable("Config", C, "Diagnostics")
+    needTable("Config", C, "InitialStates"); needTable("Config", C, "Flight")
+    if type(C.Flight) == "table" then
+        needNumber("Config.Flight", C.Flight, "MinSpeed"); needNumber("Config.Flight", C.Flight, "MaxSpeed")
+        needNumber("Config.Flight", C.Flight, "BankAmplitudeMaxDeg"); needNumber("Config.Flight", C.Flight, "BankReturnRate")
+        if type(C.Flight.MinSpeed) == "number" and type(C.Flight.MaxSpeed) == "number" and C.Flight.MinSpeed >= C.Flight.MaxSpeed then
+            issues[#issues + 1] = "Config.Flight.MinSpeed >= MaxSpeed"
+        end
+    end
+    if type(C.Diagnostics) == "table" then
+        needNumber("Config.Diagnostics", C.Diagnostics, "MaxLogEntries")
+        needNumber("Config.Diagnostics", C.Diagnostics, "MaxErrorEntries")
+    end
+    if type(C.UI) == "table" and type(C.UI.Colors) == "table" then
+        for _, k in ipairs({ "PANEL", "SURFACE", "WHITE", "MUTED", "BORDER", "BUTTON" }) do
+            if C.UI.Colors[k] == nil then issues[#issues + 1] = "Config.UI.Colors." .. k .. " manquant" end
+        end
+    end
+    return #issues == 0, issues
+end
+
 -- ============================================================================
 -- 02 | CORE.ENVIRONMENT : DÉTECTION ENVIRONNEMENT, SERVICES & CAPACITÉS
 -- ============================================================================
@@ -1780,6 +1840,19 @@ Core.EventBus = (function()
             return function() end
         end
 
+        -- Anti-doublon : meme module + meme callback sur meme evenement.
+        local bucket0 = listeners[eventName]
+        if bucket0 then
+            for _, e in pairs(bucket0) do
+                if e.module == (moduleName or "Unknown") and e.callback == callback then
+                    Core.Diagnostics.Warn("EventBus", "DUPLICATE_SUB",
+                        "Abonnement en double ignore: " .. eventName .. " (" .. tostring(moduleName) .. ")")
+                    -- retourne un no-op : l'abonnement original reste proprietaire
+                    return function() end
+                end
+            end
+        end
+
         nextListenerId += 1
         local id = nextListenerId
         if not listeners[eventName] then
@@ -1834,6 +1907,33 @@ Core.EventBus = (function()
 
     function Bus.Clear()
         table.clear(listeners)
+    end
+
+    -- Retire tous les abonnements d'un module (cleanup cible, sans toucher aux autres).
+    function Bus.UnsubscribeModule(moduleName)
+        if type(moduleName) ~= "string" then return 0 end
+        local removed = 0
+        for eventName, bucket in pairs(listeners) do
+            for id, e in pairs(bucket) do
+                if e.module == moduleName then
+                    bucket[id] = nil
+                    removed += 1
+                end
+            end
+            if not next(bucket) then listeners[eventName] = nil end
+        end
+        return removed
+    end
+
+    function Bus.GetDiagnostics()
+        local events, total = {}, 0
+        for eventName, bucket in pairs(listeners) do
+            local n = 0
+            for _ in pairs(bucket) do n += 1 end
+            events[eventName] = n
+            total += n
+        end
+        return { totalSubscriptions = total, events = events }
     end
 
     return Bus
@@ -2238,6 +2338,21 @@ Core.ModuleManager = (function()
             lastError = nil,
             maid = Core.ResourceManager.CreateMaid(name),
         }
+        meta.contract = {
+            hasInit = type(moduleObj.Init) == "function",
+            hasStart = type(moduleObj.Start) == "function",
+            hasStop = type(moduleObj.Stop) == "function",
+            hasDestroy = type(moduleObj.Destroy) == "function",
+            hasUpdate = type(moduleObj.Update) == "function",
+            hasGetStatus = type(moduleObj.GetStatus) == "function",
+            hasGetDiagnostics = type(moduleObj.GetDiagnostics) == "function",
+        }
+        -- Contrat optionnel : un module sans Init/Start est accepte, mais
+        -- l'absence est tracee pour faciliter le diagnostic.
+        if not meta.contract.hasInit or not meta.contract.hasStart then
+            Core.Diagnostics.Warn(name, "CONTRACT_INCOMPLETE",
+                "Module sans Init et/ou Start (accorde, outils statiques possibles)")
+        end
         registered[name] = meta
         table.insert(initOrder, name)
         Core.Diagnostics.RegisterModuleMeta(name, meta)
@@ -2293,6 +2408,18 @@ Core.ModuleManager = (function()
             IsModuleHealthy = function(targetName)
                 local m = registered[targetName]
                 return m ~= nil and m.state ~= Manager.State.FAULTED and m.state ~= Manager.State.DESTROYED
+            end,
+            GetModuleContract = function(targetName)
+                local m = registered[targetName] or faultedRegistry[targetName]
+                if not m then return nil end
+                return {
+                    name = m.name, state = m.state,
+                    dependencies = m.dependencies,
+                    optionalDependencies = m.optionalDependencies,
+                    requiredServices = m.requiredServices,
+                    autoStart = m.autoStart, contract = m.contract,
+                    missingDependencies = m.missingDependencies,
+                }
             end,
         }
     end
@@ -2593,6 +2720,56 @@ Core.ModuleManager = (function()
             return nil
         end
         return meta.instance
+    end
+
+    function Manager.GetMeta(name)
+        return registered[name] or faultedRegistry[name]
+    end
+
+    function Manager.GetRegisteredNames()
+        local out = {}
+        for _, n in ipairs(initOrder) do out[#out + 1] = n end
+        return out
+    end
+
+    -- Apercu contrat + etat pour diagnostics ; sans effet de bord.
+    function Manager.GetContract(name)
+        local m = Manager.GetMeta(name)
+        if not m then return nil end
+        return {
+            name = m.name,
+            state = m.state,
+            dependencies = m.dependencies,
+            optionalDependencies = m.optionalDependencies,
+            requiredServices = m.requiredServices,
+            autoStart = m.autoStart,
+            missingDependencies = m.missingDependencies,
+            missingOptionalDependencies = m.missingOptionalDependencies,
+            initSuccess = m.initSuccess,
+            lastError = m.lastError,
+            errorCount = m.errorCount,
+            contract = m.contract,
+        }
+    end
+
+    function Manager.GetDiagnostics()
+        local modules = {}
+        for _, n in ipairs(initOrder) do
+            local c = Manager.GetContract(n)
+            if c then modules[#modules + 1] = c end
+        end
+        local faulted = {}
+        for n, m in pairs(faultedRegistry) do
+            faulted[#faulted + 1] = { name = n, state = m.state, lastError = m.lastError }
+        end
+        return {
+            registeredCount = #initOrder,
+            faultedCount = #faulted,
+            order = Manager.GetRegisteredNames(),
+            modules = modules,
+            faulted = faulted,
+            hasFaulted = Manager.HasFaultedModules(),
+        }
     end
 
     return Manager
@@ -6601,7 +6778,7 @@ UI.MainMenu = (function()
                 chatToolsStatus.TextColor3 = Color3.fromRGB(245, 175, 90)
                 return false
             end
-            local chatMod = Modules and Modules.ChatSender
+            local chatMod = Core.ModuleManager.GetModule("ChatSender")
             if not chatMod or not chatMod.SendMessage then
                 Core.Diagnostics.Warn("UI.MainMenu", "CHAT_TOOLS_NO_MODULE", "[TCHAT] module ChatSender indisponible")
                 chatToolsStatus.Text = "Module ChatSender indisponible."
@@ -7074,7 +7251,7 @@ UI.MainMenu = (function()
         end
 
         if scanActiveTabId == "cheats" then
-            local cd = Modules and Modules.CheatDetector
+            local cd = Core.ModuleManager.GetModule("CheatDetector")
             local snap = (cd and cd.GetSnapshot) and cd.GetSnapshot() or {
                 running = false,
                 suspectCount = 0,
@@ -7194,7 +7371,7 @@ UI.MainMenu = (function()
                 )
                 clearBtn.TextSize = 12
                 Core.Diagnostics.SafeConnect(cheatMaid, clearBtn.MouseButton1Click, "UI.MainMenu", "CheatClearHist", function()
-                    local cdLive = Modules and Modules.CheatDetector
+                    local cdLive = Core.ModuleManager.GetModule("CheatDetector")
                     if cdLive and cdLive.ResetHistory then
                         cdLive.ResetHistory()
                         table.clear(cheatExpandedUserIds)
@@ -7290,14 +7467,14 @@ UI.MainMenu = (function()
                 spyStopBtn.ZIndex = 10
 
                 Core.Diagnostics.SafeConnect(cheatMaid, spyPersp1Btn.MouseButton1Click, "UI.MainMenu", "ScanSpyPersp1", function()
-                    local sp = Modules and Modules.Spectate
+                    local sp = Core.ModuleManager.GetModule("Spectate")
                     if sp and sp.SetCameraMode then
                         sp.SetCameraMode("first_person")
                     end
                     Menu.RefreshCheatDetectorView()
                 end)
                 Core.Diagnostics.SafeConnect(cheatMaid, spyPersp3Btn.MouseButton1Click, "UI.MainMenu", "ScanSpyPersp3", function()
-                    local sp = Modules and Modules.Spectate
+                    local sp = Core.ModuleManager.GetModule("Spectate")
                     if sp and sp.SetCameraMode then
                         sp.SetCameraMode("third_person")
                     end
@@ -7305,11 +7482,12 @@ UI.MainMenu = (function()
                 end)
                 Core.Diagnostics.SafeConnect(cheatMaid, spyStopBtn.MouseButton1Click, "UI.MainMenu", "ScanSpyStop", function()
                     if spyStopBtn:GetAttribute("Disabled") == true then return end
-                    local pl = Modules and Modules.PlayerList
+                    local pl = Core.ModuleManager.GetModule("PlayerList")
+                    local sp = Core.ModuleManager.GetModule("Spectate")
                     if pl and pl.ExitSpyMode then
                         pl.ExitSpyMode()
-                    elseif Modules and Modules.Spectate and Modules.Spectate.Stop then
-                        Modules.Spectate.Stop()
+                    elseif sp and sp.Stop then
+                        sp.Stop()
                     end
                     Menu.RefreshCheatDetectorView()
                 end)
@@ -7372,7 +7550,7 @@ UI.MainMenu = (function()
             local isSpyActive = (liveSpyPlayer ~= nil) and (not PlayersSvc or liveSpyPlayer.Parent == PlayersSvc)
             local currentSpyUid = isSpyActive and (liveSpyPlayer.UserId or activeSpyUid) or nil
             local currentSelectedUid = Core.StateStore.Get("selectedUserId")
-            local spyMod = Modules and Modules.Spectate
+            local spyMod = Core.ModuleManager.GetModule("Spectate")
             local camMode = (spyMod and spyMod.GetCameraMode and spyMod.GetCameraMode())
                 or Core.StateStore.Get("spyCameraMode")
                 or "third_person"
@@ -7558,7 +7736,7 @@ UI.MainMenu = (function()
                     cheatPoolState.cardsByUserId[uid] = cardObj
 
                     Core.Diagnostics.SafeConnect(cMaid, selectBtn.MouseButton1Click, "UI.MainMenu", "SuspectSelect_" .. tostring(uid), function()
-                        local pl = Modules and Modules.PlayerList
+                        local pl = Core.ModuleManager.GetModule("PlayerList")
                         local livePlayer = resolveConnectedByUid(uid)
                         if not livePlayer then
                             UI.Feedback.CyberFeedback("spectateOff", "JOUEUR DÉCONNECTÉ", Color3.fromRGB(245, 130, 90), 0.16)
@@ -7572,8 +7750,8 @@ UI.MainMenu = (function()
                     end)
 
                     Core.Diagnostics.SafeConnect(cMaid, spyBtn.MouseButton1Click, "UI.MainMenu", "SuspectSpy_" .. tostring(uid), function()
-                        local pl = Modules and Modules.PlayerList
-                        local sp = Modules and Modules.Spectate
+                        local pl = Core.ModuleManager.GetModule("PlayerList")
+                        local sp = Core.ModuleManager.GetModule("Spectate")
                         local activeSpyNow = Core.StateStore.Get("spyTarget")
                         local activeUidNow = Core.StateStore.Get("spyUserId")
                         if (activeSpyNow ~= nil and activeSpyNow.UserId == uid)
@@ -31687,6 +31865,12 @@ function App.Destroy()
 end
 
 function App.Bootstrap()
+    local cfgOk, cfgIssues = Core.Config.Validate()
+    if not cfgOk then
+        for _, issue in ipairs(cfgIssues) do
+            Core.Diagnostics.Warn("Core.Config", "CONFIG_INVALID", issue)
+        end
+    end
     local runtimeSession = Core.Runtime.BeginSession(App.Destroy)
     local envOk = Core.Environment.Init()
     Core.StateStore.ResetToInitialStates()
@@ -31696,6 +31880,8 @@ function App.Bootstrap()
         runtime = Core.Runtime.GetDiagnostics,
         resources = Core.ResourceManager.GetGlobalStats,
         state = Core.StateStore.GetSnapshot,
+        modules = function() return Core.ModuleManager.GetDiagnostics() end,
+        eventbus = function() return Core.EventBus.GetDiagnostics() end,
         keybinds = function()
             local hk = Core.ModuleManager.GetModule("Hotkeys")
             return hk and hk.GetStatus() or {}
