@@ -4823,32 +4823,84 @@ UI.MainMenu = (function()
 
         local discreetHint = Instance.new("TextLabel")
         discreetHint.Name = "FlingDiscreetHint"
-        discreetHint.Position = UDim2.fromOffset(16, 462)
-        discreetHint.Size = UDim2.fromOffset(btnW, 56)
+        discreetHint.Position = UDim2.fromOffset(16, 460)
+        discreetHint.Size = UDim2.fromOffset(btnW, 34)
         discreetHint.BackgroundTransparency = 1
-        discreetHint.Text = "Visée recalée à chaque frame : suit la cible en mouvement, reste 2 à 4 frames sur elle puis revient aussitôt sur oldPos."
+        discreetHint.Text = "Un seul point de contact, 1 frame, puis retour oldPos."
         discreetHint.TextColor3 = C.MUTED_DIM
         discreetHint.Font = Enum.Font.Gotham
         discreetHint.TextSize = 12
-        discreetHint.LineHeight = 1.28
+        discreetHint.LineHeight = 1.26
         discreetHint.TextWrapped = true
         discreetHint.TextXAlignment = Enum.TextXAlignment.Left
         discreetHint.ZIndex = 7
         discreetHint.Parent = systemsCard
 
+        -- Sélecteur de point de contact : c'est ce qui décide de la
+        -- visibilité (corps entier, main, ou pied avec le corps sous le sol).
+        local contactModeLabel = Instance.new("TextLabel")
+        contactModeLabel.Name = "FlingContactModeLabel"
+        contactModeLabel.Position = UDim2.fromOffset(16, 494)
+        contactModeLabel.Size = UDim2.fromOffset(btnW, 16)
+        contactModeLabel.BackgroundTransparency = 1
+        contactModeLabel.Text = "POINT DE CONTACT"
+        contactModeLabel.TextColor3 = C.MUTED_DIM
+        contactModeLabel.Font = Enum.Font.Code
+        contactModeLabel.TextSize = 11
+        contactModeLabel.TextXAlignment = Enum.TextXAlignment.Left
+        contactModeLabel.ZIndex = 7
+        contactModeLabel.Parent = systemsCard
+
+        local modeBtnW = math.floor((btnW - 12) / 3)
+        local contactModeButtons = {}
+        local CONTACT_MODES = {
+            { id = "foot", label = "PIED · SOUS-SOL" },
+            { id = "hand", label = "MAIN" },
+            { id = "torso", label = "TORSE" },
+        }
+        for i, modeDef in ipairs(CONTACT_MODES) do
+            local b, bStroke = createButton(
+                systemsCard,
+                "FlingContactMode_" .. modeDef.id,
+                modeDef.label,
+                UDim2.fromOffset(16 + (i - 1) * (modeBtnW + 6), 512),
+                UDim2.fromOffset(modeBtnW, 30),
+                C.BUTTON,
+                5
+            )
+            b.TextSize = 11
+            b.Font = Enum.Font.GothamBold
+            contactModeButtons[modeDef.id] = { button = b, stroke = bStroke }
+        end
+
         local discreetStatus = Instance.new("TextLabel")
         discreetStatus.Name = "FlingDiscreetStatus"
-        discreetStatus.Position = UDim2.fromOffset(16, 524)
-        discreetStatus.Size = UDim2.fromOffset(btnW, 34)
+        discreetStatus.Position = UDim2.fromOffset(16, 550)
+        discreetStatus.Size = UDim2.fromOffset(btnW, 44)
         discreetStatus.BackgroundTransparency = 1
-        discreetStatus.Text = "État : ACTIVÉ · suivi de cible, retour oldPos immédiat"
+        discreetStatus.Text = "Activé · pied au contact, corps sous le sol"
         discreetStatus.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         discreetStatus.Font = Enum.Font.Code
-        discreetStatus.TextSize = 12
+        discreetStatus.TextSize = 11
+        discreetStatus.LineHeight = 1.25
         discreetStatus.TextWrapped = true
         discreetStatus.TextXAlignment = Enum.TextXAlignment.Left
         discreetStatus.ZIndex = 7
         discreetStatus.Parent = systemsCard
+
+        local function currentFlingMode()
+            local flingMod = Modules and Modules.Fling
+            if flingMod and flingMod.GetDiscreetContactMode then
+                return flingMod.GetDiscreetContactMode()
+            end
+            return "foot"
+        end
+
+        local MODE_DESCRIPTIONS = {
+            foot = "Activé · pied au contact, corps sous le sol",
+            hand = "Activé · main au contact, corps debout",
+            torso = "Activé · corps entier (le plus repérable)",
+        }
 
         local function refreshDiscreetUI()
             local flingMod = Modules and Modules.Fling
@@ -4859,10 +4911,40 @@ UI.MainMenu = (function()
             if discreetBtn.Text ~= (enabled and "FLING DISCRET : ON" or "FLING DISCRET : OFF") then
                 discreetBtn.Text = enabled and "FLING DISCRET : ON" or "FLING DISCRET : OFF"
             end
-            discreetStatus.Text = enabled
-                and "État : ACTIVÉ · suivi de cible, retour oldPos immédiat"
-                or "État : DÉSACTIVÉ · balayage complet (plus visible)"
-            discreetStatus.TextColor3 = enabled and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(245, 175, 90)
+
+            local mode = currentFlingMode()
+            for id, entry in pairs(contactModeButtons) do
+                local sel = (id == mode)
+                local col = sel and C.DEEP_VIOLET or C.BUTTON
+                entry.button:SetAttribute("BaseColor", col)
+                entry.button.BackgroundColor3 = col
+                entry.button.TextColor3 = sel and C.WHITE or C.MUTED
+                entry.stroke.Color = sel and C.ELECTRIC_VIOLET or C.BORDER
+                entry.stroke:SetAttribute("HoverPrevTrans", sel and 0.10 or 0.26)
+                setBaseStrokeTrans(entry.stroke, sel and 0.10 or 0.26)
+            end
+
+            local desc = MODE_DESCRIPTIONS[mode] or MODE_DESCRIPTIONS.foot
+            if not enabled then
+                discreetStatus.Text = "Désactivé · balayage complet (le plus visible)"
+                discreetStatus.TextColor3 = Color3.fromRGB(245, 175, 90)
+            else
+                discreetStatus.Text = desc
+                discreetStatus.TextColor3 = (mode == "torso")
+                    and Color3.fromRGB(245, 175, 90)
+                    or C.ELECTRIC_VIOLET_SOFT
+            end
+        end
+
+        for id, entry in pairs(contactModeButtons) do
+            Core.Diagnostics.SafeConnect(maid, entry.button.MouseButton1Click, "UI.MainMenu", "FlingContactMode_" .. id, function()
+                local flingMod = Modules and Modules.Fling
+                if not flingMod or not flingMod.SetDiscreetContactMode then return end
+                flingMod.SetDiscreetContactMode(id)
+                refreshDiscreetUI()
+                Core.Diagnostics.Info("UI.MainMenu", "FLING_CONTACT_MODE", "[FLING] point de contact = " .. tostring(id))
+                UI.Feedback.CyberFeedback("uiClick", "CONTACT : " .. string.upper(id), C.ELECTRIC_VIOLET, 0.14)
+            end)
         end
 
         Core.Diagnostics.SafeConnect(maid, discreetBtn.MouseButton1Click, "UI.MainMenu", "FlingDiscreetToggle", function()
@@ -4881,6 +4963,8 @@ UI.MainMenu = (function()
 
         task.defer(refreshDiscreetUI)
         elements.flingDiscreetButton = discreetBtn
+        elements.flingContactModeButtons = contactModeButtons
+        elements.flingContactModeStatus = discreetStatus
 
         elements.fovValueLabel = fovValueLabel
         elements.fovSlider = fovSlider
@@ -14991,7 +15075,7 @@ Modules.Fling = (function()
     -- retour immediat sur oldPos), camera figee cote client et corps masque
     -- pour notre propre vue. Reduit fortement l'exposition visuelle.
     local discreetEnabled = true
-    local discreetContactFrames = 2
+    local discreetContactFrames = 1
     -- Avance (secondes) appliquee a la position visee, pour compenser le
     -- delai entre l'envoi de la position et sa prise en compte par le
     -- serveur. Volontairement TRES courte : viser loin devant une cible
@@ -15001,6 +15085,13 @@ Modules.Fling = (function()
     -- cible sans jamais la toucher (cas des cibles tres rapides). La zone de
     -- contact d'un personnage fait ~2 studs de rayon.
     local DISCREET_MAX_LEAD = 1.5
+    -- MODE DE CONTACT : quelle partie du corps touche la cible.
+    --  "foot"  (defaut) : pied au contact, corps retourne -> torse, tete et
+    --                     pseudo disparaissent SOUS le sol. Seule une jambe
+    --                     depasse, dans le corps de la cible.
+    --  "hand"           : main au contact, corps debout (moins camoufle).
+    --  "torso"          : ancien comportement (tout le corps expose).
+    local discreetContactMode = "foot"
     local savedCamera = nil
 
     function Mod.SetDiscreetEnabled(enabled)
@@ -15020,6 +15111,19 @@ Modules.Fling = (function()
     function Mod.SetDiscreetLeadSeconds(seconds)
         discreetLeadSeconds = math.clamp(tonumber(seconds) or 0.05, 0, 0.25)
         return discreetLeadSeconds
+    end
+
+    function Mod.SetDiscreetContactMode(mode)
+        local m = tostring(mode or ""):lower()
+        if m ~= "foot" and m ~= "hand" and m ~= "torso" then
+            m = "foot"
+        end
+        discreetContactMode = m
+        return discreetContactMode
+    end
+
+    function Mod.GetDiscreetContactMode()
+        return discreetContactMode
     end
 
     local function lockCameraForDiscretion()
@@ -15520,6 +15624,62 @@ Modules.Fling = (function()
             root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
         end
 
+        -- Extremite utilisee comme point de contact. On prend la piece la
+        -- PLUS BASSE du rig (pied / jambe, compatible R6 et R15) pour le mode
+        -- "foot", et une main pour le mode "hand".
+        local function resolveContactLimb(mode)
+            if not character or not character.Parent then return nil, nil end
+            local lowestPart, lowestY = nil, math.huge
+            local handPart = nil
+            for _, d in ipairs(character:GetDescendants()) do
+                if d:IsA("BasePart") and d.Parent then
+                    local okY, y = pcall(function() return d.Position.Y end)
+                    if okY and y and y < lowestY then
+                        lowestY = y
+                        lowestPart = d
+                    end
+                    if not handPart then
+                        local n = string.lower(d.Name)
+                        if string.find(n, "hand", 1, true) then
+                            handPart = d
+                        end
+                    end
+                end
+            end
+            if mode == "hand" then
+                return handPart or lowestPart, "main"
+            end
+            return lowestPart, "pied"
+        end
+
+        -- Place l'extremite EXACTEMENT au point de contact demande, puis
+        -- oriente le corps pour que le reste disparaisse dans le decor.
+        -- root = (CFrame du membre voulu) * (offset local membre->root)^-1
+        local function placeLimbAt(limb, aimPos, invert)
+            if not limb or not limb.Parent or not root or not root.Parent then
+                return false
+            end
+            local okOff, localOffset = pcall(function()
+                return root.CFrame:ToObjectSpace(limb.CFrame)
+            end)
+            if not okOff or not localOffset then return false end
+
+            local bodyRot = root.CFrame.Rotation
+            if invert then
+                -- Tete en bas : le corps s'etend VERS LE BAS depuis le pied.
+                bodyRot = bodyRot * CFrame.Angles(math.pi, 0, 0)
+            end
+            local desiredLimb = CFrame.new(aimPos) * bodyRot
+            local newRoot = desiredLimb * localOffset:Inverse()
+            if invert then
+                -- Enfonce legerement : la cheville passe sous le sol, seule la
+                -- jambe depasse a hauteur du corps de la cible.
+                newRoot = newRoot - Vector3.new(0, 0.6, 0)
+            end
+            setCFrame(newRoot)
+            return true
+        end
+
         -- Rafale discrete : N frames de contact d'affilee (assez pour que la
         -- physique serveur transfere l'energie), position REEVALUEE a chaque
         -- frame pour suivre la cible en mouvement, puis retour IMMEDIAT sur
@@ -15531,11 +15691,33 @@ Modules.Fling = (function()
             if not root or not root.Parent then return nil end
             if not basePart or not basePart.Parent then return nil end
 
+            local mode = discreetContactMode
+            local limb, limbLabel = nil, nil
+            if mode == "foot" or mode == "hand" then
+                limb, limbLabel = resolveContactLimb(mode)
+            end
+
             local minDist = math.huge
             for _ = 1, math.max(1, frames or 2) do
                 local aimPos = contactAimPosition(basePart, leadSeconds)
                 if not aimPos then break end
-                setCFrame(CFrame.new(aimPos) * offset * angles)
+                local placed = false
+                if limb and limb.Parent and aimPos then
+                    -- Pas de decalage vertical ici : en mode membre, c'est le
+                    -- membre qui touche, pas le torse.
+                    local contactPoint = aimPos
+                    if mode == "foot" then
+                        -- On vise les JAMBES de la cible (~1.8 studs sous le
+                        -- root) : le pied depasse a hauteur de tibia et tout
+                        -- le reste du corps passe sous le plancher.
+                        contactPoint = contactPoint - Vector3.new(0, 1.8, 0)
+                    end
+                    placed = placeLimbAt(limb, contactPoint, mode == "foot")
+                end
+                if not placed then
+                    -- Repli : comportement historique (corps entier).
+                    setCFrame(CFrame.new(aimPos) * offset * angles)
+                end
                 pcall(function() root.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7) end)
                 pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
                 root.Velocity = Vector3.new(9e7, 9e8, 9e7)
@@ -15558,8 +15740,8 @@ Modules.Fling = (function()
 
         local function runDiscreetSequence(basePart)
             local pass = 0
-            local maxPasses = 4
-            local contactFrames = math.clamp(math.floor(tonumber(discreetContactFrames) or 2), 1, 4)
+            local maxPasses = 3
+            local contactFrames = math.clamp(math.floor(tonumber(discreetContactFrames) or 1), 1, 4)
             local bestDist = math.huge
             local launched = false
 
@@ -15570,11 +15752,10 @@ Modules.Fling = (function()
             local startSpeed = targetVelocityVector().Magnitude
             if startSpeed >= 3 then
                 contactFrames = math.clamp(contactFrames + 1, 1, 4)
-                maxPasses = 5
+                maxPasses = 4
             end
             if startSpeed >= 25 then
-                contactFrames = math.clamp(contactFrames + 1, 1, 4)
-                maxPasses = 6
+                maxPasses = 5
             end
 
             local a90 = CFrame.Angles(math.rad(90), 0, 0)
@@ -15625,8 +15806,8 @@ Modules.Fling = (function()
                     hitText, startSpeed))
             end
             ctx.Diag.Info("Fling", "DISCREET_SEQUENCE_DONE", string.format(
-                "[FLING-DISCRET] %d rafale(s) · %d frame(s) · vitesse cible %.0f · %s · oldPos conserve %s",
-                pass, contactFrames, startSpeed, hitText,
+                "[FLING-DISCRET] mode=%s · %d rafale(s) · %d frame(s) · vitesse cible %.0f · %s · oldPos conserve %s",
+                discreetContactMode, pass, contactFrames, startSpeed, hitText,
                 tostring(launched and "(cible projetee)" or "")))
         end
 
