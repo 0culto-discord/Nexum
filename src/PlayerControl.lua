@@ -15086,11 +15086,17 @@ Modules.Fling = (function()
     -- delai entre l'envoi de la position et sa prise en compte par le
     -- serveur. Volontairement TRES courte : viser loin devant une cible
     -- mobile fait rater le contact.
-    local discreetLeadSeconds = 0.05
-    -- Plafond d'avance en DISTANCE : au-dela, le corps est place devant la
-    -- cible sans jamais la toucher (cas des cibles tres rapides). La zone de
-    -- contact d'un personnage fait ~2 studs de rayon.
-    local DISCREET_MAX_LEAD = 1.5
+    -- Marge manuelle ajoutee a l'avance calculee (secondes). Le gros de
+    -- l'avance vient de la LATENCE mesuree + du tracker de mouvement.
+    local discreetLeadSeconds = 0.02
+    -- Bornes du modele de prediction.
+    local DISCREET_HORIZON_MAX = 0.30   -- au-dela, la cible peut avoir tourne
+    local DISCREET_LEAD_MAX = 12        -- plafond d'avance en studs
+    local DISCREET_ACCEL_MAX = 400      -- plafond d'acceleration (studs/s^2)
+    local DISCREET_FRAME_TIME = 1 / 60
+    local DISCREET_MOTION_WINDOW = 0.28 -- fenetre d'historique (secondes)
+    local DISCREET_MOTION_SAMPLES = 12
+    local DISCREET_MIN_SAMPLE_DT = 0.005
     -- Portee utile d'un membre depuis le root (~2.5 studs). Un mur plus loin
     -- que cela ne peut pas servir de masque : la jambe n'atteindrait jamais
     -- la cible, on retombe donc sur le masque du sol.
@@ -15123,7 +15129,7 @@ Modules.Fling = (function()
     end
 
     function Mod.SetDiscreetLeadSeconds(seconds)
-        discreetLeadSeconds = math.clamp(tonumber(seconds) or 0.05, 0, 0.25)
+        discreetLeadSeconds = math.clamp(tonumber(seconds) or 0.02, 0, 0.2)
         return discreetLeadSeconds
     end
 
@@ -15383,47 +15389,6 @@ Modules.Fling = (function()
         end
     end
 
-    -- PREDICTION : position future estimee de la cible.
-    -- Base : vitesse lineaire du root (AssemblyLinearVelocity, repliquee) ;
-    -- repli : MoveDirection x WalkSpeed du Humanoid. Horizon borne
-    -- (0.02..0.35 s selon la vitesse) pour ne pas viser "trop loin devant"
-    -- une cible qui change de direction. Retourne position + vecteur avance.
-    local PREDICT_MIN_HORIZON = 0.02
-    local PREDICT_MAX_HORIZON = 0.35
-    local PREDICT_MAX_LEAD = 90
-
-    local function predictTargetPosition(part, humanoidPart, forceHorizon)
-        if not part or not part.Parent then return nil, Vector3.zero, 0 end
-        local vel = Vector3.zero
-        pcall(function() vel = part.AssemblyLinearVelocity end)
-        if vel.Magnitude < 1 then
-            pcall(function() vel = part.Velocity end)
-        end
-        if vel.Magnitude < 1 and humanoidPart and humanoidPart.Parent then
-            local dir = Vector3.zero
-            pcall(function() dir = humanoidPart.MoveDirection end)
-            local ws = 16
-            pcall(function() ws = humanoidPart.WalkSpeed end)
-            if dir.Magnitude > 0.01 and ws > 0 then
-                vel = dir.Unit * ws
-            end
-        end
-        local speed = vel.Magnitude
-        if speed < 1 then
-            return part.Position, Vector3.zero, 0
-        end
-        -- forceHorizon : utilise par le mode discret pour viser l'instant
-        -- exact du contact au lieu de 0.35 s devant la cible.
-        local horizon = forceHorizon
-            and math.clamp(tonumber(forceHorizon) or 0, 0, PREDICT_MAX_HORIZON)
-            or math.clamp(18 / speed, PREDICT_MIN_HORIZON, PREDICT_MAX_HORIZON)
-        local lead = vel * horizon
-        if lead.Magnitude > PREDICT_MAX_LEAD then
-            lead = lead.Unit * PREDICT_MAX_LEAD
-        end
-        return part.Position + lead, lead, horizon
-    end
-
     local function targetLaunched(targetRootPart, targetHumanoidPart)
         local part = targetRootPart
         if not part or not part.Parent then return false end
@@ -15582,16 +15547,107 @@ Modules.Fling = (function()
             end)
         end
 
-        -- Vitesse courante de la cible (assembly, puis repli Humanoid).
-        local function targetVelocityVector()
+        -- Latence aller estimee : GetNetworkPing renvoie un aller-retour en
+        -- secondes. C'est le delai que met notre position a etre prise en
+        -- compte par le serveur, donc le temps pendant lequel la cible
+        -- continue d'avancer. C'est LA source d'erreur principale.
+        local latencyOneWay = 0
+        do
+            local okPing, ping = pcall(function() return lp:GetNetworkPing() end)
+            if okPing and type(ping) == "number" and ping > 0 and ping < 1 then
+                latencyOneWay = math.clamp(ping * 0.5, 0, 0.2)
+            end
+        end
+        resetTargetMotion()
+
+        -- ==================================================================
+        -- TRACKER DE MOUVEMENT DE LA CIBLE
+        -- Historique de positions + vitesses repliquees sur ~0.28 s, vitesse
+        -- lissee par regression lineaire, acceleration estimee par moities,
+        -- et compensation de la latence reseau mesuree. Objectif : poser le
+        -- membre la ou la cible SERA au moment ou le serveur traite la
+        -- position, sans depasser (une cible qui tourne rend l'avance fausse).
+        -- ==================================================================
+        local motionSamples = {}
+        local lastSampleAt = -math.huge
+
+        local function resetTargetMotion()
+            motionSamples = {}
+            lastSampleAt = -math.huge
+        end
+
+        local function sampleTargetMotion()
+            if not targetRoot or not targetRoot.Parent then return end
+            local now = os.clock()
+            if now - lastSampleAt < DISCREET_MIN_SAMPLE_DT then return end
+            local okPos, pos = pcall(function() return targetRoot.Position end)
+            if not okPos or not pos then return end
+
             local vel = Vector3.zero
-            if targetRoot and targetRoot.Parent then
-                pcall(function() vel = targetRoot.AssemblyLinearVelocity end)
-                if vel.Magnitude < 1 then
-                    pcall(function() vel = targetRoot.Velocity end)
+            pcall(function() vel = targetRoot.AssemblyLinearVelocity end)
+            if vel.Magnitude < 0.5 then
+                pcall(function() vel = targetRoot.Velocity end)
+            end
+
+            lastSampleAt = now
+            table.insert(motionSamples, { t = now, p = pos, v = vel })
+
+            while #motionSamples > DISCREET_MOTION_SAMPLES do
+                table.remove(motionSamples, 1)
+            end
+            while #motionSamples > 2
+                and (now - motionSamples[1].t) > DISCREET_MOTION_WINDOW do
+                table.remove(motionSamples, 1)
+            end
+        end
+
+        -- Pente de regression lineaire des positions : robuste au bruit de
+        -- replication, contrairement a une difference entre deux frames.
+        local function regressionVelocity()
+            local n = #motionSamples
+            if n < 2 then return nil end
+            local t0 = motionSamples[n].t
+            local sumT, sumTT = 0, 0
+            local sumP, sumTP = Vector3.zero, Vector3.zero
+            for _, smp in ipairs(motionSamples) do
+                local dt = smp.t - t0
+                sumT += dt
+                sumTT += dt * dt
+                sumP += smp.p
+                sumTP += smp.p * dt
+            end
+            local denom = (n * sumTT) - (sumT * sumT)
+            if math.abs(denom) < 1e-7 then return nil end
+            local v = (sumTP * n - sumP * sumT) / denom
+            local mag = v.Magnitude
+            if mag ~= mag or mag > 500 then return nil end
+            return v
+        end
+
+        local function estimateTargetVelocity()
+            local reg = regressionVelocity()
+            local instant, count = Vector3.zero, 0
+            for i = #motionSamples, math.max(1, #motionSamples - 2), -1 do
+                local smp = motionSamples[i]
+                if smp then
+                    instant += smp.v
+                    count += 1
                 end
             end
-            if vel.Magnitude < 1 and targetHumanoid and targetHumanoid.Parent then
+            if count > 0 then instant = instant / count end
+
+            local vel
+            if reg and instant.Magnitude > 0.5 then
+                -- La regression est fiable mais retarde d'une demi-fenetre ;
+                -- la vitesse repliquee est instantanee mais bruitee.
+                vel = reg * 0.6 + instant * 0.4
+            elseif reg then
+                vel = reg
+            else
+                vel = instant
+            end
+
+            if (not vel or vel.Magnitude < 0.5) and targetHumanoid and targetHumanoid.Parent then
                 local dir, ws = Vector3.zero, 16
                 pcall(function() dir = targetHumanoid.MoveDirection end)
                 pcall(function() ws = targetHumanoid.WalkSpeed end)
@@ -15599,27 +15655,98 @@ Modules.Fling = (function()
                     vel = dir.Unit * ws
                 end
             end
-            return vel
+            return vel or Vector3.zero
         end
 
-        -- Position de contact visee, recalculee a l'instant T : on veut etre
-        -- la ou la cible SERA au moment ou le serveur traite la position,
-        -- pas la ou elle etait au debut de la rafale. L'avance est courte
-        -- (discreetLeadSeconds) : viser loin devant rate une cible mobile.
-        local function contactAimPosition(basePart, leadSeconds)
-            if not targetRoot or not targetRoot.Parent then return nil end
-            local vel = targetVelocityVector()
-            local horizon = math.clamp(tonumber(leadSeconds) or discreetLeadSeconds, 0, 0.25)
-            local lead = vel * horizon
-            if lead.Magnitude > DISCREET_MAX_LEAD then
-                lead = lead.Unit * DISCREET_MAX_LEAD
+        -- Acceleration : difference des vitesses moyennes des deux moities de
+        -- la fenetre. Bornee pour ignorer les teleportations / rebonds.
+        local function estimateTargetAccel()
+            local n = #motionSamples
+            if n < 3 then return Vector3.zero end
+            local dt = motionSamples[n].t - motionSamples[1].t
+            if dt < 0.02 then return Vector3.zero end
+
+            local function avgVel(from, to)
+                local acc, cnt = Vector3.zero, 0
+                for i = from, to do
+                    local smp = motionSamples[i]
+                    if smp then
+                        acc += smp.v
+                        cnt += 1
+                    end
+                end
+                if cnt == 0 then return Vector3.zero end
+                return acc / cnt
             end
+
+            local mid = math.max(1, math.floor(n / 2))
+            local acc = (avgVel(mid + 1, n) - avgVel(1, mid)) / dt
+            local mag = acc.Magnitude
+            if mag ~= mag then return Vector3.zero end
+            if mag > DISCREET_ACCEL_MAX then
+                acc = acc.Unit * DISCREET_ACCEL_MAX
+            end
+            return acc
+        end
+
+        -- Une cible qui tourne invalide l'avance : on la reduit quand la
+        -- direction de marche s'ecarte de la vitesse reelle.
+        local function targetTurnFactor()
+            if not targetHumanoid or not targetHumanoid.Parent then return 1 end
+            local md = Vector3.zero
+            pcall(function() md = targetHumanoid.MoveDirection end)
+            if md.Magnitude < 0.5 then return 1 end
+            local vel = estimateTargetVelocity()
+            if vel.Magnitude < 2 then return 1 end
+            local dot = md.Unit:Dot(vel.Unit)
+            if dot ~= dot then return 1 end
+            if dot < 0.7 then return 0.55 end
+            return math.clamp(0.72 + 0.28 * dot, 0.72, 1)
+        end
+
+        -- Vitesse d'ensemble (diagnostic / cadence).
+        local function targetVelocityVector()
+            return estimateTargetVelocity()
+        end
+
+        -- Position de contact visee : prediction a l'instant ou le serveur
+        -- traitera la position (latence aller + une frame + marge).
+        local function contactAimPosition(basePart, extraLead)
+            if not targetRoot or not targetRoot.Parent then return nil end
+            sampleTargetMotion()
+
+            local extra = tonumber(extraLead) or discreetLeadSeconds
+            local horizon = latencyOneWay + DISCREET_FRAME_TIME + extra
+            horizon = math.clamp(horizon, 0, DISCREET_HORIZON_MAX)
+            horizon *= targetTurnFactor()
+
+            local vel = estimateTargetVelocity()
+            local acc = estimateTargetAccel()
+            local lead = vel * horizon + acc * (0.5 * horizon * horizon)
+            local mag = lead.Magnitude
+            if mag ~= mag then lead = Vector3.zero end
+            if mag > DISCREET_LEAD_MAX then
+                lead = lead.Unit * DISCREET_LEAD_MAX
+            end
+
             local aim = targetRoot.Position + lead
             if basePart and basePart ~= targetRoot and basePart.Parent then
                 -- decalage basePart<->root relu maintenant (la cible tourne).
                 aim = aim + (basePart.Position - targetRoot.Position)
             end
             return aim
+        end
+
+        -- Pre-roll silencieux : on echantillonne quelques frames SANS bouger
+        -- (le corps reste sur oldPos), ce qui rend la prediction fiable des
+        -- le premier contact. Aucune exposition supplementaire.
+        local function primeTargetMotion(frames)
+            local n = math.clamp(math.floor(frames or 3), 0, 6)
+            for _ = 1, n do
+                if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
+                sampleTargetMotion()
+                task.wait()
+            end
         end
 
         local function flingAt(basePart, offset, angles, predictedPos)
@@ -15906,6 +16033,10 @@ Modules.Fling = (function()
             -- une cible mobile en demande un peu plus pour que le contact
             -- survive a la reconciliation serveur. On ajoute des rafales
             -- plutot que d'allonger l'exposition.
+            -- Pre-roll : 3 frames d'echantillonnage sans bouger, pour que la
+            -- premiere rafale parte d'une prediction deja fiable.
+            primeTargetMotion(3)
+
             local startSpeed = targetVelocityVector().Magnitude
             if startSpeed >= 3 then
                 contactFrames = math.clamp(contactFrames + 1, 1, 4)
@@ -15922,6 +16053,9 @@ Modules.Fling = (function()
                 pass += 1
                 if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
                 if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
+                -- Le corps est encore sur oldPos : echantillonner ne coute
+                -- aucune exposition et garde la prediction a jour.
+                sampleTargetMotion()
                 if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
                 if targetPlayer.Parent ~= Players then break end
                 if targetLaunched(targetRoot, targetHumanoid) then
@@ -15963,8 +16097,9 @@ Modules.Fling = (function()
                     hitText, startSpeed))
             end
             ctx.Diag.Info("Fling", "DISCREET_SEQUENCE_DONE", string.format(
-                "[FLING-DISCRET] masque=%s · %d rafale(s) · %d frame(s) · vitesse cible %.0f · %s · oldPos conserve %s",
-                tostring(discreetContactMode), pass, contactFrames, startSpeed, hitText,
+                "[FLING-DISCRET] masque=%s · %d rafale(s) · %d frame(s) · vitesse %.0f · accel %.0f · latence %.0fms · %s · oldPos %s",
+                tostring(discreetContactMode), pass, contactFrames, startSpeed,
+                estimateTargetAccel().Magnitude, latencyOneWay * 2000, hitText,
                 tostring(launched and "(cible projetee)" or "")))
         end
 
@@ -15977,6 +16112,7 @@ Modules.Fling = (function()
             repeat
                 if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
                 if not basePart or not basePart.Parent then break end
+                sampleTargetMotion()
                 if not targetRoot or not targetRoot.Parent then break end
                 if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
                 if targetPlayer.Parent ~= Players then break end
@@ -15991,13 +16127,12 @@ Modules.Fling = (function()
                 local moveDir = (targetHumanoid and targetHumanoid.MoveDirection) or Vector3.zero
                 local walkSpeed = (targetHumanoid and targetHumanoid.WalkSpeed) or 16
                 if angle == 0 then
-                    local pPos, pLead, pHor = predictTargetPosition(targetRoot, targetHumanoid, discreetLeadSeconds)
-                    if pPos then
-                        ctx.Diag.Info("Fling", "PREDICT", string.format(
-                            "[FLING-PREDICT] cible=%s avance=%.1f studs horizon=%.2fs vitesseRoot=%.0f",
-                            tostring(targetPlayer.Name), pLead.Magnitude, pHor,
-                            targetRoot and targetRoot.Velocity.Magnitude or 0))
-                    end
+                    local velEst = estimateTargetVelocity()
+                    local accEst = estimateTargetAccel()
+                    ctx.Diag.Info("Fling", "PREDICT", string.format(
+                        "[FLING-PREDICT] cible=%s vitesse=%.1f accel=%.1f latence=%.0fms fenetre=%d ech.",
+                        tostring(targetPlayer.Name), velEst.Magnitude, accEst.Magnitude,
+                        latencyOneWay * 2000, #motionSamples))
                 end
 
                 -- PREDICTION : chaque passe relit la cible a SON instant et
@@ -16029,7 +16164,7 @@ Modules.Fling = (function()
                     task.wait(0.01)
                     flingAt(basePart, CFrame.new(0, 1.5, spd / 1.25), CFrame.Angles(math.rad(90), 0, 0), contactAimPosition(basePart, 0.08))
                     task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, -spd / 1.25), CFrame.Angles(0, 0, 0), contactAimPosition(basePart, 0.50))
+                    flingAt(basePart, CFrame.new(0, -1.5, -spd / 1.25), CFrame.Angles(0, 0, 0), contactAimPosition(basePart, 0.12))
                     task.wait(0.01)
                     flingAt(basePart, CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(-90), 0, 0), contactAimPosition(basePart, discreetLeadSeconds))
                     task.wait(0.01)
