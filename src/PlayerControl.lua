@@ -4124,6 +4124,9 @@ UI.MainMenu = (function()
                 local isSelected = (id == activeSectionId) and not isDisabled
                 if sec.container then
                     sec.container.Visible = (id == activeSectionId)
+                    if isSelected and sec.refreshCanvas then
+                        task.defer(sec.refreshCanvas)
+                    end
                 end
                 if sec.navButton then
                     sec.navButton:SetAttribute("Disabled", isDisabled)
@@ -4206,9 +4209,37 @@ UI.MainMenu = (function()
         container.ScrollBarImageTransparency = 0.20
         container:SetAttribute("BaseScrollTrans", 0.20)
         container.CanvasSize = UDim2.new(0, 0, 0, 0)
-        container.AutomaticCanvasSize = Enum.AutomaticSize.Y
         container.ScrollingDirection = Enum.ScrollingDirection.Y
         container.Parent = contentArea
+
+        -- SCROLL FIABLE : les builders utilisent des Position absolues, que
+        -- AutomaticCanvasSize ne prend pas en compte. On calcule donc le
+        -- CanvasSize en balayant les enfants directs (Position.Y+Size.Y,
+        -- AbsolutePosition converti via AbsoluteSize du conteneur visible).
+        -- Recalcule au changement de section et toutes les 0.5s tant que la
+        -- section est visible (cartes MM2 deplacees par SetMM2Locked, etc).
+        local function refreshSectionCanvas()
+            if not container.Parent then return end
+            local viewH = container.AbsoluteSize.Y
+            if viewH <= 0 then return end
+            local maxBottom = 0
+            for _, child in ipairs(container:GetChildren()) do
+                if child:IsA("GuiObject") and child.Visible then
+                    local bottom = child.Position.Y.Offset + child.AbsoluteSize.Y
+                    -- Position en Scale : convertir via la taille du conteneur.
+                    if child.Position.Y.Scale ~= 0 then
+                        bottom = child.Position.Y.Scale * viewH + child.Position.Y.Offset + child.AbsoluteSize.Y
+                    end
+                    if bottom > maxBottom then maxBottom = bottom end
+                end
+            end
+            local needed = math.max(0, math.ceil(maxBottom + 16 - viewH))
+            local want = UDim2.new(0, 0, 0, needed)
+            if container.CanvasSize ~= want then
+                container.CanvasSize = want
+            end
+        end
+        container:SetAttribute("PC_RefreshCanvas", true)
 
         local navButton = Instance.new("TextButton")
         navButton.Name = "Nav_" .. id
@@ -4281,7 +4312,8 @@ UI.MainMenu = (function()
             -- on desactive le scroll externe pour eviter un double scrollbar.
         local hasInternalScroll = (id == "players" or id == "server_scan" or id == "commands")
         if hasInternalScroll then
-            container.AutomaticCanvasSize = Enum.AutomaticSize.None
+            container.ScrollingEnabled = false
+            container:SetAttribute("PC_RefreshCanvas", false)
         end
 
         local entry = {
@@ -4292,6 +4324,7 @@ UI.MainMenu = (function()
             disabled = (sectionDef.disabled == true),
             container = container,
             scroll = container,
+            refreshCanvas = refreshSectionCanvas,
             navButton = navButton,
             navLabel = navLabel,
             navStroke = navStroke,
@@ -5101,19 +5134,7 @@ UI.MainMenu = (function()
         playersSearchClearBtn.Visible = false
         playersSearchClearBtn.ZIndex = 8
 
-        -- FLING TOUS : lance le fling en sequence sur tous les autres joueurs
-        -- (un a la fois, arret auto des qu'une cible est projetee en l'air).
-        local flingAllBtn, flingAllStroke = createButton(
-            playersSearchBar,
-            "FlingAllButton",
-            "TOUS 🔪",
-            UDim2.fromOffset(770, 6),
-            UDim2.fromOffset(66, 26),
-            C.FLING_OFF,
-            4
-        )
-        flingAllBtn.TextSize = 11
-        flingAllBtn.ZIndex = 8
+        -- (Bouton FLING TOUS retire : le fling reste par carte joueur, un par un.)
 
         local teleportScroll = Instance.new("ScrollingFrame")
         teleportScroll.Name = "TeleportScroll"
@@ -5159,8 +5180,6 @@ UI.MainMenu = (function()
         elements.playersSearchInput = playersSearchInput
         elements.playersSearchResultLabel = playersSearchResultLabel
         elements.playersSearchClearBtn = playersSearchClearBtn
-        elements.flingAllBtn = flingAllBtn
-        elements.flingAllStroke = flingAllStroke
         elements.teleportScroll = teleportScroll
         elements.teleportLayout = teleportLayout
         elements.playerCountLabel = playerCountLabel
@@ -6156,16 +6175,18 @@ UI.MainMenu = (function()
         end
     end
 
-    local function buildTestSection(container)
+    local function buildChatSection(container)
         local cfg = Core.Config.UI
         local C = cfg.Colors
+        local maxLen = (Core.Config.Chat and Core.Config.Chat.MaxMessageLength) or 200
 
-        local banner = createCard(container, "TestBanner", UDim2.fromOffset(24, 16), UDim2.fromOffset(803, 96), C.SURFACE)
+        local banner = createCard(container, "ChatSectionBanner", UDim2.fromOffset(24, 16), UDim2.fromOffset(803, 96), C.SURFACE)
         local titleLabel = Instance.new("TextLabel")
+        titleLabel.Name = "ChatSectionTitle"
         titleLabel.Position = UDim2.fromOffset(18, 12)
-        titleLabel.Size = UDim2.fromOffset(426, 20)
+        titleLabel.Size = UDim2.fromOffset(560, 20)
         titleLabel.BackgroundTransparency = 1
-        titleLabel.Text = "TEST · SPAM CHAT"
+        titleLabel.Text = "TCHAT · MESSAGES PUBLICS"
         titleLabel.TextColor3 = C.WHITE
         titleLabel.Font = Enum.Font.GothamBold
         titleLabel.TextSize = 14
@@ -6175,22 +6196,25 @@ UI.MainMenu = (function()
 
         local hintLabel = Instance.new("TextLabel")
         hintLabel.Position = UDim2.fromOffset(18, 35)
-        hintLabel.Size = UDim2.fromOffset(700, 18)
+        hintLabel.Size = UDim2.fromOffset(700, 36)
         hintLabel.BackgroundTransparency = 1
-        hintLabel.Text = "Bascule le spam « salut » dans le chat officiel (TextChatService / LegacyChat)."
+        hintLabel.Text = "Écris le message de ton choix, puis envoie-le en un clic ou en boucle via le chat officiel Roblox (TextChatService / LegacyChat). Le spam en boucle respecte le rythme anti-flood du chat : les envois refusés sont comptabilisés."
         hintLabel.TextColor3 = C.MUTED
         hintLabel.Font = Enum.Font.Code
         hintLabel.TextSize = 11
+        hintLabel.LineHeight = 1.25
+        hintLabel.TextWrapped = true
         hintLabel.TextXAlignment = Enum.TextXAlignment.Left
         hintLabel.ZIndex = 7
         hintLabel.Parent = banner
 
-        local card = createCard(container, "TestChatCard", UDim2.fromOffset(24, 124), UDim2.fromOffset(803, 150), C.SURFACE_ALT)
+        -- Carte message libre + envois
+        local card = createCard(container, "ChatToolsCard", UDim2.fromOffset(24, 124), UDim2.fromOffset(803, 212), C.SURFACE_ALT)
         local cardTitle = Instance.new("TextLabel")
         cardTitle.Position = UDim2.fromOffset(18, 12)
-        cardTitle.Size = UDim2.fromOffset(500, 20)
+        cardTitle.Size = UDim2.fromOffset(600, 20)
         cardTitle.BackgroundTransparency = 1
-        cardTitle.Text = "CHAT « salut » EN BOUCLE"
+        cardTitle.Text = "MESSAGE LIBRE"
         cardTitle.TextColor3 = C.WHITE
         cardTitle.Font = Enum.Font.GothamBold
         cardTitle.TextSize = 13
@@ -6198,60 +6222,282 @@ UI.MainMenu = (function()
         cardTitle.ZIndex = 7
         cardTitle.Parent = card
 
-        local spamBtn, spamStroke = createButton(card, "TestSpamSalutButton", "SPAMMER « salut »", UDim2.fromOffset(18, 42), UDim2.fromOffset(320, 42), C.BUTTON, 5)
-        local statusLabel = Instance.new("TextLabel")
-        statusLabel.Position = UDim2.fromOffset(18, 96)
-        statusLabel.Size = UDim2.fromOffset(700, 20)
-        statusLabel.BackgroundTransparency = 1
-        statusLabel.Text = "Arrêté · 0 envoi"
-        statusLabel.TextColor3 = C.MUTED
-        statusLabel.Font = Enum.Font.Code
-        statusLabel.TextSize = 12
-        statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-        statusLabel.ZIndex = 7
-        statusLabel.Parent = card
+        local chatToolsInput = createStyledTextBox(
+            card, "ChatToolsMessageInput",
+            UDim2.fromOffset(18, 42), UDim2.fromOffset(560, 44),
+            "Écrire un message à envoyer dans le tchat public...", ""
+        )
+        chatToolsInput.Font = Enum.Font.Gotham
+        chatToolsInput.TextSize = 14
 
-        local spamming = false
-        local sentTotal = 0
-        local function refreshTestBtn()
-            spamBtn.Text = spamming and "ARRÊTER LE SPAM" or "SPAMMER « salut »"
-            local col = spamming and C.FLING_ON or C.BUTTON
-            spamBtn.BackgroundColor3 = col
-            spamBtn:SetAttribute("BaseColor", col)
-            if spamStroke then spamStroke.Color = spamming and C.ELECTRIC_VIOLET or C.BORDER end
-            statusLabel.Text = (spamming and "Spam en cours" or "Arrêté") .. " · " .. tostring(sentTotal) .. " envoi(s)"
-            statusLabel.TextColor3 = spamming and C.ELECTRIC_VIOLET_SOFT or C.MUTED
+        local chatToolsLimit = Instance.new("TextLabel")
+        chatToolsLimit.Name = "ChatToolsLimitLabel"
+        chatToolsLimit.Position = UDim2.fromOffset(586, 42)
+        chatToolsLimit.Size = UDim2.fromOffset(180, 44)
+        chatToolsLimit.BackgroundTransparency = 1
+        chatToolsLimit.Text = "0 / " .. tostring(maxLen) .. " CAR."
+        chatToolsLimit.TextColor3 = C.MUTED_DIM
+        chatToolsLimit.Font = Enum.Font.Code
+        chatToolsLimit.TextSize = 12
+        chatToolsLimit.TextXAlignment = Enum.TextXAlignment.Right
+        chatToolsLimit.ZIndex = 7
+        chatToolsLimit.Parent = card
+
+        local chatToolsStatus = Instance.new("TextLabel")
+        chatToolsStatus.Name = "ChatToolsStatusLabel"
+        chatToolsStatus.Position = UDim2.fromOffset(18, 96)
+        chatToolsStatus.Size = UDim2.fromOffset(767, 20)
+        chatToolsStatus.BackgroundTransparency = 1
+        chatToolsStatus.Text = "Prêt · Écris un message puis ENVOYER (1 clic) ou BOUCLE (spam)."
+        chatToolsStatus.TextColor3 = C.MUTED_DIM
+        chatToolsStatus.Font = Enum.Font.Code
+        chatToolsStatus.TextSize = 12
+        chatToolsStatus.TextTruncate = Enum.TextTruncate.AtEnd
+        chatToolsStatus.TextXAlignment = Enum.TextXAlignment.Left
+        chatToolsStatus.ZIndex = 7
+        chatToolsStatus.Parent = card
+
+        local sendOnceBtn, sendOnceStroke = createButton(
+            card, "ChatToolsSendOnceButton", "ENVOYER (1 CLIC)",
+            UDim2.fromOffset(18, 124), UDim2.fromOffset(250, 42), C.DEEP_VIOLET, 5
+        )
+        sendOnceBtn.TextSize = 13
+
+        local loopBtn, loopStroke = createButton(
+            card, "ChatToolsLoopButton", "BOUCLE · SPAM",
+            UDim2.fromOffset(280, 124), UDim2.fromOffset(250, 42), C.BUTTON, 5
+        )
+        loopBtn.TextSize = 13
+
+        local stopBtn, stopStroke = createButton(
+            card, "ChatToolsStopButton", "ARRÊTER",
+            UDim2.fromOffset(542, 124), UDim2.fromOffset(243, 42), C.FLING_ON, 5
+        )
+        stopBtn.TextSize = 13
+
+        local intervalLabel = Instance.new("TextLabel")
+        intervalLabel.Position = UDim2.fromOffset(18, 174)
+        intervalLabel.Size = UDim2.fromOffset(400, 18)
+        intervalLabel.BackgroundTransparency = 1
+        intervalLabel.Text = "Intervalle boucle :"
+        intervalLabel.TextColor3 = C.MUTED
+        intervalLabel.Font = Enum.Font.Gotham
+        intervalLabel.TextSize = 12
+        intervalLabel.TextXAlignment = Enum.TextXAlignment.Left
+        intervalLabel.ZIndex = 7
+        intervalLabel.Parent = card
+
+        local intervalValueLabel = Instance.new("TextLabel")
+        intervalValueLabel.Name = "ChatToolsIntervalValue"
+        intervalValueLabel.Position = UDim2.fromOffset(140, 174)
+        intervalValueLabel.Size = UDim2.fromOffset(120, 18)
+        intervalValueLabel.BackgroundTransparency = 1
+        intervalValueLabel.Text = "0,6 s"
+        intervalValueLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
+        intervalValueLabel.Font = Enum.Font.Code
+        intervalValueLabel.TextSize = 12
+        intervalValueLabel.TextXAlignment = Enum.TextXAlignment.Left
+        intervalValueLabel.ZIndex = 7
+        intervalValueLabel.Parent = card
+
+        local state = { looping = false, sent = 0, interval = 0.6 }
+
+        local function refreshChatToolsUI()
+            chatToolsStatus.Text = state.looping
+                and ("Boucle en cours · " .. tostring(state.sent) .. " envoi(s) · intervalle " .. tostring(state.interval) .. " s")
+                or ("Arrêté · " .. tostring(state.sent) .. " envoi(s) total")
+            chatToolsStatus.TextColor3 = state.looping and C.ELECTRIC_VIOLET_SOFT or C.MUTED
+            local col = state.looping and C.FLING_ON or C.BUTTON
+            loopBtn.BackgroundColor3 = col
+            loopBtn:SetAttribute("BaseColor", col)
+            if loopStroke then loopStroke.Color = state.looping and C.ELECTRIC_VIOLET or C.BORDER end
+            loopBtn.Text = state.looping and "BOUCLE EN COURS…" or "BOUCLE · SPAM"
+            stopBtn.Active = state.looping
+            stopBtn.AutoButtonColor = false
         end
-        refreshTestBtn()
 
-        Core.Diagnostics.SafeConnect(maid, spamBtn.MouseButton1Click, "UI.MainMenu", "TestSpamSalut", function()
-            spamming = not spamming
-            refreshTestBtn()
-            Core.Diagnostics.Info("UI.MainMenu", "TEST_SPAM_TOGGLE", "[TEST] spam salut " .. (spamming and "DÉMARRÉ" or "ARRÊTÉ"))
-            if not spamming then return end
+        local function getChatMessage()
+            local raw = tostring(chatToolsInput.Text or "")
+            raw = raw:gsub("^%s*(.-)%s*$", "%1")
+            if #raw > maxLen then raw = string.sub(raw, 1, maxLen) end
+            return raw
+        end
+
+        local function dispatchChatMessage(tag)
+            local msg = getChatMessage()
+            if msg == "" then
+                chatToolsStatus.Text = "Message vide : écris quelque chose d'abord."
+                chatToolsStatus.TextColor3 = Color3.fromRGB(245, 175, 90)
+                return false
+            end
+            local chatMod = Modules and Modules.ChatSender
+            if not chatMod or not chatMod.SendMessage then
+                Core.Diagnostics.Warn("UI.MainMenu", "CHAT_TOOLS_NO_MODULE", "[TCHAT] module ChatSender indisponible")
+                chatToolsStatus.Text = "Module ChatSender indisponible."
+                return false
+            end
+            local ok = chatMod.SendMessage(msg) == true
+            if ok then
+                state.sent += 1
+                Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_SEND", "[TCHAT] envoi " .. tostring(tag) .. " (#" .. tostring(state.sent) .. ") : " .. msg)
+            else
+                Core.Diagnostics.Warn("UI.MainMenu", "CHAT_TOOLS_SEND_FAIL", "[TCHAT] envoi impossible (ChatSender a refusé)")
+            end
+            refreshChatToolsUI()
+            return ok
+        end
+
+        Core.Diagnostics.SafeConnect(maid, chatToolsInput:GetPropertyChangedSignal("Text"), "UI.MainMenu", "ChatToolsCounter", function()
+            local raw = tostring(chatToolsInput.Text or "")
+            if #raw > maxLen then
+                raw = string.sub(raw, 1, maxLen)
+                chatToolsInput.Text = raw
+            end
+            chatToolsLimit.Text = tostring(#raw) .. " / " .. tostring(maxLen) .. " CAR."
+        end)
+
+        Core.Diagnostics.SafeConnect(maid, chatToolsInput.FocusLost, "UI.MainMenu", "ChatToolsFocusLost", function(enterPressed)
+            if enterPressed then
+                dispatchChatMessage("ENTREE")
+            end
+        end)
+
+        Core.Diagnostics.SafeConnect(maid, sendOnceBtn.MouseButton1Click, "UI.MainMenu", "ChatToolsSendOnce", function()
+            dispatchChatMessage("UNIQUE")
+        end)
+
+        Core.Diagnostics.SafeConnect(maid, loopBtn.MouseButton1Click, "UI.MainMenu", "ChatToolsLoopToggle", function()
+            if state.looping then
+                state.looping = false
+                refreshChatToolsUI()
+                Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_LOOP_STOP", "[TCHAT] boucle arrêtée après " .. tostring(state.sent) .. " envoi(s)")
+                return
+            end
+            if getChatMessage() == "" then
+                chatToolsStatus.Text = "Message vide : écris quelque chose d'abord."
+                return
+            end
+            state.looping = true
+            refreshChatToolsUI()
+            Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_LOOP_START", "[TCHAT] boucle démarrée (intervalle " .. tostring(state.interval) .. " s)")
             task.spawn(function()
-                -- LOT 2 : borne aussi par la session (avant : Parent seul,
-                -- la boucle pouvait survivre a un reload du script).
-                while spamming and spamBtn.Parent and Core.Runtime.IsCurrentAlive() do
-                    local chatMod = Modules and Modules.ChatSender
-                    local launched = false
-                    if chatMod and chatMod.SendMessage then
-                        launched = chatMod.SendMessage("salut") == true
-                    end
-                    if launched then
-                        sentTotal += 1
-                        refreshTestBtn()
-                    else
-                        Core.Diagnostics.Warn("UI.MainMenu", "TEST_SPAM_SEND_FAIL", "[TEST] envoi « salut » impossible (ChatSender indisponible)")
-                    end
-                    task.wait(0.6)
+                while state.looping and loopBtn.Parent and Core.Runtime.IsCurrentAlive() do
+                    dispatchChatMessage("BOUCLE")
+                    task.wait(state.interval)
                 end
-                if spamBtn.Parent then
-                    spamming = false
-                    refreshTestBtn()
-                end
+                state.looping = false
+                if loopBtn.Parent then refreshChatToolsUI() end
             end)
         end)
+
+        Core.Diagnostics.SafeConnect(maid, stopBtn.MouseButton1Click, "UI.MainMenu", "ChatToolsStop", function()
+            state.looping = false
+            refreshChatToolsUI()
+            Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_STOP", "[TCHAT] boucle arrêtée (bouton STOP)")
+        end)
+
+        -- Presets d'intervalle + messages rapides
+        local function makeIntervalPreset(name, label, value, xPos)
+            local b = createButton(card, name, label, UDim2.fromOffset(xPos, 174), UDim2.fromOffset(74, 30), C.BUTTON, 5)
+            b.TextSize = 11
+            Core.Diagnostics.SafeConnect(maid, b.MouseButton1Click, "UI.MainMenu", name .. "Click", function()
+                state.interval = value
+                intervalValueLabel.Text = (tostring(value):gsub("%.", ",") .. " s")
+                Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_INTERVAL", "[TCHAT] intervalle boucle = " .. tostring(value) .. " s")
+            end)
+            return b
+        end
+        makeIntervalPreset("ChatToolsInterval06", "0,6 s", 0.6, 280)
+        makeIntervalPreset("ChatToolsInterval10", "1,0 s", 1.0, 362)
+        makeIntervalPreset("ChatToolsInterval20", "2,0 s", 2.0, 444)
+        makeIntervalPreset("ChatToolsInterval35", "3,5 s", 3.5, 526)
+
+        -- Messages rapides (remplissent le champ, n'envoient pas automatiquement)
+        local quickCard = createCard(container, "ChatToolsQuickCard", UDim2.fromOffset(24, 348), UDim2.fromOffset(803, 150), C.SURFACE)
+        local quickTitle = Instance.new("TextLabel")
+        quickTitle.Position = UDim2.fromOffset(18, 12)
+        quickTitle.Size = UDim2.fromOffset(600, 20)
+        quickTitle.BackgroundTransparency = 1
+        quickTitle.Text = "MESSAGES RAPIDES"
+        quickTitle.TextColor3 = C.WHITE
+        quickTitle.Font = Enum.Font.GothamBold
+        quickTitle.TextSize = 13
+        quickTitle.TextXAlignment = Enum.TextXAlignment.Left
+        quickTitle.ZIndex = 7
+        quickTitle.Parent = quickCard
+
+        local quickHint = Instance.new("TextLabel")
+        quickHint.Position = UDim2.fromOffset(18, 35)
+        quickHint.Size = UDim2.fromOffset(767, 18)
+        quickHint.BackgroundTransparency = 1
+        quickHint.Text = "Clique un message pour le placer dans le champ, puis ENVOYER ou BOUCLE."
+        quickHint.TextColor3 = C.MUTED_DIM
+        quickHint.Font = Enum.Font.Code
+        quickHint.TextSize = 11
+        quickHint.TextXAlignment = Enum.TextXAlignment.Left
+        quickHint.ZIndex = 7
+        quickHint.Parent = quickCard
+
+        local quickMessages = {
+            { label = "salut", text = "salut" },
+            { label = "gg !", text = "gg !" },
+            { label = "bonjour à tous 👋", text = "bonjour à tous" },
+            { label = "quelqu'un pour une partie ?", text = "quelqu'un pour une partie ?" },
+            { label = "attention au murderer !", text = "attention au murderer !" },
+            { label = "le sheriff est là 🔫", text = "le sheriff est là" },
+        }
+        local qx, qy = 18, 62
+        for i, q in ipairs(quickMessages) do
+            local b, bst = createButton(quickCard, "ChatToolsQuick" .. tostring(i), q.label, UDim2.fromOffset(qx, qy), UDim2.fromOffset(250, 34), C.BUTTON, 5)
+            b.TextSize = 12
+            local captured = q.text
+            Core.Diagnostics.SafeConnect(maid, b.MouseButton1Click, "UI.MainMenu", "ChatToolsQuick" .. tostring(i) .. "Click", function()
+                chatToolsInput.Text = captured
+                chatToolsLimit.Text = tostring(#captured) .. " / " .. tostring(maxLen) .. " CAR."
+                chatToolsStatus.Text = "Message rapide chargé : \"" .. captured .. "\" — à toi d'envoyer."
+                chatToolsStatus.TextColor3 = C.MUTED
+            end)
+            qx += 262
+            if i % 3 == 0 then qx = 18; qy += 44 end
+        end
+
+        -- Astuces / limites
+        local tipsCard = createCard(container, "ChatToolsTipsCard", UDim2.fromOffset(24, 510), UDim2.fromOffset(803, 128), C.SURFACE)
+        local tipsTitle = Instance.new("TextLabel")
+        tipsTitle.Position = UDim2.fromOffset(18, 12)
+        tipsTitle.Size = UDim2.fromOffset(700, 20)
+        tipsTitle.BackgroundTransparency = 1
+        tipsTitle.Text = "ASTUCES TCHAT"
+        tipsTitle.TextColor3 = C.WHITE
+        tipsTitle.Font = Enum.Font.GothamBold
+        tipsTitle.TextSize = 13
+        tipsTitle.TextXAlignment = Enum.TextXAlignment.Left
+        tipsTitle.ZIndex = 7
+        tipsTitle.Parent = tipsCard
+
+        local tipsText = Instance.new("TextLabel")
+        tipsText.Position = UDim2.fromOffset(18, 36)
+        tipsText.Size = UDim2.fromOffset(767, 80)
+        tipsText.BackgroundTransparency = 1
+        tipsText.Text = "• Entrée dans le champ = envoi immédiat.\n• La boucle s'arrête avec ARRÊTER, un nouveau clic BOUCLE, ou si le menu est détruit.\n• Roblox limite le flood : en intervalle trop court, les messages sont refusés temporairement (voir le statut Général > Chat).\n• Les messages passent par le chat officiel du jeu (modération Roblox incluse)."
+        tipsText.TextColor3 = C.MUTED
+        tipsText.Font = Enum.Font.Code
+        tipsText.TextSize = 12
+        tipsText.LineHeight = 1.35
+        tipsText.TextWrapped = true
+        tipsText.TextXAlignment = Enum.TextXAlignment.Left
+        tipsText.ZIndex = 7
+        tipsText.Parent = tipsCard
+
+        elements.chatToolsInput = chatToolsInput
+        elements.chatToolsLimitLabel = chatToolsLimit
+        elements.chatToolsStatusLabel = chatToolsStatus
+        elements.chatToolsSendOnceButton = sendOnceBtn
+        elements.chatToolsLoopButton = loopBtn
+        elements.chatToolsStopButton = stopBtn
+
+        refreshChatToolsUI()
+        chatToolsLimit.Text = "0 / " .. tostring(maxLen) .. " CAR."
     end
 
     local function buildServerScanSection(container)
@@ -7727,12 +7973,12 @@ UI.MainMenu = (function()
         })
 
         Menu.RegisterSection({
-            id = "test",
-            label = "Test",
-            subtitle = "SPAM CHAT · « salut »",
+            id = "chat",
+            label = "Tchat",
+            subtitle = "MESSAGES PUBLICS · ENVOI & BOUCLE",
             order = 6,
             buildContent = function(container)
-                buildTestSection(container)
+                buildChatSection(container)
             end,
         })
 
@@ -7840,6 +8086,17 @@ UI.MainMenu = (function()
 
         local RunService = Core.Environment.Services.RunService
         if RunService then
+            local lastCanvasRefreshAt = 0
+            Core.Diagnostics.SafeConnect(maid, RunService.Heartbeat, "UI.MainMenu", "SectionCanvasRefresh", function()
+                local nowC = os.clock()
+                if nowC - lastCanvasRefreshAt < 0.5 then return end
+                lastCanvasRefreshAt = nowC
+                if not Core.StateStore.Get("menuOpen") then return end
+                local sec = activeSectionId and sectionRegistry[activeSectionId]
+                if sec and sec.refreshCanvas and sec.container and sec.container.Visible then
+                    sec.refreshCanvas()
+                end
+            end)
             Core.Diagnostics.SafeConnect(maid, RunService.Heartbeat, "UI.MainMenu", "HoverTransparencyLoop", function(dt)
                 if not Core.StateStore.Get("menuOpen") or not panel or not panel.Visible then
                     return
@@ -14692,8 +14949,6 @@ Modules.Fling = (function()
     local flingStopRequested = false
     local flingVelocity = nil
     local flingThread = nil
-    local flingAllActive = false
-    local flingAllThread = nil
     local flingSuccessSeen = false
     local hasSavedFPDH = false
     local savedFPDH = nil
@@ -14711,14 +14966,6 @@ Modules.Fling = (function()
 
     function Mod.Stop()
         if not ctx then return end
-        flingAllActive = false
-        if flingAllThread then
-            local runningAll = coroutine.running()
-            if flingAllThread ~= runningAll then
-                pcall(function() task.cancel(flingAllThread) end)
-            end
-            flingAllThread = nil
-        end
         flingStopRequested = true
         local previousTarget = ctx.State.Get("flingActiveTarget")
         ctx.State.Set("flingActiveTarget", nil)
@@ -14823,20 +15070,6 @@ Modules.Fling = (function()
             return true
         end
         return false
-    end
-
-    local function waitFlingIdle(deadlineSeconds)
-        local deadline = os.clock() + (deadlineSeconds or 6)
-        while os.clock() < deadline do
-            if flingStopRequested or not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
-                return false
-            end
-            if not flingThread and not ctx.State.Get("flingActiveTarget") then
-                return true
-            end
-            task.wait(0.05)
-        end
-        return not flingThread and not ctx.State.Get("flingActiveTarget")
     end
 
     function Mod.StartFling(targetPlayer)
@@ -15138,71 +15371,8 @@ Modules.Fling = (function()
         end)
     end
 
-    function Mod.ToggleAll()
-        if not ctx then return end
-        if flingAllActive then
-            Mod.Stop()
-            UI.Feedback.CyberFeedback("targetAction", "FLING TOUS ARRÊTÉ", Color3.fromRGB(255, 75, 100), 0.18)
-            return
-        end
-        local Players = ctx.Services.Players
-        local lp = ctx.Env.LocalPlayer
-        if not Players or not lp then return end
-        local targets = {}
-        for _, pl in ipairs(Players:GetPlayers()) do
-            if pl ~= lp and pl.Parent == Players then
-                table.insert(targets, pl)
-            end
-        end
-        if #targets == 0 then
-            UI.Feedback.CyberFeedback("targetAction", "AUCUNE CIBLE", Color3.fromRGB(245, 130, 90), 0.18)
-            return
-        end
-        flingAllActive = true
-        UI.Feedback.CyberFeedback("targetAction", "FLING TOUS : " .. tostring(#targets) .. " JOUEUR(S)", Color3.fromRGB(255, 75, 100), 0.18)
-        ctx.Diag.Info("Fling", "ALL_START", "[FLING-TOUS] demarrage sequentiel sur " .. tostring(#targets) .. " cible(s)")
-        flingAllThread = Core.Runtime.Spawn(function()
-            local done, launched = 0, 0
-            for _, targetPlayer in ipairs(targets) do
-                if not flingAllActive or flingStopRequested or not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
-                    break
-                end
-                local stillThere = targetPlayer.Parent == Players
-                local char = stillThere and targetPlayer.Character or nil
-                local hasPart = false
-                if char then
-                    for _, d in ipairs(char:GetDescendants()) do
-                        if d:IsA("BasePart") then hasPart = true break end
-                    end
-                end
-                if stillThere and hasPart then
-                    flingSuccessSeen = false
-                    ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, true)
-                    Mod.StartFling(targetPlayer)
-                    done += 1
-                    if waitFlingIdle(8) and flingSuccessSeen then
-                        launched += 1
-                    end
-                    flingSuccessSeen = false
-                    task.wait(0.15)
-                end
-            end
-            flingAllActive = false
-            flingAllThread = nil
-            if ctx and Core.Runtime.IsCurrentAlive(boundRuntimeId) then
-                ctx.Diag.Info("Fling", "ALL_DONE", string.format("[FLING-TOUS] termine : %d tentee(s), %d projetee(s)", done, launched))
-                UI.Feedback.CyberFeedback("targetAction", string.format("FLING TOUS TERMINÉ · %d/%d PROJETÉ(S)", launched, done), Color3.fromRGB(255, 75, 100), 0.18)
-            end
-        end)
-    end
-
     function Mod.Toggle(targetPlayer)
         local activeTarget = ctx.State.Get("flingActiveTarget")
-        if flingAllActive then
-            -- Un clic KILL pendant le mode "tous" arrete tout.
-            Mod.Stop()
-            return
-        end
         if activeTarget == targetPlayer and not flingStopRequested then
             -- Re-appui sur le meme bouton KILL = arret immediat du fling.
             Mod.Stop()
@@ -15255,7 +15425,6 @@ Modules.Fling = (function()
             active = t ~= nil,
             target = t and t.Name or nil,
             stopRequested = flingStopRequested,
-            allActive = flingAllActive,
         }
     end
 
@@ -16203,19 +16372,6 @@ Modules.PlayerList = (function()
                 break
             end
         end
-        -- Bouton TOUS : reflete l'etat du mode sequentiel.
-        local elF = UI.MainMenu.GetElements()
-        local flingMod = ctx.GetModule("Fling")
-        local allOn = flingMod and flingMod.GetStatus and flingMod.GetStatus().allActive or false
-        if elF.flingAllBtn then
-            local col = allOn and C.FLING_ON or C.FLING_OFF
-            elF.flingAllBtn.BackgroundColor3 = col
-            elF.flingAllBtn:SetAttribute("BaseColor", col)
-            elF.flingAllBtn.Text = allOn and "ARRÊT" or "TOUS 🔪"
-            if elF.flingAllStroke then
-                elF.flingAllStroke.Color = allOn and C.ELECTRIC_VIOLET or C.BORDER
-            end
-        end
     end
 
     local function createRow(targetPlayer)
@@ -16588,17 +16744,6 @@ Modules.PlayerList = (function()
                     el.playersSearchInput.Text = ""
                 end
                 applySearchFilter()
-            end)
-        end
-        if el.flingAllBtn then
-            ctx.Diag.SafeConnect(ctx.Maid, el.flingAllBtn.MouseButton1Click, "PlayerList", "FlingAllClick", function()
-                local fling = ctx.GetModule("Fling")
-                if fling and fling.ToggleAll then
-                    ctx.Diag.Warn("Fling", "ALL_ATTEMPT", "[OBJECTIF1] bouton TOUS presse -> fling sequentiel sur tous les joueurs")
-                    fling.ToggleAll()
-                else
-                    ctx.Diag.Warn("PlayerList", "CARD_FLING_ALL_NO_MODULE", "[OBJECTIF1] bouton TOUS presse mais module Fling indisponible")
-                end
             end)
         end
         if el.spyPerspFirstBtn then
