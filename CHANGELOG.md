@@ -2,6 +2,13 @@
 
 All notable project changes are recorded here.
 
+## 2026-12-13 — Construction 3.7.2 (vol : traînée violette supprimée)
+
+- Suppression complète des deux `Trail` violets de vol (`UI.Feedback.createAerodynamicTrail`, attachments `FlightTrail*`, variables et animation dédiées) : aucune instance n'est plus créée.
+- Conservés intacts : aura violette du vol, particules de vent (`CyberFlightTrail`), son de vent, animations Hover/Movement, roulis latéral, contraintes physiques, nettoyage.
+- Compilation Luau OK ; inventaire inchangé (23 modules, 6 sections, F1–F8).
+
+
 ## 2026-12-13 — Construction 3.7.1 (Radar : marqueurs figés corrigés)
 
 - Les membres non représentants d'un cluster sont masqués proprement ; un marqueur redevenu représentant se resynchronise immédiatement sur la position courante du joueur.
