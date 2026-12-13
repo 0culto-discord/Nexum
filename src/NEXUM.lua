@@ -7,9 +7,9 @@
 
     IDENTITE DE CETTE BUILD
       Nom          : NEXUM
-      Version      : 3.7.0          (SemVer : MAJOR.MINOR.PATCH)
+      Version      : 3.7.1          (SemVer : MAJOR.MINOR.PATCH)
       Canal        : surveillance
-      BuildSignature : NEXUM_3_7_0_SURVEILLANCE_V14
+      BuildSignature : NEXUM_3_7_1_SURVEILLANCE_V15
       Date de build  : 2026-12-13
       RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
 
@@ -65,6 +65,24 @@ Convention : MAJOR = rupture architecturale ou de compatibilite,
              MINOR = fonctionnalite significative retrocompatible,
              PATCH = correction / optimisation / ajustement.
 Chaque build change Version ET BuildSignature ensemble.
+
+[3.7.1] 2026-12-13 — Radar : correctif des marqueurs figes sur les bords
+  Cause : le regroupement (3.7.0) ne mettait a jour que le marqueur du
+  representant de chaque cluster. Un joueur devenu membre non representant
+  gardait un marqueur visible a son ancienne position -- typiquement au
+  bord, ou les joueurs hors portee sont clampes et se regroupent.
+  Correctif dans updateRadarDots :
+  - Les membres non representants sont masques ce rendu (frame/label/
+    pastille, sans destruction : le pool reste reutilisable) avec un
+    diagnostic MARKER_HIDDEN a la transition.
+  - Quand un marqueur redevient representant, sa position est resynchronisee
+    immediatement depuis la projection courante (snap) au lieu d'un Lerp
+    depuis son ancienne position figee.
+  - Diagnostics d'etat uniquement (jamais par frame) : MARKER_CLAMPED,
+    MARKER_REENTERED_RANGE, MARKER_HIDDEN, MARKER_DESTROYED.
+  Comportement conserve : les joueurs hors portee restent maintenus sur le
+  bord avec leur direction reelle recalculee a chaque rendu (clamp existant).
+  Compile Luau OK ; inventaire inchange (23 modules, 6 sections, F1-F8).
 
 [3.7.0] 2026-12-13 — Radar : densite, bip synchronise sur le balayage, profondeur verticale
   - Config.Core.Radar : ClusterRadiusPx/ClusterRadiusDenseMultiplier/MaxLabels,
@@ -267,9 +285,9 @@ Chaque build change Version ET BuildSignature ensemble.
 -- Historique complet : section CHANGELOG en tete de fichier.
 -- ============================================================================
 local App = {
-    Version = "3.7.0",
+    Version = "3.7.1",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_7_0_SURVEILLANCE_V14",
+    BuildSignature = "NEXUM_3_7_1_SURVEILLANCE_V15",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -19201,6 +19219,9 @@ Modules.Radar = (function()
             countLabel = nil,
             isPlayer = isPlayer,
             position = Vector2.new(half, half),
+            rendered = false,
+            everRendered = false,
+            edgeState = nil,
             clusterCount = 1,
             clusterY = 0,
             elevBand = 0,
@@ -19332,6 +19353,31 @@ Modules.Radar = (function()
         -- 3) Rendu : un marqueur par cluster ; tous les joueurs existent dans
         --    `projected`, seuls les etiquettes sont rationnees (plus proches).
         local seen = {}
+        local repRoots = {}
+        for _, cl in ipairs(clusters) do
+            repRoots[cl.rep.root] = true
+        end
+        -- CORRECTIF marqueurs figes : un membre non representant ne doit plus
+        -- garder un marqueur visible a son ancienne position (cas typique :
+        -- joueurs hors portee clampes sur le bord, regroupes). On masque son
+        -- frame/label/pastille sans le detruire (pool reutilisable) et on
+        -- journalise le passage a l'etat cache, une seule fois par transition.
+        for _, p in ipairs(projected) do
+            seen[p.root] = true
+            if not repRoots[p.root] then
+                local m = radarDots[p.root]
+                if m and m.frame and m.frame.Parent then
+                    if m.rendered then
+                        ctx.Diag.Debug("Radar", "MARKER_HIDDEN",
+                            "marqueur masque (membre de cluster) : " .. tostring(p.target.name or "?"))
+                    end
+                    m.frame.Visible = false
+                    if m.label then m.label.Visible = false end
+                    if m.countLabel then m.countLabel.Visible = false end
+                    m.rendered = false
+                end
+            end
+        end
         local labelBudget = maxLabels
         for _, cl in ipairs(clusters) do
             local rep = cl.rep
@@ -19345,8 +19391,13 @@ Modules.Radar = (function()
             local maxDotRadius = math.max(12, displayRadius - dotSize * 0.5 - 2)
 
             local targetPosition = rep.pos
-            if instantSnap then
-                marker.position = targetPosition
+            local wasRendered = marker.rendered == true
+            if instantSnap or not wasRendered then
+                -- Le marqueur etait masque (membre de cluster) ou vient d'etre
+                -- cree/remplace : repartir de la position courante du joueur,
+                -- jamais de l'ancienne position ou il etait reste fige.
+                local snappedRel = clampOffsetInsideCircle(targetPosition - center, maxDotRadius)
+                marker.position = center + snappedRel
             else
                 local alpha = 1 - math.exp(-math.max(deltaTime, 0) * 18)
                 local lerped = marker.position:Lerp(targetPosition, alpha)
@@ -19415,6 +19466,29 @@ Modules.Radar = (function()
             end
             marker.label.Visible = showLabel
             marker.frame.Visible = true
+            marker.rendered = true
+            do
+                local prevEdge = marker.edgeState
+                local curEdge
+                if rep.clamped then
+                    curEdge = "MARKER_CLAMPED"
+                elseif prevEdge == "MARKER_CLAMPED" then
+                    curEdge = "MARKER_REENTERED_RANGE"
+                elseif not wasRendered and marker.everRendered then
+                    curEdge = "MARKER_REENTERED_RANGE"
+                else
+                    curEdge = "MARKER_UPDATED"
+                end
+                if curEdge == "MARKER_CLAMPED" and prevEdge ~= "MARKER_CLAMPED" then
+                    ctx.Diag.Debug("Radar", "MARKER_CLAMPED",
+                        "hors portee, maintenu sur le bord : " .. tostring(target.name or "?"))
+                elseif curEdge == "MARKER_REENTERED_RANGE" and prevEdge ~= "MARKER_REENTERED_RANGE" then
+                    ctx.Diag.Debug("Radar", "MARKER_REENTERED_RANGE",
+                        "retour en zone : " .. tostring(target.name or "?"))
+                end
+                marker.edgeState = curEdge
+                marker.everRendered = true
+            end
             marker.clusterCount = count
             marker.clusterY = rep.deltaY
             marker.elevBand = cl.band
@@ -19423,6 +19497,8 @@ Modules.Radar = (function()
 
         for root, marker in pairs(radarDots) do
             if not seen[root] then
+                ctx.Diag.Debug("Radar", "MARKER_DESTROYED",
+                    "marqueur retire (joueur absent ou reference invalide)")
                 if marker.countLabel then marker.countLabel:Destroy() end
                 if marker.label then marker.label:Destroy() end
                 if marker.frame then marker.frame:Destroy() end
