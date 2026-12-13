@@ -4826,7 +4826,7 @@ UI.MainMenu = (function()
         discreetHint.Position = UDim2.fromOffset(16, 456)
         discreetHint.Size = UDim2.fromOffset(btnW, 30)
         discreetHint.BackgroundTransparency = 1
-        discreetHint.Text = "1 appui = salve auto : projectile lancé, contact sous le décor, relance jusqu'à l'envol. Aucun re-clic pour arrêter."
+        discreetHint.Text = "OFF = fling normal : 6 directions visées sur la position FUTURE de la cible. ON = corps masqué par le décor. 1 appui = salve auto, aucun re-clic."
         discreetHint.TextColor3 = C.MUTED_DIM
         discreetHint.Font = Enum.Font.Gotham
         discreetHint.TextSize = 12
@@ -4902,10 +4902,10 @@ UI.MainMenu = (function()
         end
 
         local MODE_DESCRIPTIONS = {
-            floor = "Sniper · sol mesuré, jambe au ras du plancher, contact masqué",
-            wall = "Sniper · corps derrière le mur, jambe qui traverse, contact masqué",
-            limb = "Sniper sans décor · corps retourné, contact masqué",
-            torso = "Corps entier à l'air libre · le plus repérable",
+            floor = "Discret · sol mesuré, jambe au ras du plancher, contact masqué",
+            wall = "Discret · corps derrière le mur, jambe qui traverse, contact masqué",
+            limb = "Discret sans décor · corps retourné, contact masqué",
+            torso = "Discret · corps entier à l'air libre, le plus repérable",
         }
 
         local function refreshDiscreetUI()
@@ -4932,7 +4932,7 @@ UI.MainMenu = (function()
 
             local desc = MODE_DESCRIPTIONS[mode] or MODE_DESCRIPTIONS.floor
             if not enabled then
-                discreetStatus.Text = "Désactivé · balayage complet (le plus visible)"
+                discreetStatus.Text = "FLING NORMAL · balayage multi-directionnel + prédiction de la cible"
                 discreetStatus.TextColor3 = Color3.fromRGB(245, 175, 90)
             else
                 discreetStatus.Text = desc
@@ -15081,7 +15081,9 @@ Modules.Fling = (function()
     -- pendant tout le contact (jamais de silhouette a l'air libre), camera
     -- figee et corps masque pour notre propre vue, retour immediat sur oldPos
     -- des la touche finie. Voir runDiscreetSequence.
-    local discreetEnabled = true
+    -- OFF par defaut = FLING NORMAL (balayage multi-directionnel + prediction).
+    -- ON = fling discret (corps masque par le decor).
+    local discreetEnabled = false
     -- Reglage historique du nombre de frames : reinterprete en touches bonus,
     -- la duree du contact n'allonge plus l'exposition (le corps est masque).
     local discreetContactFrames = 1
@@ -15548,20 +15550,10 @@ Modules.Fling = (function()
         humanoid.PlatformStand = true
         humanoid.AutoRotate = false
 
-        -- Mode discret : pas de BodyVelocity persistante. Elle pousserait le
-        -- personnage des qu'on le replace sur oldPos entre deux pulsations
-        -- (le corps partirait depuis l'origine, donc visible). Chaque touche
-        -- impose elle-meme la vitesse pendant sa fenetre de contact.
-        local bodyVelocity = nil
-        if not discreetEnabled then
-            bodyVelocity = Instance.new("BodyVelocity")
-            bodyVelocity.Name = "FlingVelocity"
-            Core.Runtime.TagInstance(bodyVelocity)
-            bodyVelocity.Parent = root
-            bodyVelocity.Velocity = Vector3.new(9e8, 9e8, 9e8)
-            bodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-            flingVelocity = bodyVelocity
-        end
+        -- AUCUNE BodyVelocity persistante, dans AUCUN mode : elle pousserait le
+        -- personnage des qu'on le replace sur oldPos entre deux frappes (le
+        -- corps partirait depuis l'origine, donc a cote de la cible). Chaque
+        -- frappe impose elle-meme la vitesse pendant sa fenetre de contact.
 
         local function setCFrame(cf)
             if not root or not root.Parent then return end
@@ -15771,24 +15763,6 @@ Modules.Fling = (function()
                 sampleTargetMotion()
                 task.wait()
             end
-        end
-
-        local function flingAt(basePart, offset, angles, predictedPos)
-            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) or not root or not root.Parent then return end
-            local aimPos = predictedPos
-                or contactAimPosition(basePart, discreetLeadSeconds)
-                or (basePart and basePart.Position)
-            if not aimPos then return end
-            local cf = CFrame.new(aimPos) * offset * angles
-            setCFrame(cf)
-            -- Impulsion : forcer aussi les vitesses d'assemblage du personnage
-            -- local (ses pieces sont sa propriete reseau, donc repliquees).
-            -- Si la collision est active cote serveur, le chevauchement +
-            -- cette energie projette la cible ; sinon aucun transfert.
-            pcall(function() root.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7) end)
-            pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
-            root.Velocity = Vector3.new(9e7, 9e8, 9e7)
-            root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
         end
 
         -- Extremite utilisee comme point de contact : la piece la PLUS BASSE
@@ -16219,76 +16193,147 @@ Modules.Fling = (function()
                 launched and "cible envoyee dans le vide" or "cible non projetee"))
         end
 
+        -- ==================================================================
+        -- FLING NORMAL : balayage multi-directionnel + PREDICTION
+        -- Le corps est pose sur la position FUTURE de la cible (latence +
+        -- 1 frame + marge), pas sur sa position actuelle : une cible qui court
+        -- est frappee la ou elle sera. Six poses differentes autour de ce
+        -- point envoient la cible dans six directions differentes ("n'importe
+        -- ou"), et chaque passe re-vise avec une avance legerement differente
+        -- pour couvrir une cible qui accelere.
+        -- Aucun re-clic : la salve tourne jusqu'a l'envol ou le budget.
+        -- ==================================================================
+        local FLING_STRIKE_FRAMES = 2      -- tenue du contact (replication)
+        local FLING_REST_FRAMES = 1        -- retour oldPos entre deux frappes
+        local FLING_PASS_MAX = 3
+        local FLING_TIME_BUDGET = 1.6
+        local FLING_LEAD_STEPS = { 0, 0.04, 0.09 }
+
+        -- Decalage = direction dans laquelle la cible part. Spin = rotation
+        -- appliquee au corps au contact.
+        local FLING_POSES = {
+            { off = CFrame.new(0, 1.5, 0),         spin = 90 },
+            { off = CFrame.new(0, -1.5, 0),        spin = 0 },
+            { off = CFrame.new(2.25, 1.5, -2.25),  spin = 120 },
+            { off = CFrame.new(-2.25, -1.5, 2.25), spin = -60 },
+            { off = CFrame.new(0, 0.5, 2.5),       spin = 45 },
+            { off = CFrame.new(0, -0.5, -2.5),     spin = -135 },
+        }
+
+        -- Une frappe : position PREDITE + decalage, impulsion, contact tenu
+        -- juste assez pour etre replique, puis retour oldPos. Renvoie la
+        -- distance entre la visee et la cible au moment de la frappe.
+        local function flingStrike(basePart, pose, extraLead)
+            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
+            if not root or not root.Parent or not basePart or not basePart.Parent then return nil end
+            if not oldPos then return nil end
+
+            sampleTargetMotion()
+            local aimPos = contactAimPosition(basePart, extraLead)
+            if not aimPos then return nil end
+
+            local dist = nil
+            if targetRoot and targetRoot.Parent then
+                local okD, d = pcall(function()
+                    return (aimPos - targetRoot.Position).Magnitude
+                end)
+                if okD then dist = d end
+            end
+
+            setCFrame(CFrame.new(aimPos) * pose.off * CFrame.Angles(math.rad(pose.spin), 0, 0))
+
+            local impulse = Vector3.new(9e7, 9e8, 9e7)
+            pcall(function() root.AssemblyLinearVelocity = impulse end)
+            pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
+            pcall(function() root.Velocity = impulse end)
+            pcall(function() root.RotVelocity = Vector3.new(9e8, 9e8, 9e8) end)
+
+            for _ = 1, FLING_STRIKE_FRAMES do
+                task.wait()
+                if flingStopRequested then break end
+            end
+
+            -- On quitte la cible : plus de contact, plus d'energie transmise,
+            -- et le corps ne reste pas plante sur elle entre deux frappes.
+            setCFrame(oldPos)
+            zeroRootMotion()
+            for _ = 1, FLING_REST_FRAMES do
+                task.wait()
+            end
+            return dist
+        end
+
         local function runFlingSequence(basePart)
             if discreetEnabled then
                 runDiscreetSequence(basePart)
                 return
             end
-            local angle = 0
-            repeat
-                if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
-                if not basePart or not basePart.Parent then break end
-                sampleTargetMotion()
-                if not targetRoot or not targetRoot.Parent then break end
-                if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
-                if targetPlayer.Parent ~= Players then break end
-                -- FLING-AUTO-STOP : cible deja projetee en l'air -> arret immediat
-                -- (la restauration du joueur local suit dans le meme thread).
-                if targetLaunched(targetRoot, targetHumanoid) then
-                    flingSuccessSeen = true
-                    ctx.Diag.Info("Fling", "TARGET_LAUNCHED", "[FLING] cible projetee en l'air -> arret automatique : " .. tostring(targetPlayer.Name))
-                    break
-                end
-                -- NB: pas d'arret sur PV=0 : le mouvement se lance quand meme (OBJECTIF 1).
-                local moveDir = (targetHumanoid and targetHumanoid.MoveDirection) or Vector3.zero
-                local walkSpeed = (targetHumanoid and targetHumanoid.WalkSpeed) or 16
-                if angle == 0 then
-                    local velEst = estimateTargetVelocity()
-                    local accEst = estimateTargetAccel()
-                    ctx.Diag.Info("Fling", "PREDICT", string.format(
-                        "[FLING-PREDICT] cible=%s vitesse=%.1f accel=%.1f latence=%.0fms fenetre=%d ech.",
-                        tostring(targetPlayer.Name), velEst.Magnitude, accEst.Magnitude,
-                        latencyOneWay * 2000, #motionSamples))
-                end
 
-                -- PREDICTION : chaque passe relit la cible a SON instant et
-                -- vise l'instant de contact (avance courte). L'ancienne
-                -- version visait 0.35 s devant : elle depassait les cibles
-                -- en mouvement et ne touchait que les cibles immobiles.
-                if basePart.Velocity.Magnitude < 500 then
-                    angle += 100
-                    local a90 = CFrame.Angles(math.rad(angle), 0, 0)
-                    -- balayage le long de la trajectoire : contact, leger
-                    -- retard, puis legerement en avance.
-                    flingAt(basePart, CFrame.new(0, 1.5, 0), a90, contactAimPosition(basePart, discreetLeadSeconds))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0), a90, contactAimPosition(basePart, 0.02))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(2.25, 1.5, -2.25), a90, contactAimPosition(basePart, discreetLeadSeconds))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(-2.25, -1.5, 2.25), a90, contactAimPosition(basePart, 0.08))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, 1.5, 0) + moveDir, a90, contactAimPosition(basePart, 0.10))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0) + moveDir, a90, contactAimPosition(basePart, 0.04))
-                    task.wait(0.01)
-                else
-                    local spd = targetRoot.Velocity.Magnitude
-                    flingAt(basePart, CFrame.new(0, 1.5, walkSpeed), CFrame.Angles(math.rad(90), 0, 0), contactAimPosition(basePart, discreetLeadSeconds))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, -walkSpeed), CFrame.Angles(0, 0, 0), contactAimPosition(basePart, 0.02))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, 1.5, spd / 1.25), CFrame.Angles(math.rad(90), 0, 0), contactAimPosition(basePart, 0.08))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, -spd / 1.25), CFrame.Angles(0, 0, 0), contactAimPosition(basePart, 0.12))
-                    task.wait(0.01)
-                    flingAt(basePart, CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(-90), 0, 0), contactAimPosition(basePart, discreetLeadSeconds))
-                    task.wait(0.01)
+            local pass, strikes = 0, 0
+            local bestDist = math.huge
+            local launched = false
+            local startedAt = os.clock()
+
+            -- Pre-roll silencieux : la prediction est fiable des la 1re frappe.
+            primeTargetMotion(3)
+            local startSpeed = targetVelocityVector().Magnitude
+            local leadText = 0
+
+            while pass < FLING_PASS_MAX do
+                pass += 1
+                for _, pose in ipairs(FLING_POSES) do
+                    if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
+                    if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
+                    if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
+                    if targetPlayer.Parent ~= Players then break end
+                    if (os.clock() - startedAt) > FLING_TIME_BUDGET then break end
+
+                    if targetLaunched(targetRoot, targetHumanoid) then
+                        launched = true
+                        break
+                    end
+
+                    local extraLead = FLING_LEAD_STEPS[((pass - 1) % #FLING_LEAD_STEPS) + 1]
+                    strikes += 1
+                    local d = flingStrike(basePart, pose, extraLead)
+                    if d and d < bestDist then bestDist = d end
+                    if flingStopRequested then break end
+
+                    if awaitLaunch(2) then
+                        launched = true
+                        break
+                    end
                 end
-            until flingStopRequested
-                or not Core.Runtime.IsCurrentAlive(boundRuntimeId)
-                or targetPlayer.Parent ~= Players
-                or targetCharacter ~= targetPlayer.Character
+                if launched or flingStopRequested then break end
+                if (os.clock() - startedAt) > FLING_TIME_BUDGET then break end
+            end
+
+            -- Log de prediction : ce qui a ete vise et avec quelle avance.
+            if targetRoot and targetRoot.Parent then
+                local velEst = estimateTargetVelocity()
+                local accEst = estimateTargetAccel()
+                local horizon = math.clamp(latencyOneWay + DISCREET_FRAME_TIME + discreetLeadSeconds,
+                    0, DISCREET_HORIZON_MAX)
+                leadText = velEst.Magnitude * horizon * targetTurnFactor()
+                ctx.Diag.Info("Fling", "NORMAL_PREDICT", string.format(
+                    "[FLING-NORMAL] cible=%s vitesse=%.1f accel=%.1f latence=%.0fms avance=%.1f studs fenetre=%d ech.",
+                    tostring(targetPlayer.Name), velEst.Magnitude, accEst.Magnitude,
+                    latencyOneWay * 2000, leadText, #motionSamples))
+            end
+
+            flingSuccessSeen = launched or flingSuccessSeen
+            local hitText = (bestDist ~= math.huge)
+                and string.format("visee a %.1f studs", bestDist)
+                or "aucune visee mesuree"
+            if bestDist ~= math.huge and bestDist > 6 then
+                ctx.Diag.Warn("Fling", "NORMAL_MISS", string.format(
+                    "[FLING-NORMAL] rate : %s (vitesse %.0f, %d frappes)", hitText, startSpeed, strikes))
+            end
+            ctx.Diag.Info("Fling", "NORMAL_SEQUENCE_DONE", string.format(
+                "[FLING-NORMAL] %d passe(s) · %d frappe(s) x %d frames · %.2f s · vitesse %.0f · avance %.1f · %s · %s",
+                pass, strikes, FLING_STRIKE_FRAMES, os.clock() - startedAt, startSpeed,
+                leadText, hitText,
+                launched and "cible envoyee dans le vide" or "cible non projetee"))
         end
 
         flingThread = Core.Runtime.Spawn(function()
@@ -16322,9 +16367,6 @@ Modules.Fling = (function()
                 ctx.Diag.Warn("Fling", "MOVEMENT_SKIPPED", "[OBJECTIF1] aucune basePart cible -> geste non lancé")
             end
 
-            if bodyVelocity then
-                pcall(function() bodyVelocity:Destroy() end)
-            end
             flingVelocity = nil
             restoreCollisionState()
             -- Les attributs de collision poses par le tir sniper ne doivent
