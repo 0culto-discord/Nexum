@@ -9,7 +9,7 @@
       Nom          : NEXUM
       Version      : 3.7.1          (SemVer : MAJOR.MINOR.PATCH)
       Canal        : surveillance
-      BuildSignature : NEXUM_3_7_1_SURVEILLANCE_V15
+      BuildSignature : NEXUM_3_7_2_SURVEILLANCE_V16
       Date de build  : 2026-12-13
       RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
 
@@ -74,11 +74,10 @@
 -- c'est elle que TeardownPrevious compare pour classer l'instance precedente.
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
-
 local App = {
-    Version = "3.7.1",
+    Version = "3.7.2",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_7_1_SURVEILLANCE_V15",
+    BuildSignature = "NEXUM_3_7_2_SURVEILLANCE_V16",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -2629,10 +2628,6 @@ UI.Feedback = (function()
     local lastClickSound = 0
     local flightFXAttachment = nil
     local flightFXEmitter = nil
-    local flightFXAttachL = nil
-    local flightFXAttachR = nil
-    local flightFXTrailL = nil
-    local flightFXTrailR = nil
     local flightFXAura = nil
     local noclipHighlight = nil
     local noclipTween = nil
@@ -2906,28 +2901,6 @@ UI.Feedback = (function()
             end)
             flightFXEmitter = nil
         end
-        if flightFXTrailL then
-            pcall(function()
-                flightFXTrailL.Enabled = false
-                flightFXTrailL:Destroy()
-            end)
-            flightFXTrailL = nil
-        end
-        if flightFXTrailR then
-            pcall(function()
-                flightFXTrailR.Enabled = false
-                flightFXTrailR:Destroy()
-            end)
-            flightFXTrailR = nil
-        end
-        if flightFXAttachL then
-            pcall(function() flightFXAttachL:Destroy() end)
-            flightFXAttachL = nil
-        end
-        if flightFXAttachR then
-            pcall(function() flightFXAttachR:Destroy() end)
-            flightFXAttachR = nil
-        end
         if flightFXAttachment then
             pcall(function() flightFXAttachment:Destroy() end)
             flightFXAttachment = nil
@@ -2936,59 +2909,6 @@ UI.Feedback = (function()
             pcall(function() flightFXAura:Destroy() end)
             flightFXAura = nil
         end
-    end
-
-    -- La classe Trail n'expose PAS de propriete "MaxWidth". Sa largeur se regle
-    -- par WidthScale, qui multiplie l'ecartement entre Attachment0 et
-    -- Attachment1. L'ancien code faisait "trail.MaxWidth = 0.26" : Roblox
-    -- levait "MaxWidth is not a valid member of Trail", l'erreur remontait
-    -- jusqu'au gestionnaire de touche (F5) et TOUTE la suite de la creation
-    -- (sillage, particules) etait abandonnee.
-    local TRAIL_MAX_WIDTH = 0.26
-    local TRAIL_MIN_SEPARATION = 0.01
-
-    local function createAerodynamicTrail(name, parent, a0, a1)
-        local trail = Instance.new("Trail")
-        trail.Name = name
-        trail.Attachment0 = a0
-        trail.Attachment1 = a1
-        trail.FaceCamera = true
-        trail.LightEmission = 0.42
-        trail.LightInfluence = 0.4
-        trail.Lifetime = 0.28
-        trail.MinLength = 0.12
-
-        -- Ecartement reel des deux attachments, exprime dans leur repere
-        -- commun : quand a1 est enfant de a0, c'est son offset local.
-        local separation = 0.16
-        if a0 and a1 then
-            if a1.Parent == a0 then
-                separation = a1.Position.Magnitude
-            elseif a0.Parent == a1.Parent then
-                separation = (a0.Position - a1.Position).Magnitude
-            end
-        end
-        if type(separation) ~= "number" or separation ~= separation
-            or separation < TRAIL_MIN_SEPARATION then
-            separation = 0.16
-        end
-        local widthScale = math.clamp(TRAIL_MAX_WIDTH / separation, 0.01, 8)
-
-        trail.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(149, 102, 255)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(198, 176, 255)),
-        })
-        trail.WidthScale = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, widthScale),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        trail.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.72),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        trail.Enabled = true
-        trail.Parent = parent
-        return trail
     end
 
     function Feedback.SetFlightVisual(enabled)
@@ -3025,44 +2945,6 @@ UI.Feedback = (function()
             else
                 aura.OutlineTransparency = 0.64
             end
-
-            -- Sillage aérodynamique fin sur deux points symétriques (gauche/droite)
-            local aL0 = Instance.new("Attachment")
-            aL0.Name = "FlightTrailL0"
-            aL0.Position = Vector3.new(-1.15, 0.08, 0.35)
-            aL0.Parent = root
-            Core.Runtime.TagInstance(aL0)
-
-            local aL1 = Instance.new("Attachment")
-            aL1.Name = "FlightTrailL1"
-            aL1.Position = Vector3.new(-1.15, -0.08, 0.35)
-            aL1.Parent = root
-
-            local aR0 = Instance.new("Attachment")
-            aR0.Name = "FlightTrailR0"
-            aR0.Position = Vector3.new(1.15, 0.08, 0.35)
-            aR0.Parent = root
-            Core.Runtime.TagInstance(aR0)
-
-            local aR1 = Instance.new("Attachment")
-            aR1.Name = "FlightTrailR1"
-            aR1.Position = Vector3.new(1.15, -0.08, 0.35)
-            aR1.Parent = root
-
-            flightFXAttachL = aL0
-            flightFXAttachR = aR0
-            -- Stockage des couples secondaires dans le parent principal pour un
-            -- nettoyage complet via aL0/aR0. ATTENTION : Attachment.Position est
-            -- LOCAL au parent ; une fois aL1 enfant de aL0, il faut donc exprimer
-            -- l'ecartement dans le repere de aL0. Conserver (-1.15, -0.08, 0.35)
-            -- aurait place le sillage a 2,30 studs sur le cote avec un
-            -- ecartement de 1,6 stud.
-            aL1.Parent = aL0
-            aR1.Parent = aR0
-            aL1.Position = Vector3.new(0, -0.16, 0)
-            aR1.Position = Vector3.new(0, -0.16, 0)
-            flightFXTrailL = Core.Runtime.TagInstance(createAerodynamicTrail("FlightSlipstreamL", root, aL0, aL1))
-            flightFXTrailR = Core.Runtime.TagInstance(createAerodynamicTrail("FlightSlipstreamR", root, aR0, aR1))
 
             -- Particules de vent fines et adaptatives (faible émission, non aveuglantes)
             flightFXAttachment = Instance.new("Attachment")
@@ -3112,23 +2994,6 @@ UI.Feedback = (function()
             local speedMag = velocity and velocity.Magnitude or speed
             local maxPartSpeed = math.clamp(1.2 + speedMag * 0.04, 1.2, 6.5)
             flightFXEmitter.Speed = NumberRange.new(0.4, maxPartSpeed)
-        end
-
-        local trailStartAlpha = math.clamp(0.84 - normRatio * 0.46, 0.34, 0.84)
-        local trailLifetime = math.clamp(0.16 + normRatio * 0.22, 0.16, 0.38)
-        local trailTrans = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, trailStartAlpha),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        if flightFXTrailL and flightFXTrailL.Parent then
-            flightFXTrailL.Enabled = (speed > 3)
-            flightFXTrailL.Lifetime = trailLifetime
-            flightFXTrailL.Transparency = trailTrans
-        end
-        if flightFXTrailR and flightFXTrailR.Parent then
-            flightFXTrailR.Enabled = (speed > 3)
-            flightFXTrailR.Lifetime = trailLifetime
-            flightFXTrailR.Transparency = trailTrans
         end
 
         if flightFXAura and flightFXAura.Parent then
@@ -3566,12 +3431,12 @@ Core.Documentation = (function()
         id = "flight",
         category = "movement",
         name = "Vol R15 (Propulsion aérienne)",
-        description = "Vol R15 orienté caméra via LinearVelocity et AlignOrientation (comportement restauré en 3.5.1, roulis latéral ajouté en 3.5.2), bascule d'animation Hover/Movement et traînées aérodynamiques.",
-        utility = "Se déplacer dans les airs avec inclinaison suivant la caméra, penché dans le sens du strafe (D penche a droite, Q/A penche a gauche, jusqu'à 42°) et sillage adaptatif. Effet local uniquement : le module n'envoie rien au serveur (voir GetDiagnostics, blocs bank et replication).",
+        description = "Vol R15 orienté caméra via LinearVelocity et AlignOrientation (comportement restauré en 3.5.1, roulis latéral ajouté en 3.5.2), bascule d'animation Hover/Movement. Traînée violette retirée en 3.7.2.",
+        utility = "Se déplacer dans les airs avec inclinaison suivant la caméra, penché dans le sens du strafe (D penche a droite, Q/A penche a gauche, jusqu'à 42°). Effet local uniquement : le module n'envoie rien au serveur (voir GetDiagnostics, blocs bank et replication).",
         location = "Général > Carte Propulsion aérienne",
         shortcut = "F5",
         activation = "Cliquer sur VOL : OFF ou appuyer sur F5 ; ajuster la vitesse avec le curseur (10 à 500).",
-        deactivation = "Cliquer sur VOL : ON ou appuyer sur F5 pour rétablir Humanoid.PlatformStand et nettoyer les traînées.",
+        deactivation = "Cliquer sur VOL : ON ou appuyer sur F5 pour rétablir Humanoid.PlatformStand et nettoyer les effets de vol.",
         dependencies = "Modules.Flight, UI.Feedback, RunService, UserInputService",
         notes = "Depuis 3.5.2 : la dynamique d'origine est conservée (aucune refonte réalisme réintroduite), seul le roulis latéral est ajouté — proportionnel au strafe, lissé, plafonné à 42°. GetDiagnostics expose bank {strafeInput, targetRollDeg, appliedRollDeg, lateralVelocity, returnRate, animation, postureRestored} et replication.mode LOCAL_ONLY.",
     })
@@ -11938,7 +11803,8 @@ end)()
 -- ============================================================================
 -- Role         : vol libre R15, moteur de contraintes (LinearVelocity +
 --                AlignOrientation), animations Hover/Movement, son de vent
---                dynamique et effets visuels (trainees, auras).
+--                dynamique et effets visuels (aura, particules de vent ;
+--                trainee violette retiree en 3.7.2).
 -- Dependances  : RunService, UserInputService, UI.Feedback.
 -- Raccourci    : F5 (bascule) ; vitesse reglee par le curseur de la carte VOL.
 -- Comportement : version d'origine restauree en 3.5.1 -- Lerp vers la
