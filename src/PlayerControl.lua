@@ -6285,10 +6285,10 @@ UI.MainMenu = (function()
         stopBtn.TextSize = 13
 
         local intervalLabel = Instance.new("TextLabel")
-        intervalLabel.Position = UDim2.fromOffset(18, 174)
-        intervalLabel.Size = UDim2.fromOffset(400, 18)
+        intervalLabel.Position = UDim2.fromOffset(18, 178)
+        intervalLabel.Size = UDim2.fromOffset(162, 24)
         intervalLabel.BackgroundTransparency = 1
-        intervalLabel.Text = "Intervalle boucle :"
+        intervalLabel.Text = "Intervalle boucle (s) :"
         intervalLabel.TextColor3 = C.MUTED
         intervalLabel.Font = Enum.Font.Gotham
         intervalLabel.TextSize = 12
@@ -6296,12 +6296,20 @@ UI.MainMenu = (function()
         intervalLabel.ZIndex = 7
         intervalLabel.Parent = card
 
+        local intervalInput = createStyledTextBox(
+            card, "ChatToolsIntervalInput",
+            UDim2.fromOffset(186, 174), UDim2.fromOffset(92, 30),
+            "0.3", "0.3"
+        )
+        intervalInput.Font = Enum.Font.Code
+        intervalInput.TextSize = 13
+
         local intervalValueLabel = Instance.new("TextLabel")
         intervalValueLabel.Name = "ChatToolsIntervalValue"
-        intervalValueLabel.Position = UDim2.fromOffset(140, 174)
-        intervalValueLabel.Size = UDim2.fromOffset(120, 18)
+        intervalValueLabel.Position = UDim2.fromOffset(288, 178)
+        intervalValueLabel.Size = UDim2.fromOffset(260, 24)
         intervalValueLabel.BackgroundTransparency = 1
-        intervalValueLabel.Text = "0,6 s"
+        intervalValueLabel.Text = "s · défaut 0.3 s (min 0.05 s)"
         intervalValueLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         intervalValueLabel.Font = Enum.Font.Code
         intervalValueLabel.TextSize = 12
@@ -6309,7 +6317,26 @@ UI.MainMenu = (function()
         intervalValueLabel.ZIndex = 7
         intervalValueLabel.Parent = card
 
-        local state = { looping = false, sent = 0, interval = 0.6 }
+        local state = { looping = false, sent = 0, interval = 0.3 }
+
+        local function parseAndApplyInterval(normalizeText)
+            local raw = tostring(intervalInput.Text or ""):gsub(",", "."):gsub("%s+", "")
+            local num = tonumber(raw)
+            if not num then
+                if normalizeText then
+                    intervalInput.Text = tostring(state.interval)
+                end
+                return state.interval
+            end
+            num = math.clamp(num, 0.05, 60)
+            num = math.floor(num * 100 + 0.5) / 100
+            state.interval = num
+            intervalValueLabel.Text = string.format("s · actif : %.2g s", state.interval)
+            if normalizeText then
+                intervalInput.Text = tostring(state.interval)
+            end
+            return state.interval
+        end
 
         local function refreshChatToolsUI()
             chatToolsStatus.Text = state.looping
@@ -6371,6 +6398,21 @@ UI.MainMenu = (function()
             end
         end)
 
+        Core.Diagnostics.SafeConnect(maid, intervalInput:GetPropertyChangedSignal("Text"), "UI.MainMenu", "ChatToolsIntervalChanged", function()
+            parseAndApplyInterval(false)
+            if state.looping then
+                refreshChatToolsUI()
+            end
+        end)
+
+        Core.Diagnostics.SafeConnect(maid, intervalInput.FocusLost, "UI.MainMenu", "ChatToolsIntervalFocusLost", function()
+            local val = parseAndApplyInterval(true)
+            Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_INTERVAL", "[TCHAT] intervalle boucle = " .. tostring(val) .. " s")
+            if state.looping then
+                refreshChatToolsUI()
+            end
+        end)
+
         Core.Diagnostics.SafeConnect(maid, sendOnceBtn.MouseButton1Click, "UI.MainMenu", "ChatToolsSendOnce", function()
             dispatchChatMessage("UNIQUE")
         end)
@@ -6386,6 +6428,7 @@ UI.MainMenu = (function()
                 chatToolsStatus.Text = "Message vide : écris quelque chose d'abord."
                 return
             end
+            parseAndApplyInterval(true)
             state.looping = true
             refreshChatToolsUI()
             Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_LOOP_START", "[TCHAT] boucle démarrée (intervalle " .. tostring(state.interval) .. " s)")
@@ -6404,22 +6447,6 @@ UI.MainMenu = (function()
             refreshChatToolsUI()
             Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_STOP", "[TCHAT] boucle arrêtée (bouton STOP)")
         end)
-
-        -- Presets d'intervalle + messages rapides
-        local function makeIntervalPreset(name, label, value, xPos)
-            local b = createButton(card, name, label, UDim2.fromOffset(xPos, 174), UDim2.fromOffset(74, 30), C.BUTTON, 5)
-            b.TextSize = 11
-            Core.Diagnostics.SafeConnect(maid, b.MouseButton1Click, "UI.MainMenu", name .. "Click", function()
-                state.interval = value
-                intervalValueLabel.Text = (tostring(value):gsub("%.", ",") .. " s")
-                Core.Diagnostics.Info("UI.MainMenu", "CHAT_TOOLS_INTERVAL", "[TCHAT] intervalle boucle = " .. tostring(value) .. " s")
-            end)
-            return b
-        end
-        makeIntervalPreset("ChatToolsInterval06", "0,6 s", 0.6, 280)
-        makeIntervalPreset("ChatToolsInterval10", "1,0 s", 1.0, 362)
-        makeIntervalPreset("ChatToolsInterval20", "2,0 s", 2.0, 444)
-        makeIntervalPreset("ChatToolsInterval35", "3,5 s", 3.5, 526)
 
         -- Messages rapides (remplissent le champ, n'envoient pas automatiquement)
         local quickCard = createCard(container, "ChatToolsQuickCard", UDim2.fromOffset(24, 348), UDim2.fromOffset(803, 150), C.SURFACE)
