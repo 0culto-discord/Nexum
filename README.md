@@ -4,7 +4,7 @@
 
 **PLAYER CONTROL · LUAU**
 
-**UltimateMenu** is a single-file LuaU script that brings together character controls, visual tools and interaction systems for Roblox. Its feature set includes flight, movement speed, invisibility, fling, teleportation and stalk/troll interactions, alongside ESP and Murder Mystery 2-specific features such as Murderer and Sheriff role indicators, gun-drop detection and automatic gun-drop pickup. An English-to-French translation option is also available.
+**UltimateMenu** is a single-file LuaU script that brings together character controls, visual tools and interaction systems for Roblox. Its feature set includes flight, movement speed, invisibility, fling, teleportation and stalk, alongside ESP and Murder Mystery 2-specific features such as Murderer and Sheriff role indicators, gun-drop detection and automatic gun-drop pickup. An English-to-French translation option is also available.
 
 These features are presented through a centralized interface with keyboard shortcuts, diagnostics and a module management system. Use and test the script only in private experiences you own or in environments where you have explicit authorization.
 
