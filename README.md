@@ -6,7 +6,7 @@
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=flat-square&logo=lua&logoColor=white" alt="LuaU">
 <img src="https://img.shields.io/badge/VERSION-3.5.2-5141A8?style=flat-square" alt="Version 1.0.0">
-<img src="https://img.shields.io/badge/BUILD-NEXUM-3.5.2-5141A8?style=flat-square" alt="Build NEXUM 1.0.0">
+<img src="https://img.shields.io/badge/BUILD-NEXUM_3_5_2-5141A8?style=flat-square" alt="Build NEXUM 1.0.0">
 
 </div>
 
