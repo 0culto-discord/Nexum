@@ -3680,8 +3680,6 @@ UI.MainMenu = (function()
         return a + (b - a) * t
     end
 
-    local spyApertureLive = false
-
     local function isSpyApertureActive()
         return false
     end
@@ -4894,7 +4892,6 @@ UI.MainMenu = (function()
     local spyActionMaid = nil
 
     function Menu.SyncSpyApertureVisual()
-        spyApertureLive = false
         local cfg = Core.Config.UI
         if panel then
             local panelBase = cfg.PanelBaseTransparency or 0.16
@@ -4904,7 +4901,6 @@ UI.MainMenu = (function()
     end
 
     function Menu.SetSpyLiveFeed(_isLive)
-        spyApertureLive = false
         Menu.SyncSpyApertureVisual()
     end
 
@@ -5197,7 +5193,6 @@ UI.MainMenu = (function()
     end
 
     function Menu.HideSpyView()
-        spyApertureLive = false
         if spyActionMaid then
             spyActionMaid:Destroy()
             spyActionMaid = nil
@@ -6243,7 +6238,7 @@ UI.MainMenu = (function()
         chatToolsStatus.ZIndex = 7
         chatToolsStatus.Parent = card
 
-        local sendOnceBtn, sendOnceStroke = createButton(
+        local sendOnceBtn = createButton(
             card, "ChatToolsSendOnceButton", "ENVOYER (1 CLIC)",
             UDim2.fromOffset(18, 124), UDim2.fromOffset(250, 42), C.DEEP_VIOLET, 5
         )
@@ -6255,7 +6250,7 @@ UI.MainMenu = (function()
         )
         loopBtn.TextSize = 13
 
-        local stopBtn, stopStroke = createButton(
+        local stopBtn = createButton(
             card, "ChatToolsStopButton", "ARRÊTER",
             UDim2.fromOffset(542, 124), UDim2.fromOffset(243, 42), C.FLING_ON, 5
         )
@@ -6461,7 +6456,7 @@ UI.MainMenu = (function()
         }
         local qx, qy = 18, 62
         for i, q in ipairs(quickMessages) do
-            local b, bst = createButton(quickCard, "ChatToolsQuick" .. tostring(i), q.label, UDim2.fromOffset(qx, qy), UDim2.fromOffset(250, 34), C.BUTTON, 5)
+            local b = createButton(quickCard, "ChatToolsQuick" .. tostring(i), q.label, UDim2.fromOffset(qx, qy), UDim2.fromOffset(250, 34), C.BUTTON, 5)
             b.TextSize = 12
             local captured = q.text
             Core.Diagnostics.SafeConnect(maid, b.MouseButton1Click, "UI.MainMenu", "ChatToolsQuick" .. tostring(i) .. "Click", function()
@@ -9149,7 +9144,6 @@ UI.MainMenu = (function()
 
     function Menu.Destroy()
         Core.EventBus.Emit("Menu:Destroyed")
-        spyApertureLive = false
         lastCardSelectPlayer = nil
         lastCardSelectUserId = nil
         lastCardSelectAt = 0
@@ -12184,9 +12178,7 @@ Modules.HeadTracking = (function()
     local trackedNeck = nil
     local trackedPart0 = nil
     local trackedPart1 = nil
-    local trackedHead = nil
     local trackedHumanoid = nil
-    local trackedAnimator = nil
     local originalNeckC0 = nil
     local rigTypeLabel = "N/A"
     local humanoidRigLabel = "N/A"
@@ -12305,9 +12297,7 @@ Modules.HeadTracking = (function()
         trackedNeck = nil
         trackedPart0 = nil
         trackedPart1 = nil
-        trackedHead = nil
         trackedHumanoid = nil
-        trackedAnimator = nil
         originalNeckC0 = nil
         currentYaw = 0
         currentPitch = 0
@@ -12323,12 +12313,10 @@ Modules.HeadTracking = (function()
             return false
         end
 
-        local neck, part0, head, rType, humRig = findNeckJoint(character)
+        local neck, part0, _, rType, humRig = findNeckJoint(character)
         rigTypeLabel = rType
         humanoidRigLabel = humRig
         trackedHumanoid = character:FindFirstChildOfClass("Humanoid")
-        trackedAnimator = trackedHumanoid and trackedHumanoid:FindFirstChildOfClass("Animator") or nil
-        trackedHead = head
 
         if not neck then
             return false
@@ -12381,7 +12369,6 @@ Modules.HeadTracking = (function()
         local conflicts = {}
         local hum = character and character:FindFirstChildOfClass("Humanoid") or trackedHumanoid
         local animator = hum and hum:FindFirstChildOfClass("Animator") or nil
-        trackedAnimator = animator
 
         local animScript = character and character:FindFirstChild("Animate")
         local animScriptEnabled = true
@@ -14996,7 +14983,6 @@ Modules.Fling = (function()
     -- replicable ; en dessous, le serveur ne voit rien passer.
     local FLING_SNIPER_CONTACT_FRAMES = 1
 
-
     local function restoreFPDH()
         if hasSavedFPDH and ctx and ctx.Services.Workspace then
             local valToRestore = savedFPDH
@@ -16234,11 +16220,6 @@ Modules.PlayerList = (function()
             return entriesByUserId[uid]
         end
         return nil
-    end
-
-    local function findEntryByUserId(userId)
-        if not userId or userId <= 0 then return nil end
-        return entriesByUserId[userId]
     end
 
     local function isAllowedVisualDescendant(inst)
@@ -22177,7 +22158,6 @@ Modules.ChatSender = (function()
     return Mod
 end)()
 
-
 -- ============================================================================
 -- 26B | MODULE : EMOTESSYSTEM (INTÉGRATION SILENCIEUSE AUTONOME)
 -- ============================================================================
@@ -22392,10 +22372,7 @@ Modules.EmotesSystem = (function()
 
             local HttpService = game:GetService("HttpService")
             local RunService = game:GetService("RunService")
-            local UserInputService = game:GetService("UserInputService")
             local ContextActionService = game:GetService("ContextActionService")
-            local Players = game:GetService("Players")
-            local CoreGui = game:GetService("CoreGui")
             local GuiService = game:GetService("GuiService")
             local ContentProvider = game:GetService("ContentProvider")
             local StarterGui = game:GetService("StarterGui")
@@ -22539,30 +22516,6 @@ Modules.EmotesSystem = (function()
                 }
             }
 
-            local DEFAULT_IDLE_ICON_ID = "rbxassetid://106798555684020"
-            local DEFAULT_IDLE_ICON_COLOR = Color3.fromRGB(0, 255, 150)
-
-            function DeepCopy(original)
-                if type(original) ~= "table" then return original end
-                local copy = {}
-                for k, v in pairs(original) do
-                    if type(v) == "table" then
-                        v = DeepCopy(v)
-                    end
-                    copy[k] = v
-                end
-                return copy
-            end
-
-            function ColorToTable(color)
-                return {color.R, color.G, color.B}
-            end
-
-            function TableToColor(tbl)
-                if not tbl or type(tbl) ~= "table" or #tbl < 3 then return Color3.new(1,1,1) end
-                return Color3.new(tbl[1], tbl[2], tbl[3])
-            end
-
             function loadAnimationCache()
                 if isfile and isfile(State.AnimationCachePath) then
                     local success, decoded = pcall(function()
@@ -22645,10 +22598,7 @@ Modules.EmotesSystem = (function()
                 return mappings
             end
 
-
-
             loadAnimationCache()
-
 
             local UI = {
                 CustomFrames = {},
@@ -23192,28 +23142,11 @@ Modules.EmotesSystem = (function()
                 return origW * scale, origH * scale
             end
 
-            local function getExactImageSize(asset)
-                local AssetService = game:GetService("AssetService")
-                local ok, editImage = pcall(function()
-                    return AssetService:CreateEditableImageAsync(asset)
-                end)
-                if ok and editImage then
-                    local w = editImage.Size.X
-                    local h = editImage.Size.Y
-                    editImage:Destroy()
-                    if w > 0 and h > 0 then
-                        return w, h
-                    end
-                end
-                return nil
-            end
-
             local DEFAULT_WHEEL_BG = "rbxasset://textures/ui/Emotes/Large/SegmentedCircle.png"
             local RANDOM_SLOT_ICON = "rbxassetid://109283577128136"
             local RANDOM_SLOT_COLOR = Color3.fromRGB(188, 188, 188)
             local DEFAULT_IDLE_ICON_ID = "98513150727403"
             local DEFAULT_IDLE_ICON_COLOR = Color3.fromRGB(188, 188, 188)
-            local wheelImgState = setmetatable({}, { __mode = "k" })
             local checkEmotesMenuExists
             local playEmote
             local playRandomEmote
@@ -23313,10 +23246,6 @@ Modules.EmotesSystem = (function()
                 sharedCache.lastPlayedAnimation = Config.LastPlayedAnimationData
             end
             LoadConfig()
-
-            local function isNotifyEnabled()
-                return Config and Config.NotifyEnabled ~= false
-            end
 
             local SettingsLib = SafeLoad("https://raw.githubusercontent.com/7yd7/Hub/refs/heads/Branch/GUIS/Settings.lua", "Settings Library")
             if type(SettingsLib) ~= "table" or type(SettingsLib.CreateTab) ~= "function" then
@@ -23801,7 +23730,6 @@ Modules.EmotesSystem = (function()
                 if not theme then return end
 
                 local bgColor = theme.Background
-                local accentColor = theme.Accent
                 local imgColor = theme.ImageColor
                 local bgTransparency = backgroundOverlay.BackgroundTransparency
 
@@ -23969,8 +23897,6 @@ Modules.EmotesSystem = (function()
 
             local ThemeConfigPath = "7yd7/EmoteThemes.json"
 
-            local lastSaveTime = 0
-            local saveDebounce = 1
             local pendingSave = false
 
             function SaveThemesImplementation(themes)
@@ -24038,7 +23964,6 @@ Modules.EmotesSystem = (function()
                     local success, decoded = pcall(function() return HttpService:JSONDecode(readfile(ThemeConfigPath)) end)
                     if success and type(decoded) == "table" then
                         local themesTable = decoded.Themes or decoded 
-                        local orderTable = decoded.Order or {}
 
                         for name, data in pairs(themesTable) do
                             if not data.Icons then data.Icons = DeepCopy(defaultTheme.Icons) end
@@ -24253,7 +24178,6 @@ Modules.EmotesSystem = (function()
             for _, fav in pairs(State.favoriteAnimations) do
                 State.favoriteAnimationSet[tostring(fav.id)] = true
             end
-
 
             State.CustomAnimations = State.LoadCustomAnimations()
             State.currentCustomAnimationName = State.CustomAnimations.Selected or "Default"
@@ -24496,7 +24420,6 @@ Modules.EmotesSystem = (function()
                         if UI.Reload then UI.Reload.Image = GetAsset(State.EmoteTheme.Icons.Reload); UI.Reload.ImageColor3 = getIconColor("Reload") end
 
                         if UI.Favorite then ApplyFavoriteButtonVisual() end 
-
 
                         if UI.Background and UI.Background.Main then UI.Background.Main.SetValue(State.EmoteTheme.Background) end
 
@@ -24884,7 +24807,6 @@ Modules.EmotesSystem = (function()
                 close.Parent = popup
                 close.MouseButton1Click:Connect(function() popup:Destroy() end)
             end)
-
 
             function SmartUpdate(key, subkey, val)
                 if currentThemeName == "Default" then
@@ -25287,6 +25209,7 @@ Modules.EmotesSystem = (function()
                     if not baseSets[candidate] then return candidate end
                     i = i + 1
                 end
+                return desiredName .. " (Imported " .. i .. ")"
             end
 
             SettingsLib.AddIconButton(CustomAnimMgtContainer, "108445456753346", function()
@@ -25767,7 +25690,6 @@ Modules.EmotesSystem = (function()
 
             SettingsLib.AddItem(State.PageTab, "Animation Profiles", "Manage your favorite animation profiles")
 
-
             local BackupTab = SettingsLib.CreateTab("Backup", 6)
 
             local BackupDesc = SettingsLib.AddItem(BackupTab, "What's included in a backup?", " ")
@@ -25924,7 +25846,6 @@ Modules.EmotesSystem = (function()
                 task.delay(1, function() BtnExportFavorites.Text = "Export Favorites" end)
             end)
 
-
             local ImportItem = SettingsLib.AddItem(BackupTab, "Import Settings", "Select a backup file to restore your configuration and overwrite current settings.")
             ImportItem.LayoutOrder = 3
 
@@ -26060,8 +25981,6 @@ Modules.EmotesSystem = (function()
             BtnImportSettings.MouseButton1Click:Connect(function() HandleImportPrompt("Settings") end)
             BtnImportFavorites.MouseButton1Click:Connect(function() HandleImportPrompt("Favorites") end)
 
-
-
             local Players = game:GetService("Players")
             local player = Players.LocalPlayer
             if not player then
@@ -26134,27 +26053,6 @@ Modules.EmotesSystem = (function()
                     end
                 end
             end))
-
-
-            function ErrorMessage(text, duration)
-
-                if State.currentTimer then
-                    task.cancel(State.currentTimer)
-                    State.currentTimer = nil
-                end
-
-                local errorMessage = CoreGui.RobloxGui.EmotesMenu.Children.ErrorMessage
-                local errorText = errorMessage.ErrorText
-
-                errorText.Text = text
-
-                errorMessage.Visible = true
-
-                State.currentTimer = task.delay(duration, function()
-                    errorMessage.Visible = false
-                    State.currentTimer = nil
-                end)
-            end
 
             function stopEmotes()
                 for _, track in ipairs(humanoid:GetPlayingAnimationTracks()) do
@@ -26235,13 +26133,6 @@ Modules.EmotesSystem = (function()
                 return fallbackId
             end
 
-            function saveFavoritesAnimations()
-                if writefile then
-                    local jsonData = HttpService:JSONEncode(State.favoriteAnimations)
-                    writefile(State.favoriteAnimationsFileName, jsonData)
-                end
-            end
-
             function loadFavoritesAnimations()
                 if readfile and isfile and isfile(State.favoriteAnimationsFileName) then
                     local success, result = pcall(function()
@@ -26303,10 +26194,6 @@ Modules.EmotesSystem = (function()
 
             function isAnimationSearchActive()
                 return State.currentMode == "animation" and State.animationSearchTerm and State.animationSearchTerm ~= ""
-            end
-
-            function isSearchActive()
-                return isEmoteSearchActive() or isAnimationSearchActive()
             end
 
             function shouldRandomSlotBeShown()
@@ -26434,12 +26321,6 @@ Modules.EmotesSystem = (function()
                     return State.filteredAnimations
                 end
                 return State.filteredEmotes
-            end
-
-            function pickRandomItem()
-                local list = getRandomSourceList() or {}
-                if #list == 0 then return nil end
-                return list[math.random(1, #list)]
             end
 
             function pickRandomItemForMode()
@@ -26664,7 +26545,6 @@ Modules.EmotesSystem = (function()
                 end)
                 if not success or not frontFrame then return end
 
-                local token = State.imageUpdateToken
                 for slotName, targetImg in pairs(State.targetImages) do
                     local slot = frontFrame:FindFirstChild(slotName)
                     if slot and slot:IsA("ImageLabel") then
@@ -26684,27 +26564,6 @@ Modules.EmotesSystem = (function()
                 if not frontFrame then return end
                 State.targetImages["1"] = RANDOM_SLOT_ICON
                 enforceImages()
-            end
-
-            function spamAnimationImages(frontFrame, imageMap, token)
-                if not frontFrame then return end
-                for k, v in pairs(imageMap or {}) do
-                    State.targetImages[k] = v
-                end
-                enforceImages()
-            end
-
-
-            function getEmoteName(assetId)
-                local success, productInfo = pcall(function()
-                    return game:GetService("MarketplaceService"):GetProductInfo(tonumber(assetId))
-                end)
-
-                if success and productInfo then
-                    return productInfo.Name
-                else
-                    return "Emote_" .. tostring(assetId)
-                end
             end
 
             isInFavorites = function(assetId)
@@ -26885,7 +26744,6 @@ Modules.EmotesSystem = (function()
                 applyEmotesButtonsActiveState()
             end
 
-
             function updateFavoriteIcon(imageLabel, assetId, isFavorite)
                 local favoriteIcon = imageLabel:FindFirstChild("FavoriteIcon")
 
@@ -26975,13 +26833,11 @@ Modules.EmotesSystem = (function()
 
                 local categories = getCategoryStats()
                 local accumulatedPages = 0
-                local currentCat = nil
 
                 for _, cat in ipairs(categories) do
                     if State.currentPage <= accumulatedPages + cat.pages then
                         local adjustedPage = State.currentPage - accumulatedPages
                         currentPageAnimations = getListSlice(cat.list, adjustedPage, cat.hasRandom)
-                        currentCat = cat
                         break
                     end
                     accumulatedPages = accumulatedPages + cat.pages
@@ -27056,13 +26912,11 @@ Modules.EmotesSystem = (function()
                 rebuildEmoteNormalCache()
                 local categories = getCategoryStats()
                 local accumulatedPages = 0
-                local currentCat = nil
 
                 for _, cat in ipairs(categories) do
                     if State.currentPage <= accumulatedPages + cat.pages then
                         local adjustedPage = State.currentPage - accumulatedPages
                         currentPageEmotes = getListSlice(cat.list, adjustedPage, cat.hasRandom)
-                        currentCat = cat
                         break
                     end
                     accumulatedPages = accumulatedPages + cat.pages
@@ -27560,7 +27414,6 @@ Modules.EmotesSystem = (function()
                 end
             end
 
-
             toggleFavorite = function(emoteId, emoteName)
                 local found = false
                 local index = 0
@@ -27601,7 +27454,6 @@ Modules.EmotesSystem = (function()
                 updateEmotes()
                 updateAllFavoriteIcons()
             end
-
 
             toggleFavoriteAnimation = function(animationData)
                 local found = false
@@ -27649,8 +27501,6 @@ Modules.EmotesSystem = (function()
                 updateAnimations()
                 updateAllFavoriteIcons()
             end
-
-
 
             function setupEmoteClickDetection()
                 if State.isMonitoringClicks then
@@ -27842,52 +27692,6 @@ Modules.EmotesSystem = (function()
                     animate.Disabled = true
                     animate.Disabled = false
                 end
-            end
-
-            function playAnimationPreview(animationData)
-                local _, humanoid = getCharacterAndHumanoid()
-                if not humanoid then return false end
-                local animator = humanoid:FindFirstChild("Animator")
-                if not animator then return false end
-
-                local bundledItems = animationData and animationData.bundledItems
-                if not bundledItems then return false end
-
-                local bundleId = animationData.id
-                local cacheKey = tostring(bundleId)
-                local mappings = State.AnimationCache[cacheKey]
-
-                if not mappings then
-                    mappings = resolveAnimationMappings(bundledItems)
-                    if #mappings > 0 then
-                        State.AnimationCache[cacheKey] = mappings
-                        task.spawn(saveAnimationCache)
-                    end
-                end
-
-                if #mappings == 0 then return false end
-
-                local m = mappings[1]
-                local animation = Instance.new("Animation")
-                animation.AnimationId = m.animationId
-                local ok, track = pcall(function()
-                    return animator:LoadAnimation(animation)
-                end)
-                if ok and track then
-                    track.Priority = Enum.AnimationPriority.Action
-                    track.Looped = true
-                    if State.speedEmoteEnabled or State.emotesWalkEnabled then
-                        track:Play()
-                    end
-                    State.currentEmoteTrack = track
-                    if State.speedEmoteEnabled then
-                        local speedVal = tonumber(UI.SpeedBox.Text) or Config.EmoteSpeed or 1
-                        track:AdjustSpeed(speedVal)
-                    end
-                    return true
-                end
-
-                return false
             end
 
             handleSectorAction = function(index)
@@ -28090,29 +27894,6 @@ Modules.EmotesSystem = (function()
 
             end
 
-            function clearAnimationSlotImages()
-                local success, frontFrame = pcall(function()
-                    return game:GetService("CoreGui").RobloxGui.EmotesMenu.Children.Main.EmotesWheel.Front.EmotesButtons
-                end)
-                if not success or not frontFrame then
-                    return
-                end
-
-                for i = 1, State.itemsPerPage do
-                    local child = frontFrame:FindFirstChild(tostring(i))
-                    if child and child:IsA("ImageLabel") then
-                        local idValue = child:FindFirstChild("AnimationID")
-                        if idValue then
-                            idValue:Destroy()
-                        end
-                        if child.Image and child.Image:find("rbxthumb://type=BundleThumbnail") then
-                            child.Image = ""
-                        end
-                    end
-                end
-            end
-
-
             function monitorAnimations(token)
                 while State.currentMode == "animation" and State.animationMonitorToken == token do
                     local success, frontFrame = pcall(function()
@@ -28214,7 +27995,6 @@ Modules.EmotesSystem = (function()
                     applyEmotesButtonsActiveState()
                 end
             end
-
 
             function fetchAllEmotes()
                 if State.isLoading then
@@ -28787,10 +28567,6 @@ Modules.EmotesSystem = (function()
                     end)
                 end
 
-                local function isAnyEmoteEnhanceActive()
-                    return State.emotesWalkEnabled or State.speedEmoteEnabled
-                end
-
                 local function handleFrozenToolEquip()
                     State.toolEquipped = true
                     refreshToolAnimationIds()
@@ -28838,14 +28614,6 @@ Modules.EmotesSystem = (function()
                             end
 
                             playEmote(humanoid, playedEmoteId)
-
-                            if currentEmoteTrack then
-                                currentEmoteTrack.Ended:Connect(function()
-                                    if currentEmoteTrack == animationTrack then
-                                        currentEmoteTrack = nil
-                                    end
-                                end)
-                            end
                         end
 
                         if State.speedEmoteEnabled and not State.emotesWalkEnabled then
@@ -28859,14 +28627,6 @@ Modules.EmotesSystem = (function()
                             end
 
                             playEmote(humanoid, playedEmoteId)
-
-                            if currentEmoteTrack then
-                                currentEmoteTrack.Ended:Connect(function()
-                                    if currentEmoteTrack == animationTrack then
-                                        currentEmoteTrack = nil
-                                    end
-                                end)
-                            end
                         end
                     end
                 end)
@@ -28982,7 +28742,6 @@ Modules.EmotesSystem = (function()
                 end
 
                 pcall(function()
-                    local frontFrame = CoreGui.RobloxGui.EmotesMenu.Children.Main.EmotesWheel.Front.EmotesButtons
                     applyEmotesButtonsActiveState()
                 end)
             end
@@ -28996,21 +28755,6 @@ Modules.EmotesSystem = (function()
                 if not clickCooldown[buttonName] or (currentTime - clickCooldown[buttonName]) > CLICK_COOLDOWN_TIME then
                     clickCooldown[buttonName] = currentTime
                     callback()
-                end
-            end
-
-            function setupAnimationClickDetection()
-                if State.isMonitoringClicks then
-                    return
-                end
-
-                if State.currentMode == "animation" then
-                    State.animationMonitorToken = State.animationMonitorToken + 1
-                    local token = State.animationMonitorToken
-                    State.isMonitoringClicks = true
-                    task.spawn(function()
-                        monitorAnimations(token)
-                    end)
                 end
             end
 
@@ -29098,7 +28842,6 @@ Modules.EmotesSystem = (function()
                     local exists, emotesWheel = checkEmotesMenuExists()
                     local isRecentlyVisible = (tick() - State.lastWheelVisibleTime < 0.15)
                     if not (exists and (emotesWheel.Visible or isRecentlyVisible)) then return end
-
 
                     local actualPos = Vector2.new(input.Position.X, input.Position.Y)
 
@@ -29311,8 +29054,6 @@ Modules.EmotesSystem = (function()
                     end))
                 end
 
-
-
                 if UI.SpeedBox then
                     table.insert(State.guiConnections, UI.SpeedBox.FocusLost:Connect(function()
                         if State.hudEditorActive then return end
@@ -29341,11 +29082,6 @@ Modules.EmotesSystem = (function()
                     end
                 end))
             end
-
-
-
-
-
 
             function calculateSnap(element, newPos, currentName, allMovable)
                 local SNAP_THRESHOLD = 8
@@ -29385,10 +29121,6 @@ Modules.EmotesSystem = (function()
                 local fsx = (sX - pp.X) / ps.X
                 local fsy = (sY - pp.Y) / ps.Y
                 return UDim2.new(fsx, newPos.X.Offset, fsy, newPos.Y.Offset), guideX, guideY
-            end
-
-            local function hudColorToRGB(c)
-                return {math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5)}
             end
 
             local function copyProps(name)
@@ -29507,96 +29239,7 @@ Modules.EmotesSystem = (function()
                 applyHUDState(state)
             end
 
-            local function normalizeUDim2(u, ps)
-                if not u or not ps or ps.X <= 0 or ps.Y <= 0 then
-                    return nil
-                end
-                local sx = u.X.Scale + (u.X.Offset / ps.X)
-                local sy = u.Y.Scale + (u.Y.Offset / ps.Y)
-                return sx, 0, sy, 0
-            end
 
-            local function tableToUDim2(v)
-                if type(v) ~= "table" or #v ~= 4 then return nil end
-                return UDim2.new(v[1], v[2], v[3], v[4])
-            end
-
-            local function normalizeHUDScale()
-                local elems = getAllHUDObjects()
-                for name, el in pairs(elems) do
-                    local parent = el and el.Parent
-                    if parent then
-                        local hasLayout = parent:FindFirstChildOfClass("UIListLayout")
-                        if hasLayout and not HUD.IsUnlocked then
-                            return
-                        end
-                        local ps = parent.AbsoluteSize
-                        if Config.HUDPositions and Config.HUDPositions[name] then
-                            local v = Config.HUDPositions[name]
-                            if type(v) == "table" and #v == 4 then
-                                local sx, ox, sy, oy = v[1], v[2], v[3], v[4]
-                                if ox ~= 0 or oy ~= 0 then
-                                    local nsx, nox, nsy, noy = normalizeUDim2(UDim2.new(sx, ox, sy, oy), ps)
-                                    if nsx then
-                                        Config.HUDPositions[name] = {nsx, nox, nsy, noy}
-                                        el.Position = UDim2.new(nsx, nox, nsy, noy)
-                                    end
-                                end
-                            end
-                        end
-                        if Config.HUDSizes and Config.HUDSizes[name] then
-                            local v = Config.HUDSizes[name]
-                            if type(v) == "table" and #v == 4 then
-                                local def = HUD.DefaultSizes and HUD.DefaultSizes[name]
-                                local isDefault = def and sameUDim2(def, tableToUDim2(v) or UDim2.new(0,0,0,0))
-                                if isDefault then
-                                    return
-                                end
-                                local sx, ox, sy, oy = v[1], v[2], v[3], v[4]
-                                if ox ~= 0 or oy ~= 0 then
-                                    local nsx, nox, nsy, noy = normalizeUDim2(UDim2.new(sx, ox, sy, oy), ps)
-                                    if nsx then
-                                        Config.HUDSizes[name] = {nsx, nox, nsy, noy}
-                                        el.Size = UDim2.new(nsx, nox, nsy, noy)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-                SaveConfig()
-            end
-
-            local function normalizeHUDScaleForElement(name, el, normalizePos, normalizeSize)
-                if not name or not el or not el.Parent then return end
-                if normalizePos == nil then normalizePos = true end
-                if normalizeSize == nil then normalizeSize = true end
-                local parent = el.Parent
-                local hasLayout = parent:FindFirstChildOfClass("UIListLayout")
-                if hasLayout and not HUD.IsUnlocked then return end
-                local ps = parent.AbsoluteSize
-                if ps.X <= 0 or ps.Y <= 0 then return end
-
-                if normalizePos then
-                    local nsx, nox, nsy, noy = normalizeUDim2(el.Position, ps)
-                    if nsx then
-                        el.Position = UDim2.new(nsx, nox, nsy, noy)
-                        if not Config.HUDPositions then Config.HUDPositions = {} end
-                        Config.HUDPositions[name] = {nsx, nox, nsy, noy}
-                    end
-                end
-
-                if normalizeSize then
-                    local nsx, nox, nsy, noy = normalizeUDim2(el.Size, ps)
-                    if nsx then
-                        el.Size = UDim2.new(nsx, nox, nsy, noy)
-                        if not Config.HUDSizes then Config.HUDSizes = {} end
-                        Config.HUDSizes[name] = {nsx, nox, nsy, noy}
-                    end
-                end
-
-                SaveConfig()
-            end
 
             function selectHUDElement(name, element)
                 if HUD.SelectedElement == element then return end
@@ -30081,8 +29724,6 @@ Modules.EmotesSystem = (function()
                 local backCorner = Instance.new("UICorner")
                 backCorner.CornerRadius = UDim.new(0, 10)
                 backCorner.Parent = backBtn
-
-
 
                 local function rebuildHUDOverlays()
                     for _, conn in pairs(HUD.ResizeConnections) do pcall(function() conn:Disconnect() end) end
@@ -30585,8 +30226,6 @@ Modules.EmotesSystem = (function()
                 deleteBtn.ZIndex = 6007
                 local delCorner = Instance.new("UICorner"); delCorner.CornerRadius = UDim.new(0, 6); delCorner.Parent = deleteBtn
 
-
-
                 local function parseUDim2(text)
                     local s1, o1, s2, o2 = text:match("{%s*([%d%.%-]+)%s*,%s*([%d%.%-]+)%s*}%s*,%s*{%s*([%d%.%-]+)%s*,%s*([%d%.%-]+)%s*}")
                     if s1 and o1 and s2 and o2 then
@@ -30696,7 +30335,6 @@ Modules.EmotesSystem = (function()
 
                         deleteRow.Visible = (eName and eName:match("^CustomFrame_")) and true or false
 
-
                         local cR = e:FindFirstChildWhichIsA("UICorner")
                         if cR then
                             radRow.Visible = true
@@ -30765,8 +30403,6 @@ Modules.EmotesSystem = (function()
                     pcall(function() updateGUIColors() end)
                     emoteNotify({ Title = "7yd7 | HUD Editor", Content = "🗑️ Custom Frame deleted", Duration = 2 })
                 end))
-
-
 
                 table.insert(HUD.Connections, posBox.FocusLost:Connect(function()
                     local e, eName = HUD.LastTouchedElement, HUD.LastTouchedName
@@ -30990,9 +30626,6 @@ Modules.EmotesSystem = (function()
                         saveHUDProp(eName, "TxtColor", {r, g, b})
                     end
                 end))
-
-
-
 
                 if UI.Search then UI.Search.TextEditable = false; UI.Search.Active = false; pcall(function() UI.Search:ReleaseFocus() end) end
                 if UI.SpeedBox then UI.SpeedBox.TextEditable = false; UI.SpeedBox.Active = false; pcall(function() UI.SpeedBox:ReleaseFocus() end) end
