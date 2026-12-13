@@ -4,7 +4,9 @@
 
 **PLAYER CONTROL · LUAU**
 
-*Interface Roblox organisée autour d'un runtime, d'une couche UI et de modules enregistrés.*
+**UltimateMenu** est un script Lua regroupant des fonctionnalités avancées de contrôle du personnage, de visualisation et d'interaction dans Roblox. Il comprend notamment des options de vol, de vitesse, d'invisibilité, de fling, de téléportation et de troll stalk, ainsi que des outils ESP et des fonctionnalités spécifiques à Murder Mystery 2 : identification des rôles Murderer et Sheriff, détection du gun drop et récupération automatique du gun drop. Une option de traduction Anglais à Français est disponible.
+
+Le projet rassemble ces fonctionnalités dans une interface centralisée, avec des raccourcis clavier, des diagnostics et un système de gestion des modules. Il est destiné aux tests dans des expériences privées ou avec autorisation.
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
 <img src="https://img.shields.io/badge/SOURCE-ULTIMATEMENU.LUA-6D5BD0?style=for-the-badge" alt="Main source">
