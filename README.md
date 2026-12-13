@@ -1,236 +1,182 @@
 <div align="center">
 
-# ◈ ULTIMATE MENU
+# ULTIMATE MENU
 
-### PLAYER CONTROL · MODULAR LUAU PROJECT
+**PLAYER CONTROL · LUAU**
 
-**A dark, modular control interface built around lifecycle management, diagnostics and independent feature systems.**
+*Interface Roblox organisée autour d'un runtime, d'une couche UI et de modules enregistrés.*
 
-<br>
+<img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
+<img src="https://img.shields.io/badge/SOURCE-PLAYERCONTROL.LUA-6D5BD0?style=for-the-badge" alt="Main source">
+<img src="https://img.shields.io/badge/BUILD-3.4.0--surveillance--v8-5141A8?style=for-the-badge" alt="Build identifier">
 
-<img src="https://img.shields.io/badge/LANGUAGE-LUAU-9B7BFF?style=for-the-badge&logo=lua&logoColor=white" alt="Luau">
-<img src="https://img.shields.io/badge/BUILD-3.4.0--surveillance--v8-7857D8?style=for-the-badge" alt="Build 3.4.0">
-<img src="https://img.shields.io/badge/STATUS-IN%20DEVELOPMENT-C084FC?style=for-the-badge" alt="In development">
-<img src="https://img.shields.io/badge/ARCHITECTURE-MODULAR-475569?style=for-the-badge" alt="Modular architecture">
-
-<br><br>
-
-[Overview](#-overview) · [Capabilities](#-capabilities) · [Architecture](#-architecture) · [Interface](#-interface) · [Diagnostics](#-diagnostics--lifecycle) · [Development](#-development)
-
-<br>
+[Présentation](#présentation) · [Interface](#interface) · [Modules](#modules-enregistrés) · [Architecture](#architecture) · [Raccourcis](#raccourcis-déclarés-dans-le-code) · [Limites](#conditions-et-limites)
 
 </div>
 
-> [!WARNING]
-> **Authorization, safety and responsible use**
->
-> This repository contains client-side player-control and player-interaction code. Some components can affect gameplay or other players. Use and test the project only in experiences you own or environments where you have explicit authorization. Do not use it to harass, disrupt, target, gain an unfair advantage over players, or evade Roblox protections. Follow Roblox's rules and the rules of each experience.
-
 ---
 
-## ◈ Overview
+## Présentation
 
-**UltimateMenu** is a LuaU project organized around a custom Roblox interface, a shared Core layer and a registry of feature modules.
+**UltimateMenu** est un projet LuaU dont le point d'entrée est le fichier [`src/PlayerControl.lua`](src/PlayerControl.lua).
 
-The current source is maintained primarily in **[`src/PlayerControl.lua`](src/PlayerControl.lua)**. Although the implementation is delivered as one large source file, its internal organization separates runtime services, interface code and feature modules.
+Le fichier source définit une application structurée en trois ensembles :
 
-The current source identifies itself as:
+- **Core** : environnement, runtime, diagnostics, gestion des ressources, événements, état partagé, configuration et gestionnaire de modules.
+- **UI** : système de feedback et menu principal.
+- **Modules** : composants enregistrés par le gestionnaire central.
 
-| Property | Value |
+L'identifiant de build déclaré dans le code est `3.4.0-surveillance-v8`. Il s'agit de la valeur inscrite dans `App.Version`, et non d'une affirmation concernant une version publiée ou une compatibilité vérifiée.
+
+## Interface
+
+Le menu principal enregistre six sections :
+
+| Identifiant interne | Libellé affiché | Contenu construit par le code |
+|---|---|---|
+| `general` | Général | `buildGeneralSection` |
+| `players` | Liste des joueurs | `buildPlayersSection` |
+| `mm2` | MM2 | `buildMM2Section` |
+| `server_scan` | Scan serveur | `buildServerScanSection` |
+| `commands` | Commandes | `buildCommandsSection` |
+| `chat` | Tchat | `buildChatSection` |
+
+Le menu possède également une gestion de la transparence dynamique, une barre de titre et un système de navigation entre sections. Le comportement effectif dépend de l'initialisation du menu et des services disponibles.
+
+## Modules enregistrés
+
+Le code enregistre les 23 modules suivants dans `App.Bootstrap()`.
+
+| Module | Domaine indiqué par son implémentation |
 |---|---|
-| Project | Player Control |
-| Build identifier | `3.4.0-surveillance-v8` |
-| Build signature | `PC_3_4_0_SURVEILLANCE_V8` |
-| Language | LuaU |
-| Declared feature modules | 23 |
-| UI navigation | 6 sections |
-| Module lifecycle | Init / Start / Stop / Update / Destroy |
-| Runtime cleanup | Centralized and designed to be idempotent |
+| `CameraFOV` | Gestion du champ de vision de la caméra |
+| `Invisibility` | Système d'invisibilité |
+| `Aimbot` | Système de verrouillage de cible |
+| `WalkSpeed` | Gestion de la vitesse de marche |
+| `Noclip` | Gestion des collisions du personnage |
+| `ESP` | Affichage visuel d'informations sur les joueurs et éléments pris en charge |
+| `Flight` | Système de déplacement aérien |
+| `HeadTracking` | Suivi de l'orientation de la tête |
+| `Stalk` | Système de déplacement guidé vers une cible |
+| `ClickTeleport` | Téléportation liée au pointage/clic |
+| `Follow` | Suivi d'un joueur |
+| `Spectate` | Observation via la caméra |
+| `PhysicsDiagnostics` | Diagnostic lié à la physique |
+| `Fling` | Interaction physique avec un personnage |
+| `PlayerList` | Liste et gestion des vues liées aux joueurs |
+| `Radar` | Affichage radar |
+| `MM2` | Logique spécifique à Murder Mystery 2 |
+| `CheatDetector` | Détection heuristique de signaux observables côté client |
+| `ServerScan` | Collecte et présentation de diagnostics côté client |
+| `Respawn` | Gestion d'événements liés à la réapparition |
+| `Hotkeys` | Gestion des raccourcis clavier |
+| `ChatSender` | Envoi de messages via les mécanismes de chat disponibles |
+| `EmotesSystem` | Interface d'émotes et d'animations |
 
-> [!NOTE]
-> The build identifier is taken from the supplied source code. It is not a published release number, compatibility promise, or verification that every module works in every environment.
+Ce tableau décrit les responsabilités visibles dans le code. Il ne constitue pas une validation du fonctionnement de chaque module dans une session Roblox donnée.
 
-## ◈ Capabilities
+### Dépendances entre modules déclarées
 
-The source registers **23 feature modules**. The table below describes their broad responsibilities as represented by the source structure. A module being present does not guarantee that its behavior is available, appropriate, or functional in every runtime.
+Le registre précise notamment les dépendances suivantes :
 
-<table>
-<thead>
-<tr>
-<th align="left">Area</th>
-<th align="left">Modules</th>
-<th align="left">Scope</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>Camera & movement</strong></td>
-<td><code>CameraFOV</code>, <code>WalkSpeed</code>, <code>Flight</code>, <code>Noclip</code>, <code>Invisibility</code>, <code>ClickTeleport</code></td>
-<td>Camera configuration and character movement-related systems.</td>
-</tr>
-<tr>
-<td><strong>Player awareness</strong></td>
-<td><code>ESP</code>, <code>Radar</code>, <code>PlayerList</code>, <code>Spectate</code></td>
-<td>Player-oriented UI, visual overlays, radar display and observation tools.</td>
-</tr>
-<tr>
-<td><strong>Player interaction</strong></td>
-<td><code>Aimbot</code>, <code>Follow</code>, <code>Stalk</code>, <code>Fling</code></td>
-<td>Target selection and interaction-related systems. Use only in authorized test environments.</td>
-</tr>
-<tr>
-<td><strong>Experience-specific</strong></td>
-<td><code>MM2</code></td>
-<td>Murder Mystery 2-specific recognition and interface logic.</td>
-</tr>
-<tr>
-<td><strong>Inspection & diagnostics</strong></td>
-<td><code>PhysicsDiagnostics</code>, <code>ServerScan</code>, <code>CheatDetector</code></td>
-<td>Client-side environment inspection, diagnostic reporting and heuristic observations.</td>
-</tr>
-<tr>
-<td><strong>Runtime & input</strong></td>
-<td><code>Respawn</code>, <code>Hotkeys</code></td>
-<td>Character lifecycle coordination and keyboard input management.</td>
-</tr>
-<tr>
-<td><strong>Communication & presentation</strong></td>
-<td><code>ChatSender</code>, <code>EmotesSystem</code></td>
-<td>Chat-related UI and emote/animation interface integration.</td>
-</tr>
-</tbody>
-</table>
-
-### Technical boundaries
-
-- Client-side state is not server authority. A local change does not automatically replicate to other clients or become authoritative on the server.
-- Executor-specific functions are optional environment capabilities, not standard Roblox APIs. Availability may vary.
-- Detecting a RemoteEvent name does not prove that a compatible server implementation exists or that the event can be used.
-- `ServerScan` and `CheatDetector` provide client-side observations and heuristics. They are not server-side security systems and cannot establish trust in a client.
-- Feature registration, configuration defaults and UI controls are not proof of successful runtime behavior. Test results must be documented separately.
-
-## ◈ Interface
-
-The interface uses a dark visual palette with violet accents and a navigation-driven layout.
-
-| Section | Purpose |
+| Module | Dépendances déclarées |
 |---|---|
-| **General** | Main controls and general feature settings |
-| **Player List** | Player cards, search and player-oriented views |
-| **MM2** | Murder Mystery 2-specific information and controls |
-| **Server Scan** | Client-side scan and diagnostic views |
-| **Commands** | Command-oriented interface |
-| **Test** | Test and diagnostic interface |
+| `ClickTeleport` | `Stalk` |
+| `Fling` | `PhysicsDiagnostics` |
+| `PlayerList` | `ClickTeleport`, `Follow`, `Stalk`, `Spectate`, `PhysicsDiagnostics`, `Fling` |
+| `ServerScan` | `PhysicsDiagnostics`, `CheatDetector` |
+| `Hotkeys` | `ESP`, `Noclip`, `Invisibility`, `Flight`, `Radar`, `ClickTeleport` |
+| `Hotkeys` (optionnelle) | `Aimbot` |
 
-The source also defines supporting UI systems, including a radar overlay and an emote/animation interface. Colors, dimensions and control states are configured in the source and may evolve between builds.
+Les autres modules du registre ne déclarent pas de dépendance intermodule dans leur appel `M.Register`. Ils déclarent néanmoins des services Roblox requis, détaillés directement dans le code.
 
-## ◈ Architecture
+## Raccourcis déclarés dans le code
 
-The project is arranged into three primary layers:
+Les liaisons ci-dessous sont définies dans `Modules.Hotkeys`.
 
-```text
-Player Control
-│
-├── Core
-│   ├── Runtime
-│   ├── Environment
-│   ├── Diagnostics / Logger
-│   ├── ResourceManager (Maid)
-│   ├── EventBus
-│   ├── StateStore
-│   ├── RoleInspector
-│   ├── Config
-│   ├── ModuleManager
-│   └── Documentation
-│
-├── UI
-│   ├── MainMenu
-│   └── Feedback
-│
-└── Modules
-    ├── CameraFOV       ├── Invisibility
-    ├── Aimbot          ├── WalkSpeed
-    ├── Noclip          ├── ESP
-    ├── Flight          ├── HeadTracking
-    ├── ClickTeleport   ├── Follow
-    ├── Stalk           ├── Spectate
-    ├── Fling           ├── PhysicsDiagnostics
-    ├── PlayerList      ├── Radar
-    ├── MM2             ├── ServerScan
-    ├── CheatDetector   ├── Respawn
-    ├── Hotkeys         ├── ChatSender
-    └── EmotesSystem
-```
-
-### Core responsibilities
-
-| Component | Responsibility |
+| Touche / entrée | Action associée dans le code |
 |---|---|
-| **Runtime** | Tracks runtime generations, owned instances, connections, threads, bindings and teardown. |
-| **Environment** | Resolves Roblox services and reports optional environment capabilities. |
-| **Diagnostics** | Stores structured logs, errors, timings, module status and environment snapshots. |
-| **ResourceManager / Maid** | Gives modules a place to register and release owned resources. |
-| **EventBus** | Allows modules to communicate through named events without direct coupling. |
-| **StateStore** | Centralizes shared feature state and state subscriptions. |
-| **RoleInspector** | Collects role and relationship indicators used by the interface. These client-side indicators are not proof of server permissions. |
-| **ModuleManager** | Registers modules, checks dependencies and coordinates their lifecycle. |
-| **Config** | Holds UI settings, feature defaults and shared configuration values. |
-| **Documentation** | Exposes internal descriptions and dependency information. |
+| `F1` | Bascule de l'ESP |
+| `F2` | Bascule de l'Aimbot, si le module est disponible |
+| `F3` | Bascule du Noclip via `ContextActionService` |
+| `F4` | Bascule de l'invisibilité |
+| `F5` | Bascule du vol |
+| `F6` | Bascule du radar |
+| `F7` | Bascule de Click-TP |
+| `F8` | Ouverture / fermeture du menu |
+| Clic droit maintenu | État de maintien de l'Aimbot, si le module est disponible |
+| Clic gauche maintenu | État de maintien de Click-TP |
 
-### Standard module contract
+Le code indique explicitement que la touche `G` n'est pas utilisée comme raccourci d'invisibilité. La présence d'une liaison dans le code ne garantit pas qu'elle sera active si son module ou un service requis n'est pas disponible.
 
-The source uses a consistent lifecycle pattern:
+## Architecture
+
+### Core
+
+Les composants Core définis dans le fichier source comprennent :
+
+| Composant | Rôle visible dans le code |
+|---|---|
+| `Runtime` | Gestion des sessions, générations d'exécution et nettoyage des ressources suivies |
+| `Environment` | Accès aux services Roblox et détection de capacités de l'environnement |
+| `Logger` | Journalisation des événements |
+| `Diagnostics` | État du système, erreurs, instantanés et diagnostics des modules |
+| `ResourceManager` / `Maid` | Enregistrement et nettoyage de ressources |
+| `EventBus` | Communication par événements |
+| `StateStore` | État partagé et abonnements |
+| `RoleInspector` | Collecte d'indicateurs de rôles et de relations |
+| `Config` | Valeurs de configuration |
+| `ModuleManager` | Enregistrement, initialisation, démarrage, arrêt et destruction des modules |
+| `Documentation` | Registre interne de descriptions et d'informations sur les fonctionnalités |
+
+### UI
+
+Deux composants UI principaux sont déclarés :
+
+- `UI.Feedback` : notifications et retours visuels.
+- `UI.MainMenu` : création du menu, sections, navigation et éléments d'interface.
+
+### Cycle de vie des modules
+
+Le gestionnaire prend en charge les méthodes suivantes lorsqu'elles sont implémentées par un module :
 
 ```lua
-Init(ctx)        -- Receive dependencies and initialize
-Start()          -- Begin module operation
-Stop()           -- Stop active operation
-Update(dt)       -- Optional update callback
-Destroy()        -- Release module-owned resources
-GetStatus()      -- Report current state
-GetDiagnostics() -- Report module diagnostics
+Init(ctx)
+Start()
+Stop()
+Update(dt)
+Destroy()
+GetStatus()
+GetDiagnostics()
 ```
 
-The methods are not all mandatory in every module. Optional methods must be checked before being called.
+Le code du gestionnaire distingue notamment les états `UNINITIALIZED`, `INITIALIZED`, `RUNNING`, `STOPPED`, `FAULTED` et `DESTROYED`.
 
-### Runtime and resource lifecycle
+### Initialisation et destruction
 
-Runtime management is designed to prevent stale resources and duplicate UI after reloads. Tracked resources include:
+La séquence d'initialisation est centralisée dans `App.Bootstrap()`. Elle commence une session runtime, initialise l'environnement, réinitialise l'état partagé, prépare les composants UI, enregistre les modules et lance leur initialisation.
 
-- Event connections and input/action bindings.
-- Scheduled threads and render-step bindings.
-- Instances created and owned by the runtime.
-- Registered state-restoration callbacks.
-- Module-level resources managed through Maid instances.
+La fonction `App.Destroy()` coordonne l'arrêt des modules, la destruction du menu et du feedback, le nettoyage des abonnements et ressources suivis, ainsi que la fermeture de la session runtime.
 
-Teardown attempts to stop the active runtime, restore registered state, disconnect connections, cancel tracked work, destroy owned instances and clear runtime references. Cleanup is designed to be repeatable, but external side effects cannot always be reversed.
+Le nettoyage est conçu pour être réentrant/idempotent dans les chemins prévus par le code. Cela ne signifie pas que chaque effet externe peut nécessairement être annulé.
 
-## ◈ Diagnostics & lifecycle
+## Conditions et limites
 
-Diagnostics are a first-class part of the architecture.
+Les points suivants sont explicitement pertinents à la lecture du code :
 
-The source provides structured log levels:
+- **Initialisation conditionnelle :** `App.Bootstrap()` retourne `false` si l'environnement requis n'est pas disponible ou si l'initialisation de l'interface échoue.
+- **Dépendances :** le gestionnaire reçoit des services requis et des dépendances intermodules. Un module peut donc ne pas être initialisé ou démarré si ses prérequis échouent.
+- **Aimbot :** son raccourci et son contrôle sont conditionnés à la disponibilité du module. Le code prévoit un état visuel `INDISPONIBLE` si le module n'est pas enregistré.
+- **MM2 :** la logique de l'interface distingue l'environnement MM2 du cas hors MM2 et expose un état de manche pouvant rester inconnu. Les contrôles spécifiques sont donc conditionnels à la détection de l'expérience et à l'état observé.
+- **Synchronisation :** certaines fonctions recherchent des `RemoteEvent` portant des noms ou attributs attendus. Leur présence n'est pas garantie par le client et ne prouve pas qu'un traitement serveur compatible existe.
+- **Environnement d'exécution :** le code vérifie la présence de fonctions et capacités facultatives propres à certains environnements. Leur disponibilité n'est pas garantie par Roblox.
+- **EmotesSystem :** le code contient un mécanisme `SafeLoad` qui télécharge et exécute du code distant avec `game:HttpGet` et `loadstring`. Le résultat dépend donc de l'accès réseau, de la disponibilité des ressources distantes et des capacités d'exécution.
+- **Scan serveur :** les rapports sont produits à partir d'éléments observables côté client. Le code précise que la logique interne du serveur et la validation réelle de ses paramètres ne sont pas accessibles depuis ce client.
+- **Fonctionnement réel :** la présence d'une fonction, d'un bouton ou d'un module dans le fichier ne suffit pas à démontrer son bon fonctionnement dans toutes les expériences ou tous les environnements.
 
-`DEBUG` · `INFO` · `WARNING` · `ERROR` · `CRITICAL`
+## Organisation du dépôt
 
-The diagnostic snapshot is designed to expose:
-
-- Runtime version, state, uptime and instance identity.
-- Available services and optional capabilities.
-- Module initialization state, dependencies and error counts.
-- Character availability and selected character properties.
-- Resource counts, keybind information and tracked instances.
-- Operation timings and recent errors.
-
-The shared module lifecycle includes the following states:
-
-`UNINITIALIZED` → `INITIALIZED` → `RUNNING` → `STOPPED`
-
-A module can also enter `FAULTED` or `DESTROYED`, depending on its lifecycle outcome.
-
-Use diagnostics to distinguish a feature that is disabled from one that failed to initialize or is unavailable because a dependency is missing.
-
-## ◈ Repository structure
+La structure visible du dépôt est :
 
 ```text
 UltimateMenu/
@@ -242,92 +188,23 @@ UltimateMenu/
     └── PlayerControl.lua
 ```
 
-| Path | Description |
-|---|---|
-| [`src/PlayerControl.lua`](src/PlayerControl.lua) | Main LuaU implementation and feature source |
-| [`docs/architecture.md`](docs/architecture.md) | Architecture navigation and change discipline |
-| [`CHANGELOG.md`](CHANGELOG.md) | Recorded project history |
+Le fichier Lua contient l'implémentation principale. Les autres chemins ci-dessus sont les fichiers de documentation présents dans le dépôt, et non des modules Lua supplémentaires.
 
-## ◈ Requirements & environment
+## Sécurité et utilisation autorisée
 
-The repository does not currently provide a dependency manifest, automated installation procedure, formal compatibility matrix or verified list of supported execution environments.
+UltimateMenu est un projet indépendant et n'est pas un produit officiel de Roblox.
 
-The source accesses Roblox services and checks for optional executor-specific capabilities. These checks report what appears to be available; they do not guarantee that a capability behaves correctly or is permitted in a particular environment.
+Le code comporte des fonctionnalités de contrôle et d'interaction avec des personnages. N'utilise et ne teste ces fonctionnalités que dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d'une autorisation explicite. Ne les utilise pas pour perturber, cibler ou désavantager des joueurs dans des expériences publiques.
 
-For authorized development:
-
-1. Review the source and its dependencies before execution.
-2. Use a private experience or another environment where you have explicit permission.
-3. Validate client behavior separately from server behavior.
-4. Record the runtime environment and relevant diagnostics when reporting a problem.
-
-This README intentionally does not provide an executor launch guide or claim support for a specific third-party executor.
-
-## ◈ Development
-
-Keep changes focused, traceable and reviewable.
-
-1. Create a dedicated branch for each task.
-2. Keep commits scoped to one coherent change.
-3. Avoid mixing broad refactors with unrelated feature work.
-4. Update `CHANGELOG.md` when behavior or architecture changes.
-5. Update `docs/architecture.md` when module boundaries or lifecycle assumptions change.
-6. Review the complete diff before opening a pull request.
-7. Test only in an explicitly authorized environment.
-8. Describe what was actually tested; distinguish static inspection from runtime verification.
-9. Never commit credentials, session cookies, API keys or other secrets.
-
-### Pull request checklist
-
-- [ ] Scope and motivation are clearly described.
-- [ ] Dependencies and affected modules are identified.
-- [ ] Resource cleanup and lifecycle behavior are considered.
-- [ ] Error handling and diagnostics are included where appropriate.
-- [ ] No unrelated files or behaviors were changed.
-- [ ] Test environment and observed results are documented.
-- [ ] Known limitations and unverified behavior are stated.
-
-## ◈ Security & responsible use
-
-UltimateMenu is an independent project. It is not an official Roblox product and is not endorsed by Roblox.
-
-- Use the project only in experiences you own or are explicitly authorized to test.
-- Do not use player-interaction features to harass, disrupt, target or gain an unfair advantage over other players.
-- Do not attempt to bypass Roblox security, moderation or anti-cheat protections.
-- Do not treat client-side observations as authoritative security decisions.
-- Review code that interacts with remote events, external resources or environment-specific APIs before running it.
-- Keep secrets and account/session material out of code, logs, issues and commits.
-
-For experience developers, security-sensitive validation must be performed by the server. Client-side diagnostics can help investigate behavior, but a client must never be treated as a trusted authority.
-
-## ◈ Project status
-
-| Item | Status |
-|---|---|
-| Main source | Present in repository |
-| Modular Core / UI / feature organization | Present in source |
-| Automated test suite | Not documented |
-| Verified compatibility matrix | Not documented |
-| Public stable release | Not documented |
-| License grant | Not specified |
-
-## ◈ Changelog
-
-See [`CHANGELOG.md`](CHANGELOG.md) for recorded repository changes.
-
-## ◈ License & credits
-
-No license file or explicit license grant is currently present in this repository. Until a license is added, do not assume that the code may be redistributed, modified or reused under an open-source license.
-
-Third-party credits and formal acknowledgements should be added when dependencies, assets and contributions have been identified and verified.
+Les observations faites côté client ne remplacent pas une validation côté serveur. Les contrôles de sécurité et les permissions qui doivent faire autorité doivent être vérifiés par le serveur de l'expérience.
 
 ---
 
 <div align="center">
 
 **ULTIMATE MENU**  
-<sub>PLAYER CONTROL · LUAU · MODULAR ARCHITECTURE</sub>
+<sub>Documentation établie à partir de la lecture de <code>src/PlayerControl.lua</code>.</sub>
 
-<sub>Documentation reflects the repository source at the time of this revision. Implementation and compatibility may change.</sub>
+<sub>Les descriptions indiquent ce que le code déclare ou tente de réaliser, pas une certification de fonctionnement.</sub>
 
 </div>
