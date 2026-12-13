@@ -7,9 +7,9 @@
 
     IDENTITE DE CETTE BUILD
       Nom          : NEXUM
-      Version      : 3.5.1          (SemVer : MAJOR.MINOR.PATCH)
+      Version      : 3.5.2          (SemVer : MAJOR.MINOR.PATCH)
       Canal        : surveillance
-      BuildSignature : NEXUM_3_5_1_SURVEILLANCE_V10
+      BuildSignature : NEXUM_3_5_2_SURVEILLANCE_V11
       Date de build  : 2026-12-13
       RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
 
@@ -65,6 +65,39 @@ Convention : MAJOR = rupture architecturale ou de compatibilite,
              MINOR = fonctionnalite significative retrocompatible,
              PATCH = correction / optimisation / ajustement.
 Chaque build change Version ET BuildSignature ensemble.
+
+[3.5.2] 2026-12-13 — Inclinaison laterale du vol accentuee
+  Changement strictement cible : seul le roulis du module Flight change.
+  Aucune dynamique de la refonte 3.5.0 n'est reintroduite (pas de FMath,
+  pas de ressort, pas de virage borne, pas de fondu croise).
+  - Avant : targetRoll valait toujours 0 dans la boucle de rendu, donc le
+    personnage ne penchait jamais lateralement (BankAngleDeg = 14 etait
+    declare mais jamais lu).
+  - Apres : bankTarget = BankAmplitudeMaxDeg (30 deg) x strafeInput, plus un
+    terme de derive BankSpeedGainDeg (0,35 deg par stud/s, plafond
+    BankSpeedGainMaxDeg = 12 deg), le tout ecrete a 42 deg. Plafond effectif
+    du roulis demandee : 42 deg, atteint seulement en strafe pur a pleine
+    vitesse.
+  - Signe : en convention CFrame.Angles(pitch, yaw, roll) apres le cap
+    camera, un roll positif penche vers la droite de l'ecran ; strafer a
+    droite donne donc un roll positif, a gauche un roll negatif.
+  - Interpolation : meme coefficient exponentiel que le tangage
+    (LeanSmoothness = 8) ; sans entree laterale, BankReturnRate = 6 ramene
+    au neutre en douceur. Aucune remise a zero brutale : l'arret detruit
+    alignOrientation, le moteur reprend alors la posture du personnage.
+  - Nouveaux parametres dans Core.Config.Flight : BankAmplitudeMaxDeg,
+    BankSpeedGainDeg, BankSpeedGainMaxDeg, BankReturnRate.
+  - Diagnostics : GetDiagnostics expose bank = { strafeInput, targetRollDeg,
+    appliedRollDeg, lateralVelocity, returnRate, animation, postureRestored,
+    bankAmplitudeMaxDeg } et GetStatus expose bankRollDeg / bankStrafe.
+    flightBankState est remis a zero dans StopFlight.
+  - Replication : l'angle est applique par une contrainte LOCALE
+    (AlignOrientation). Il n'est pas envoye au serveur et aucun RemoteEvent
+    n'est invente ; sur un serveur tiers en FilteringEnabled, seul le moteur
+    peut eventuellement propager l'orientation du HumanoidRootPart, ce que le
+    module ne prouve pas. replication.mode reste donc LOCAL_ONLY.
+  - Conserve : Lerp d'origine, tangage camera, Stop/Play d'animation,
+    Acceleration/Deceleration, raccourcis, les 23 modules, RuntimeKey.
 
 [3.5.1] 2026-12-13 — Retour arriere cible du vol + audit de replication FE
   Reference de restauration : parent du commit 3041d713
@@ -177,9 +210,9 @@ Chaque build change Version ET BuildSignature ensemble.
 -- Historique complet : section CHANGELOG en tete de fichier.
 -- ============================================================================
 local App = {
-    Version = "3.5.1",
+    Version = "3.5.2",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_5_1_SURVEILLANCE_V10",
+    BuildSignature = "NEXUM_3_5_2_SURVEILLANCE_V11",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -882,7 +915,18 @@ Core.Config = {
         Deceleration = 2.8,       -- freinage sans entree (1/s)
         TurnResponsiveness = 12,
         LeanSmoothness = 8,
-        BankAngleDeg = 14,
+        BankAngleDeg = 14,        -- (historique) ancien plafond de roulis, inutilise depuis la restauration
+        -- Roulis lateral (3.5.2) : le seul changement de cette version.
+        -- Avant : targetRoll valait toujours 0, donc aucune inclinaison.
+        -- AmplitudeMaxDeg est atteinte en straf pur ; le reste est
+        -- proportionnel. Le signe est inverse du strafe : en convention
+        -- CFrame.Angles(pitch, yaw, roll) applique apres le cap camera,
+        -- un roll POSITIF penche le personnage vers SA droite, donc vers
+        -- la droite de l'ecran. Strafer a droite => roll positif.
+        BankAmplitudeMaxDeg = 30, -- inclinaison max en strafe pur (avant : 0)
+        BankSpeedGainDeg = 0.35,  -- degres supplementaires par (stud/s de derive)
+        BankSpeedGainMaxDeg = 12, -- plafond du terme de vitesse de derive
+        BankReturnRate = 6,       -- retour au neutre sans entree laterale (1/s)
         AnimationSpeedThreshold = 2.5,
         -- NOTE (retour arriere 3.5.1) : les parametres v2 de dynamique
         -- (MaxTurnRateDeg, verticale, attitude ressort, AnimationBlendRate) et
@@ -3489,14 +3533,14 @@ Core.Documentation = (function()
         id = "flight",
         category = "movement",
         name = "Vol R15 (Propulsion aérienne)",
-        description = "Vol R15 orienté caméra via LinearVelocity et AlignOrientation (comportement restauré en 3.5.1), bascule d'animation Hover/Movement et traînées aérodynamiques.",
-        utility = "Se déplacer dans les airs avec inclinaison suivant la caméra et sillage adaptatif à la vitesse. Effet local uniquement : le module n'envoie rien au serveur (voir GetDiagnostics, bloc replication).",
+        description = "Vol R15 orienté caméra via LinearVelocity et AlignOrientation (comportement restauré en 3.5.1, roulis latéral ajouté en 3.5.2), bascule d'animation Hover/Movement et traînées aérodynamiques.",
+        utility = "Se déplacer dans les airs avec inclinaison suivant la caméra, penché latéralement en strafe (jusqu'à 42°) et sillage adaptatif. Effet local uniquement : le module n'envoie rien au serveur (voir GetDiagnostics, blocs bank et replication).",
         location = "Général > Carte Propulsion aérienne",
         shortcut = "F5",
         activation = "Cliquer sur VOL : OFF ou appuyer sur F5 ; ajuster la vitesse avec le curseur (10 à 500).",
         deactivation = "Cliquer sur VOL : ON ou appuyer sur F5 pour rétablir Humanoid.PlatformStand et nettoyer les traînées.",
         dependencies = "Modules.Flight, UI.Feedback, RunService, UserInputService",
-        notes = "Depuis 3.5.1 : comportement d'origine restauré (la refonte réalisme 3.5.0 a été retirée). GetDiagnostics expose hasPhysicsRig, hasWindSound, loadedAnimationsCount et un bloc replication à état déclaré (LOCAL_ONLY, aucun envoi).",
+        notes = "Depuis 3.5.2 : la dynamique d'origine est conservée (aucune refonte réalisme réintroduite), seul le roulis latéral est ajouté — proportionnel au strafe, lissé, plafonné à 42°. GetDiagnostics expose bank {strafeInput, targetRollDeg, appliedRollDeg, lateralVelocity, returnRate, animation, postureRestored} et replication.mode LOCAL_ONLY.",
     })
     registerEntry({
         id = "walkspeed",
@@ -11865,7 +11909,10 @@ end)()
 -- Raccourci    : F5 (bascule) ; vitesse reglee par le curseur de la carte VOL.
 -- Comportement : version d'origine restauree en 3.5.1 -- Lerp vers la
 --                direction camera (Acceleration/Deceleration), tangage sur
---                la camera, roulis nul, bascule d'animation par Stop/Play.
+--                la camera, bascule d'animation par Stop/Play. Depuis 3.5.2,
+--                le roulis lateral n'est plus nul : il est proportionnel au
+--                strafe (BankAmplitudeMaxDeg) et a la derive laterale,
+--                ecrete a 42 deg, lisse exponentiellement.
 -- Etat reseau  : AUCUN envoi. RemoteNames est declare dans la configuration
 --                mais le module ne l'utilise pas ; il n'existe donc aucun
 --                canal de synchronisation du vol. Pour une experience dont
@@ -11881,6 +11928,43 @@ end)()
 Modules.Flight = (function()
     local Mod = {}
     local ctx = nil
+
+    -- [[[NEXUM-BANK-BEGIN]]]
+    -- Noyau PUR du roulis lateral : nombres uniquement, aucune API Roblox.
+    -- Extraire/tester hors jeu : tools/test-bank.sh. Ne pas ajouter de
+    -- Vector3/CFrame ici, sinon le banc refuse de charger le bloc.
+    local Bank = {}
+
+    --- Angle de roulis demande (radians).
+    --- angle de base proportionnel a l'entree laterale, accentue par la
+    --- derive reelle (vitesse le long de l'axe lateral camera), le tout
+    --- ecrete au plafond total. Signe : roll positif = penche a droite.
+    function Bank.targetRoll(cfg, strafeInput, lateralVelocity)
+        local amplitude = tonumber(cfg.BankAmplitudeMaxDeg) or 0
+        local speedGain = tonumber(cfg.BankSpeedGainDeg) or 0
+        local speedCap = tonumber(cfg.BankSpeedGainMaxDeg) or 0
+        local ceiling = amplitude + speedCap
+
+        local target = amplitude * strafeInput
+        if strafeInput ~= 0 then
+            target += math.clamp(
+                math.abs(lateralVelocity or 0) * speedGain, 0, speedCap) * strafeInput
+        end
+        return math.rad(math.clamp(target, -ceiling, ceiling))
+    end
+
+    --- Un pas d'interpolation exponentielle vers la cible.
+    --- rate : LeanSmoothness quand il y a une entree laterale, BankReturnRate
+    --- sinon (retour au neutre plus doux). dt borne a 0,05 s.
+    function Bank.step(cfg, current, target, dt, hasLateralInput)
+        local rate = hasLateralInput and cfg.LeanSmoothness or cfg.BankReturnRate
+        local clampedDt = math.clamp(tonumber(dt) or 0.016, 0.001, 0.05)
+        local alpha = 1 - math.exp(-rate * clampedDt)
+        return current + (target - current) * alpha
+    end
+    -- [[[NEXUM-BANK-END]]]
+
+    Mod.Bank = Bank
     local boundRuntimeId = nil
     local flightSessionId = 0
     local draggingSlider = false
@@ -11892,6 +11976,20 @@ Modules.Flight = (function()
     local linearVelocity = nil
     local alignOrientation = nil
     local currentHumanoid = nil
+
+    -- Dernier etat d'inclinaison laterale. Mis a jour a chaque frame par la
+    -- boucle de vol ; remis a zero dans StopFlight, donc un diagnostic apres
+    -- arret ne laisse pas croire que le personnage penche encore.
+    local flightBankState = {
+        active = false,
+        strafeInput = 0,        -- -1 (gauche) .. 1 (droite)
+        targetRollDeg = 0,      -- amplitude demandee
+        appliedRollDeg = 0,     -- angle reellement applique localement
+        lateralVelocity = 0,    -- studs/s le long de l'axe lateral camera
+        returnRate = 0,         -- coefficient d'interpolation utilise (1/s)
+        animation = "none",
+        postureRestored = true,
+    }
 
     local function updateSpeedUI()
         local el = UI.MainMenu.GetElements()
@@ -11977,6 +12075,18 @@ Modules.Flight = (function()
             end)
         end
         currentHumanoid = nil
+
+        -- Posture restauree : alignOrientation est detruit juste au-dessus,
+        -- donc l'angle applique retombe a zero des la frame suivante. On le
+        -- declara ici pour que le diagnostic ne mente pas apres l'arret.
+        flightBankState.active = false
+        flightBankState.strafeInput = 0
+        flightBankState.targetRollDeg = 0
+        flightBankState.appliedRollDeg = 0
+        flightBankState.lateralVelocity = 0
+        flightBankState.returnRate = 0
+        flightBankState.animation = "none"
+        flightBankState.postureRestored = true
 
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
@@ -12225,19 +12335,52 @@ Modules.Flight = (function()
                     and verticalInput == 0
 
                 local targetPitch = 0
-                local targetRoll = 0
                 if shouldFollowCameraPitch then
                     targetPitch = math.asin(math.clamp(cameraLook.Y, -1, 1))
                 end
 
+                -- Roulis lateral : proportionnel au strafe, accentue par la
+                -- derive reelle le long de l'axe lateral de la camera (donc
+                -- par l'inertie residuelle apres un relachement). Plafonne,
+                -- puis lisse avec le meme coefficient exponentiel que le
+                -- tangage : aucun ressort, aucune dynamique nouvelle.
+                local cameraRightFlat = Vector3.new(
+                    cameraCFrame.RightVector.X, 0, cameraCFrame.RightVector.Z)
+                local lateralVelocity = 0
+                if cameraRightFlat.Magnitude > 0.001 then
+                    lateralVelocity = currentFlightVelocity:Dot(cameraRightFlat.Unit)
+                end
+
+                local bankTarget = Bank.targetRoll(cfg, strafeInput, lateralVelocity)
+                local targetRoll = bankTarget
+
+                -- Sans entree laterale, le retour au neutre utilise son propre
+                -- coefficient (plus doux) pour eviter un redressement sec.
+                local rollRate = (strafeInput ~= 0)
+                    and cfg.LeanSmoothness
+                    or cfg.BankReturnRate
                 local leanAlpha = 1 - math.exp(-cfg.LeanSmoothness * deltaTime)
                 currentPitch += (targetPitch - currentPitch) * leanAlpha
-                currentRoll += (targetRoll - currentRoll) * leanAlpha
+                currentRoll = Bank.step(cfg, currentRoll, targetRoll, deltaTime, strafeInput ~= 0)
 
                 alignOrientation.CFrame =
                     CFrame.new(root.Position)
                     * baseOrientation
                     * CFrame.Angles(currentPitch, 0, currentRoll)
+
+                -- Faits mesures pour GetDiagnostics. alignOrientation est une
+                -- contrainte LOCALE : cet angle n'est pas envoye au serveur.
+                flightBankState.active = true
+                flightBankState.strafeInput = strafeInput
+                flightBankState.targetRollDeg =
+                    math.floor(math.deg(bankTarget) * 10 + 0.5) / 10
+                flightBankState.appliedRollDeg =
+                    math.floor(math.deg(currentRoll) * 10 + 0.5) / 10
+                flightBankState.lateralVelocity =
+                    math.floor(lateralVelocity * 10 + 0.5) / 10
+                flightBankState.returnRate = rollRate
+                flightBankState.animation = flightAnimationTrack and "playing" or "none"
+                flightBankState.postureRestored = false
 
                 local isBackingUp = forwardInput < 0
                 local isMovingVertically = verticalInput ~= 0
@@ -12374,6 +12517,9 @@ Modules.Flight = (function()
             flying = ctx and ctx.State.Get("flying") or false,
             speed = ctx and ctx.State.Get("flySpeed") or 50,
             draggingSlider = draggingSlider,
+            bankRollDeg = flightBankState.appliedRollDeg,
+            bankStrafe = flightBankState.strafeInput,
+            bankActive = flightBankState.active,
         }
     end
 
@@ -12407,12 +12553,28 @@ Modules.Flight = (function()
         return {
             hasPhysicsRig = attachment ~= nil and linearVelocity ~= nil and alignOrientation ~= nil,
             hasWindSound = flightWindSound ~= nil and flightWindSound.Parent ~= nil,
+            bankCeilingDeg = (ctx.Config.Flight.BankAmplitudeMaxDeg or 0)
+                + (ctx.Config.Flight.BankSpeedGainMaxDeg or 0),
             loadedAnimationsCount = (function()
                 local c = 0
                 for _ in pairs(flightAnimationTracks) do c += 1 end
                 return c
             end)(),
             replication = flightReplicationState(),
+            -- Inclinaison laterale : faits mesures localement. Aucun de ces
+            -- angles n'est transmis au serveur (voir replication.mode).
+            bank = {
+                strafeInput = flightBankState.strafeInput,
+                targetRollDeg = flightBankState.targetRollDeg,
+                appliedRollDeg = flightBankState.appliedRollDeg,
+                lateralVelocity = flightBankState.lateralVelocity,
+                returnRate = flightBankState.returnRate,
+                animation = flightBankState.animation,
+                postureRestored = flightBankState.postureRestored,
+                bankAmplitudeMaxDeg = ctx and ctx.Config.Flight.BankAmplitudeMaxDeg or nil,
+                bankCeilingDeg = (ctx and ctx.Config.Flight.BankAmplitudeMaxDeg or 0)
+                    + (ctx and ctx.Config.Flight.BankSpeedGainMaxDeg or 0),
+            },
         }
     end
 
