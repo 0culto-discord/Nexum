@@ -734,12 +734,36 @@ Core.Config = {
         AnimationFade = 0.24,
         AnimBlendFade = 0.14,
         InputGraceTime = 0.18,
-        Acceleration = 2.2,
-        Deceleration = 2.8,
+        Acceleration = 2.2,       -- montee en vitesse (1/s)
+        Deceleration = 2.8,       -- freinage sans entree (1/s)
         TurnResponsiveness = 12,
         LeanSmoothness = 8,
         BankAngleDeg = 14,
         AnimationSpeedThreshold = 2.5,
+
+        -- --- Mouvement (v2) ---------------------------------------------------
+        MaxTurnRateDeg = 150,     -- vitesse angulaire maximale de la trajectoire
+        VerticalAcceleration = 3.2,  -- reponse sur Space / Ctrl
+        VerticalSpeedRatio = 0.62,   -- part de la vitesse totale en vertical
+        AltitudeDamping = 2.4,    -- maintien d'altitude quand aucune entree
+        PitchClimbRatio = 0.55,   -- part de la montee due a l'inclinaison camera
+        -- --- Attitude (v2) ----------------------------------------------------
+        BankGain = 0.05,          -- inclinaison laterale par (rad/s * studs/s)
+        BankMaxDeg = 26,          -- plafond de roulis
+        PitchGain = 0.004,        -- tangage par acceleration (rad / (studs/s^2))
+        PitchMaxDeg = 20,         -- plafond du tangage total (dynamique + camera)
+        CameraPitchFactor = 0.55, -- part du tangage suivant la camera
+        SpringStiffness = 26,     -- raideur du ressort d'attitude
+        SpringDamping = 8.5,      -- amortissement (evite les tremblements)
+        -- --- Animations (v2) --------------------------------------------------
+        AnimationBlendRate = 6,   -- fondu croise Hover <-> Movement (1/s)
+        -- --- Reseau -----------------------------------------------------------
+        -- Un RemoteEvent n'est utilise QUE s'il porte explicitement
+        -- l'attribut NEXUMFlightSync = true : on ne devine jamais un protocole
+        -- tiers et on n'envoie rien a un remote inconnu.
+        ServerSyncAttribute = "NEXUMFlightSync",
+        SyncRateHz = 12,
+        SyncMinInterval = 1 / 12,
         RemoteNames = { "FlightReplicationSync", "FlightSync" },
         Animations = {
             Hover = "rbxassetid://77529400769588",
@@ -11711,6 +11735,172 @@ end)()
 Modules.Flight = (function()
     local Mod = {}
     local ctx = nil
+
+    -- [[[NEXUM-FLIGHT-MATH-BEGIN]]]
+    -- Noyau PUR : aucune reference a game, workspace, task, CFrame ou Enum.
+    -- Tout ce qui decide du mouvement et de l'attitude passe par ici, ce qui
+    -- permet de le verifier hors Roblox (voir tools/test-flight.lua).
+    local FMath = {}
+
+    --- Rapprochement exponentiel : jamais de saut, jamais de depassement.
+    function FMath.approach(current, target, rate, dt)
+        if not rate or rate <= 0 then return current end
+        return current + (target - current) * (1 - math.exp(-rate * dt))
+    end
+
+    --- Composante horizontale (plan XZ).
+    function FMath.flat(v)
+        if not v then return Vector3.new(0, 0, 0) end
+        return Vector3.new(v.X, 0, v.Z)
+    end
+
+    --- Fait tourner "from" vers "to" en bornant l'angle a maxAngle radians.
+    --- C'est ce qui transforme un virage instantane en arc progressif.
+    function FMath.rotateTowards(from, to, maxAngle)
+        if not from or not to then return from end
+        local mf, mt = from.Magnitude, to.Magnitude
+        if mf < 1e-6 then return to end
+        if mt < 1e-6 then return from end
+
+        local a, b = from / mf, to / mt
+        local dot = math.clamp(a:Dot(b), -1, 1)
+        local angle = math.acos(dot)
+        if angle <= 1e-4 or angle <= maxAngle then
+            return b * mf
+        end
+
+        local axis = a:Cross(b)
+        if axis.Magnitude < 1e-5 then
+            -- Demi-tour exact : on conserve l'inertie plutot que de la casser.
+            return a * mf
+        end
+        axis = axis.Unit
+        local c, s = math.cos(maxAngle), math.sin(maxAngle)
+        local rotated = a * c + axis:Cross(a) * s + axis * (axis:Dot(a) * (1 - c))
+        return rotated.Unit * mf
+    end
+
+    --- Ressort amorti (integration semi-implicite). Contrairement a un simple
+    --- Lerp, il donne un retour naturel sans tremblement a l'arrivee.
+    function FMath.spring(current, target, velocity, stiffness, damping, dt)
+        local accel = (target - current) * stiffness - velocity * damping
+        local nextVelocity = velocity + accel * dt
+        local nextCurrent = current + nextVelocity * dt
+        return nextCurrent, nextVelocity
+    end
+
+    --- Un pas de vol. "state" est mute et renvoye.
+    --- state   = { velocity, heading, roll, rollVelocity, pitch, pitchVelocity,
+    ---             speed, horizontalSpeed, yawRate, longitudinalAccel }
+    --- input   = { direction (Vector3), vertical (-1..1), cameraPitch (rad),
+    ---             hasInput (bool), targetSpeed (number) }
+    function FMath.step(state, input, cfg, dt)
+        dt = math.clamp(tonumber(dt) or 0.016, 0.001, 0.05)
+        local velocity = state.velocity or Vector3.new(0, 0, 0)
+        local hasInput = input.hasInput == true
+        local direction = input.direction or Vector3.new(0, 0, 0)
+        local verticalInput = tonumber(input.vertical) or 0
+        local targetSpeed = math.max(tonumber(input.targetSpeed) or 0, 0)
+
+        local horizDir = FMath.flat(direction)
+        if horizDir.Magnitude > 1 then horizDir = horizDir.Unit end
+        local hasHoriz = hasInput and horizDir.Magnitude > 0.01
+
+        -- 1) Vitesse horizontale : montee progressive, freinage naturel.
+        local horizVel = FMath.flat(velocity)
+        local speedNow = horizVel.Magnitude
+        local desiredSpeed = hasHoriz and targetSpeed or 0
+        local rate = (desiredSpeed >= speedNow) and cfg.Acceleration or cfg.Deceleration
+        local newSpeed = FMath.approach(speedNow, desiredSpeed, rate, dt)
+        if not hasHoriz and newSpeed < 0.06 then newSpeed = 0 end
+
+        -- 2) Direction : rotation bornee par la vitesse angulaire maximale.
+        local newHorizDir
+        if speedNow > 0.05 then
+            newHorizDir = horizVel / speedNow
+            if hasHoriz then
+                newHorizDir = FMath.rotateTowards(
+                    newHorizDir, horizDir.Unit, math.rad(cfg.MaxTurnRateDeg) * dt)
+            end
+        elseif hasHoriz then
+            newHorizDir = horizDir.Unit
+        else
+            newHorizDir = Vector3.new(1, 0, 0)
+        end
+        local newHorizVel = newHorizDir * newSpeed
+
+        -- 3) Vertical : commande explicite, sinon maintien d'altitude.
+        local targetVertical
+        if verticalInput ~= 0 then
+            targetVertical = math.clamp(verticalInput, -1, 1) * targetSpeed * cfg.VerticalSpeedRatio
+        elseif hasHoriz and direction.Magnitude > 1e-6 then
+            targetVertical = direction.Unit.Y * targetSpeed * cfg.PitchClimbRatio
+        else
+            targetVertical = 0
+        end
+        local verticalRate = (verticalInput ~= 0) and cfg.VerticalAcceleration or cfg.AltitudeDamping
+        local newY = FMath.approach(velocity.Y, targetVertical, verticalRate, dt)
+        -- Sans commande verticale, un reste de vitesse infinitesimal ferait
+        -- deriver l'altitude sur la duree. Sous 0.06 studs/s on considere le
+        -- vol stationnaire : altitude strictement stable.
+        if verticalInput == 0 and math.abs(newY) < 0.06 then newY = 0 end
+        local newVelocity = Vector3.new(newHorizVel.X, newY, newHorizVel.Z)
+
+        -- 4) Attitude : roulis depuis le virage, tangage depuis l'acceleration.
+        local heading = Vector3.new(newHorizVel.X, 0, newHorizVel.Z)
+        local yawRate = 0
+        local previousHeading = state.heading
+        -- Sous ~3 studs/s la direction change pour un rien : le roulis
+        -- tremblerait. On ne mesure le lacet qu'au-dela de ce seuil.
+        if previousHeading and previousHeading.Magnitude > 3 and heading.Magnitude > 3 then
+            local a, b = previousHeading.Unit, heading.Unit
+            local angle = math.atan2(a:Cross(b).Y, math.clamp(a:Dot(b), -1, 1))
+            yawRate = angle / dt
+        end
+
+        local longAccel = (newSpeed - speedNow) / dt
+        local bankTarget = math.clamp(-yawRate * newSpeed * cfg.BankGain,
+            -math.rad(cfg.BankMaxDeg), math.rad(cfg.BankMaxDeg))
+        local pitchTarget = math.clamp(longAccel * cfg.PitchGain,
+            -math.rad(cfg.PitchMaxDeg), math.rad(cfg.PitchMaxDeg))
+        if hasHoriz and input.cameraPitch then
+            pitchTarget = pitchTarget
+                + math.clamp(input.cameraPitch, -1.4, 1.4) * cfg.CameraPitchFactor
+        end
+        -- Plafond applique au total : le tangage annonce dans les diagnostics
+        -- ne peut pas depasser PitchMaxDeg.
+        pitchTarget = math.clamp(pitchTarget,
+            -math.rad(cfg.PitchMaxDeg), math.rad(cfg.PitchMaxDeg))
+
+        state.roll, state.rollVelocity = FMath.spring(
+            state.roll or 0, bankTarget, state.rollVelocity or 0,
+            cfg.SpringStiffness, cfg.SpringDamping, dt)
+        state.pitch, state.pitchVelocity = FMath.spring(
+            state.pitch or 0, pitchTarget, state.pitchVelocity or 0,
+            cfg.SpringStiffness, cfg.SpringDamping, dt)
+
+        -- Un ressort depasse legerement sa cible avant de se poser. On ecrete la
+        -- position (pas la vitesse) pour que le roulis/tangage annonces ne
+        -- depassent jamais leur plafond, sans supprimer le retour naturel.
+        local rollLimit = math.rad(cfg.BankMaxDeg)
+        local pitchLimit = math.rad(cfg.PitchMaxDeg)
+        if state.roll > rollLimit then state.roll = rollLimit
+        elseif state.roll < -rollLimit then state.roll = -rollLimit end
+        if state.pitch > pitchLimit then state.pitch = pitchLimit
+        elseif state.pitch < -pitchLimit then state.pitch = -pitchLimit end
+
+        state.velocity = newVelocity
+        state.heading = heading
+        state.yawRate = yawRate
+        state.speed = newVelocity.Magnitude
+        state.horizontalSpeed = newSpeed
+        state.longitudinalAccel = longAccel
+        return state
+    end
+    -- [[[NEXUM-FLIGHT-MATH-END]]]
+
+    Mod.Math = FMath
+
     local boundRuntimeId = nil
     local flightSessionId = 0
     local draggingSlider = false
@@ -11722,6 +11912,111 @@ Modules.Flight = (function()
     local linearVelocity = nil
     local alignOrientation = nil
     local currentHumanoid = nil
+
+    -- ------------------------------------------------------------------
+    -- Etat observe par le vol. GetDiagnostics ne renvoie QUE des faits
+    -- mesures ici : jamais une reussite supposee.
+    -- ------------------------------------------------------------------
+    local flightState = {
+        active = false,
+        targetSpeed = 0,
+        speed = 0,
+        horizontalSpeed = 0,
+        verticalSpeed = 0,
+        longitudinalAccel = 0,
+        yawRate = 0,
+        pitch = 0,
+        roll = 0,
+        velocity = nil,
+        mode = "idle",           -- idle | hover | cruise
+        animation = "none",
+        constraints = "none",
+    }
+
+    -- Reseau : un remote n'est utilise que s'il est explicitement autorise.
+    local syncRemote = nil
+    local syncMode = "local_only"   -- local_only | sent_unverified | send_error
+    local lastSyncSentAt = 0
+    local syncSentCount = 0
+    local syncErrorCount = 0
+    local lastSyncError = nil
+    local flightAnimationWeights = {}
+
+    -- ------------------------------------------------------------------
+    -- Reseau : decouverte STRICTE d'un remote autorise.
+    -- Un RemoteEvent homonyme d'un jeu tiers n'est jamais utilise : il doit
+    -- porter l'attribut NEXUMFlightSync = true, pose par le developpeur de
+    -- l'experience. Aucun protocole n'est devine.
+    -- ------------------------------------------------------------------
+    local function isAuthorizedFlightRemote(inst)
+        if not inst or typeof(inst) ~= "Instance" or not inst:IsA("RemoteEvent") then
+            return false
+        end
+        local attributeName = ctx and ctx.Config.Flight.ServerSyncAttribute
+        if not attributeName then return false end
+        local okAttr, value = pcall(function() return inst:GetAttribute(attributeName) end)
+        return okAttr and value == true
+    end
+
+    local function findAuthorizedFlightRemote()
+        if not ctx then return nil end
+        local ReplicatedStorage = ctx.Services.ReplicatedStorage
+        if not ReplicatedStorage then return nil end
+
+        for _, name in ipairs(ctx.Config.Flight.RemoteNames or {}) do
+            local candidate = ReplicatedStorage:FindFirstChild(name, true)
+            if isAuthorizedFlightRemote(candidate) then
+                return candidate
+            end
+        end
+        for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+            if isAuthorizedFlightRemote(desc) then
+                return desc
+            end
+        end
+        return nil
+    end
+
+    --- Envoie l'etat de vol. Un envoi reussi ne prouve PAS une acceptation
+    --- serveur : sans echo, l'etat reste "sent_unverified".
+    local function pushFlightSync(forceMode)
+        local cfg = ctx and ctx.Config.Flight
+        if not cfg then return end
+        if not syncRemote or not syncRemote.Parent then
+            syncMode = "local_only"
+            return
+        end
+        local now = os.clock()
+        if not forceMode and (now - lastSyncSentAt) < (cfg.SyncMinInterval or (1 / 12)) then
+            return
+        end
+        lastSyncSentAt = now
+
+        -- Payload volontairement primitif (aucun Instance, aucun Vector3) :
+        -- le serveur du developpeur peut le valider sans dependre de nos types.
+        local v = flightState.velocity
+        local payload = {
+            mode = forceMode or flightState.mode,
+            speed = flightState.speed,
+            horizontalSpeed = flightState.horizontalSpeed,
+            verticalSpeed = v and v.Y or 0,
+            velocity = v and { x = v.X, y = v.Y, z = v.Z } or nil,
+            pitch = flightState.pitch,
+            roll = flightState.roll,
+            at = now,
+        }
+        local ok, err = pcall(function() syncRemote:FireServer(payload) end)
+        if ok then
+            syncSentCount += 1
+            syncMode = "sent_unverified"
+            lastSyncError = nil
+        else
+            syncErrorCount += 1
+            syncMode = "send_error"
+            lastSyncError = tostring(err)
+            ctx.Diag.Warn("Flight", "SYNC_SEND_FAIL", tostring(err))
+        end
+    end
 
     local function updateSpeedUI()
         local el = UI.MainMenu.GetElements()
@@ -11764,6 +12059,14 @@ Modules.Flight = (function()
         local wasActive = ctx.State.Get("flying")
         ctx.State.Set("flying", false)
         local fade = ctx.Config.Flight.AnimationFade
+
+        -- Signal de fin au serveur autorise (si, et seulement si, il existe).
+        if wasActive then
+            pushFlightSync("off")
+        end
+        syncRemote = nil
+        syncMode = "local_only"
+        lastSyncSentAt = 0
 
         if flightAnimationTrack then
             pcall(function() flightAnimationTrack:Stop(fade) end)
@@ -11808,6 +12111,23 @@ Modules.Flight = (function()
         end
         currentHumanoid = nil
 
+        -- Etat observable remis a zero : un diagnostic apres arret ne doit pas
+        -- laisser croire que le vol tourne encore.
+        flightState.active = false
+        flightState.mode = "idle"
+        flightState.targetSpeed = 0
+        flightState.speed = 0
+        flightState.horizontalSpeed = 0
+        flightState.verticalSpeed = 0
+        flightState.longitudinalAccel = 0
+        flightState.yawRate = 0
+        flightState.pitch = 0
+        flightState.roll = 0
+        flightState.velocity = nil
+        flightState.animation = "none"
+        flightState.constraints = "none"
+        table.clear(flightAnimationWeights)
+
         local el = UI.MainMenu.GetElements()
         local C = ctx.Config.UI.Colors
         if el.flyButton then
@@ -11850,14 +12170,41 @@ Modules.Flight = (function()
 
         local cfg = ctx.Config.Flight
         local BASE_SPEED = math.max(tonumber(ctx.State.Get("flySpeed")) or 1, 1)
-        local currentFlightVelocity = root.AssemblyLinearVelocity
-        local currentPitch = 0
-        local currentRoll = 0
         local baseOrientation = root.CFrame.Rotation
+
+        -- Etat de vol : source de verite unique du mouvement et de l'attitude.
+        local state = {
+            velocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z),
+            heading = nil,
+            roll = 0,
+            rollVelocity = 0,
+            pitch = 0,
+            pitchVelocity = 0,
+            speed = 0,
+            horizontalSpeed = 0,
+            yawRate = 0,
+            longitudinalAccel = 0,
+        }
+
+        -- Reseau : on cherche un remote EXPLICITEMENT autorise, une seule fois.
+        syncRemote = findAuthorizedFlightRemote()
+        -- Aucun envoi n'a encore eu lieu : on ne pretends pas le contraire.
+        syncMode = syncRemote and "authorized_idle" or "local_only"
+        lastSyncSentAt = 0
+        if syncRemote then
+            ctx.Diag.Info("Flight", "SYNC_AUTHORIZED",
+                "RemoteEvent autorise detecte : " .. syncRemote:GetFullName()
+                .. " (envoi d'etat, acceptation serveur NON confirmee)")
+        else
+            ctx.Diag.Info("Flight", "SYNC_LOCAL_ONLY",
+                "aucun RemoteEvent autorise (attribut " .. tostring(cfg.ServerSyncAttribute)
+                .. "=true) -> vol purement local, aucune synchronisation serveur")
+        end
 
         flightAnimationTrack = nil
         table.clear(flightAnimationTracks)
         table.clear(flightSuppressedTracks)
+        table.clear(flightAnimationWeights)
 
         local animator = humanoid:FindFirstChildOfClass("Animator")
         if not animator then
@@ -11946,24 +12293,67 @@ Modules.Flight = (function()
 
         suppressCompetingAnimations()
 
-        local function updateFlightAnimation(hasMovementInput, currentSpeed)
-            local requested = hasMovementInput and "Movement" or "Hover"
-            local nextTrack = flightAnimationTracks[requested]
-                or flightAnimationTracks.Hover
-                or flightAnimationTracks.Movement
-            if not nextTrack then return end
+        -- Le vol demarre en stationnaire : on affiche cette pose des la premiere
+        -- frame, sinon le personnage reste fige le temps du fondu.
+        local initialHover = flightAnimationTracks.Hover
+        if initialHover then
+            flightAnimationWeights[initialHover] = 1
+            if not initialHover.IsPlaying then
+                initialHover:Play(cfg.AnimationFade, 1, 1)
+            end
+            flightAnimationTrack = initialHover
+            flightState.animation = "Hover"
+        end
 
-            if flightAnimationTrack ~= nextTrack then
-                if flightAnimationTrack and flightAnimationTrack.IsPlaying then
-                    flightAnimationTrack:Stop(cfg.AnimationFade)
-                end
-                flightAnimationTrack = nextTrack
-                nextTrack:Play(cfg.AnimationFade, 1, 1)
+        -- Fondu croise : les deux pistes restent jouees, leurs poids glissent
+        -- l'un vers l'autre. Un Stop/Play brutal coupait l'animation une frame
+        -- et produisait un a-coup visible.
+        local function updateFlightAnimation(hasMovementInput, currentSpeed, dt)
+            local hoverTrack = flightAnimationTracks.Hover
+            local moveTrack = flightAnimationTracks.Movement
+            if not hoverTrack and not moveTrack then
+                flightState.animation = "none"
+                return
             end
 
-            if nextTrack.IsPlaying then
-                local playbackSpeed = math.clamp(0.85 + (currentSpeed / BASE_SPEED) * 0.35, 0.75, 1.55)
-                nextTrack:AdjustSpeed(playbackSpeed)
+            local wantMovement = hasMovementInput and currentSpeed > cfg.AnimationSpeedThreshold
+            local blend = 1 - math.exp(
+                -(cfg.AnimationBlendRate or 6) * math.clamp(dt or 0.016, 0.001, 0.05))
+            local function weightOf(track)
+                if not track then return 0 end
+                return flightAnimationWeights[track] or 0
+            end
+
+            if hoverTrack then
+                local target = wantMovement and 0 or 1
+                local weight = weightOf(hoverTrack) + (target - weightOf(hoverTrack)) * blend
+                flightAnimationWeights[hoverTrack] = weight
+                if not hoverTrack.IsPlaying then
+                    hoverTrack:Play(cfg.AnimationFade, weight, 1)
+                end
+                pcall(function() hoverTrack:AdjustWeight(weight, 0.05) end)
+            end
+            if moveTrack then
+                local target = wantMovement and 1 or 0
+                local weight = weightOf(moveTrack) + (target - weightOf(moveTrack)) * blend
+                flightAnimationWeights[moveTrack] = weight
+                if not moveTrack.IsPlaying then
+                    moveTrack:Play(cfg.AnimationFade, weight, 1)
+                end
+                local playbackSpeed = math.clamp(
+                    0.85 + (currentSpeed / math.max(BASE_SPEED, 1)) * 0.35, 0.75, 1.55)
+                pcall(function()
+                    moveTrack:AdjustWeight(weight, 0.05)
+                    moveTrack:AdjustSpeed(playbackSpeed)
+                end)
+            end
+
+            if wantMovement and moveTrack then
+                flightAnimationTrack = moveTrack
+                flightState.animation = "Movement"
+            elseif hoverTrack then
+                flightAnimationTrack = hoverTrack
+                flightState.animation = "Hover"
             end
         end
 
@@ -11980,7 +12370,7 @@ Modules.Flight = (function()
         linearVelocity = Instance.new("LinearVelocity")
         linearVelocity.Attachment0 = attachment
         linearVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
-        linearVelocity.VectorVelocity = currentFlightVelocity
+        linearVelocity.VectorVelocity = state.velocity
         linearVelocity.MaxForce = math.huge
         linearVelocity.Parent = root
         Core.Runtime.TagInstance(linearVelocity)
@@ -11997,6 +12387,10 @@ Modules.Flight = (function()
 
         local RunService = ctx.Services.RunService
         if RunService then
+            -- Cap du corps : il suit la direction reelle du deplacement (bornee),
+            -- pas la camera. C'est ce qui rend les virages lisibles.
+            local bodyHeading = nil
+
             ctx.Diag.SafeConnect(ctx.Maid, RunService.RenderStepped, "Flight", "FlightRenderStepped", function(deltaTime)
                 if not ctx.State.Get("flying") or not root.Parent or humanoid.Health <= 0 then
                     Mod.StopFlight()
@@ -12007,7 +12401,7 @@ Modules.Flight = (function()
                 local camera = Workspace and Workspace.CurrentCamera
                 if not camera then return end
 
-                deltaTime = math.min(deltaTime, 0.05)
+                deltaTime = math.clamp(deltaTime, 0.001, 0.05)
                 BASE_SPEED = math.max(tonumber(ctx.State.Get("flySpeed")) or 1, 1)
                 local keys = ctx.State.Get("keysPressed")
 
@@ -12026,61 +12420,75 @@ Modules.Flight = (function()
                 local direction =
                     cameraCFrame.LookVector * forwardInput
                     + cameraCFrame.RightVector * strafeInput
-                    + Vector3.new(0, verticalInput, 0)
-
                 if direction.Magnitude > 1 then
                     direction = direction.Unit
                 end
 
-                local hasMovementInput = direction.Magnitude > 0.01
-                local targetVelocity = direction * BASE_SPEED
-                local response = hasMovementInput and cfg.Acceleration or cfg.Deceleration
-                local alpha = 1 - math.exp(-response * deltaTime)
+                local hasDirectionalInput = forwardInput ~= 0 or strafeInput ~= 0
+                local hasMovementInput = direction.Magnitude > 0.01 or verticalInput ~= 0
 
-                currentFlightVelocity = currentFlightVelocity:Lerp(targetVelocity, alpha)
-                if not hasMovementInput and currentFlightVelocity.Magnitude < 0.15 then
-                    currentFlightVelocity = Vector3.zero
+                -- Un seul appel : toute la cinematique (acceleration, virage
+                -- borne, altitude, ressort d'attitude) est decidee par FMath.
+                FMath.step(state, {
+                    direction = direction,
+                    vertical = verticalInput,
+                    cameraPitch = math.asin(math.clamp(cameraCFrame.LookVector.Y, -1, 1)),
+                    hasInput = hasMovementInput,
+                    targetSpeed = BASE_SPEED,
+                }, cfg, deltaTime)
+
+                linearVelocity.VectorVelocity = state.velocity
+
+                -- Orientation : cap sur la trajectoire reelle, ou sur la camera
+                -- a l'arret. En recul franc on garde le cap camera : tourner le
+                -- personnage de 180 degres pour un S serait desagreable.
+                local horizontalVelocity = FMath.flat(state.velocity)
+                local cameraFlat = FMath.flat(cameraCFrame.LookVector)
+                if cameraFlat.Magnitude > 1e-3 then cameraFlat = cameraFlat.Unit end
+
+                local desiredHeading
+                local backingUp = false
+                if state.horizontalSpeed > 0.5 and horizontalVelocity.Magnitude > 1e-3 then
+                    local travelHeading = horizontalVelocity.Unit
+                    if cameraFlat and travelHeading:Dot(cameraFlat) < -0.5 then
+                        desiredHeading = cameraFlat
+                        backingUp = true
+                    else
+                        desiredHeading = travelHeading
+                    end
+                elseif cameraFlat then
+                    desiredHeading = cameraFlat
                 end
-                linearVelocity.VectorVelocity = currentFlightVelocity
-
-                local cameraLook = cameraCFrame.LookVector
-                local horizontalLook = Vector3.new(cameraLook.X, 0, cameraLook.Z)
-                if horizontalLook.Magnitude > 0.001 then
-                    baseOrientation = CFrame.lookAt(Vector3.zero, horizontalLook.Unit).Rotation
+                if desiredHeading then
+                    if bodyHeading then
+                        bodyHeading = FMath.rotateTowards(
+                            bodyHeading, desiredHeading, math.rad(240) * deltaTime)
+                    else
+                        bodyHeading = desiredHeading
+                    end
+                    baseOrientation = CFrame.lookAt(Vector3.zero, bodyHeading).Rotation
                 end
 
-                local shouldFollowCameraPitch =
-                    forwardInput >= 0
-                    and (forwardInput > 0 or strafeInput ~= 0)
-                    and verticalInput == 0
-
-                local targetPitch = 0
-                local targetRoll = 0
-                if shouldFollowCameraPitch then
-                    targetPitch = math.asin(math.clamp(cameraLook.Y, -1, 1))
-                end
-
-                local leanAlpha = 1 - math.exp(-cfg.LeanSmoothness * deltaTime)
-                currentPitch += (targetPitch - currentPitch) * leanAlpha
-                currentRoll += (targetRoll - currentRoll) * leanAlpha
-
-                alignOrientation.CFrame =
-                    CFrame.new(root.Position)
+                alignOrientation.CFrame = CFrame.new(root.Position)
                     * baseOrientation
-                    * CFrame.Angles(currentPitch, 0, currentRoll)
+                    * CFrame.Angles(state.pitch, 0, state.roll)
 
-                local isBackingUp = forwardInput < 0
-                local isMovingVertically = verticalInput ~= 0
-                local isMovementAnimation =
-                    hasMovementInput
-                    and not isBackingUp
-                    and not isMovingVertically
-                    and (forwardInput > 0 or strafeInput ~= 0)
-
-                local currentSpeed = currentFlightVelocity.Magnitude
+                -- Faits mesures : exposes tels quels par GetDiagnostics.
+                flightState.active = true
+                flightState.mode = (state.horizontalSpeed > 0.5) and "cruise" or "hover"
+                flightState.targetSpeed = BASE_SPEED
+                flightState.speed = state.speed
+                flightState.horizontalSpeed = state.horizontalSpeed
+                flightState.verticalSpeed = state.velocity.Y
+                flightState.longitudinalAccel = state.longitudinalAccel
+                flightState.yawRate = state.yawRate
+                flightState.pitch = state.pitch
+                flightState.roll = state.roll
+                flightState.velocity = state.velocity
+                flightState.constraints = "LinearVelocity+AlignOrientation"
 
                 if flightWindSound and flightWindSound.Parent then
-                    local speedRatio = math.clamp(currentSpeed / cfg.MaxSpeed, 0, 1)
+                    local speedRatio = math.clamp(state.speed / cfg.MaxSpeed, 0, 1)
                     local targetVolume = speedRatio * 2.0
                     local targetPlaybackSpeed = 0.8 + speedRatio * 0.7
                     local soundAlpha = 1 - math.exp(-3.5 * deltaTime)
@@ -12088,8 +12496,14 @@ Modules.Flight = (function()
                     flightWindSound.PlaybackSpeed += (targetPlaybackSpeed - flightWindSound.PlaybackSpeed) * soundAlpha
                 end
 
-                local shouldPlayMovement = isMovementAnimation and currentSpeed > cfg.AnimationSpeedThreshold
-                updateFlightAnimation(shouldPlayMovement, currentSpeed)
+                local shouldPlayMovement =
+                    hasDirectionalInput
+                    and not backingUp
+                    and state.horizontalSpeed > cfg.AnimationSpeedThreshold
+                updateFlightAnimation(shouldPlayMovement, state.speed, deltaTime)
+
+                -- Synchronisation : plafonnee par SyncMinInterval dans pushFlightSync.
+                pushFlightSync()
 
                 if math.random() < 0.08 then
                     suppressCompetingAnimations()
@@ -12199,23 +12613,66 @@ Modules.Flight = (function()
         end
     end
 
+    local function diagRound(value, decimals)
+        local factor = 10 ^ (decimals or 1)
+        return math.floor((tonumber(value) or 0) * factor + 0.5) / factor
+    end
+
     function Mod.GetStatus()
+        local flying = (ctx and ctx.State.Get("flying")) or false
         return {
-            flying = ctx and ctx.State.Get("flying") or false,
+            flying = flying,
             speed = ctx and ctx.State.Get("flySpeed") or 50,
             draggingSlider = draggingSlider,
+            mode = flightState.mode,
+            horizontalSpeed = diagRound(flightState.horizontalSpeed, 1),
+            verticalSpeed = diagRound((flightState.velocity and flightState.velocity.Y) or 0, 1),
+            animation = flightState.animation,
+            syncMode = syncMode,
         }
     end
 
+    --- Uniquement des faits mesures localement. Rien ici ne prouve une
+    --- acceptation serveur : "sent_unverified" signifie « envoye, sans echo ».
     function Mod.GetDiagnostics()
+        local weights = {}
+        for track, weight in pairs(flightAnimationWeights) do
+            local name = (track == flightAnimationTracks.Hover and "Hover")
+                or (track == flightAnimationTracks.Movement and "Movement")
+                or "track"
+            weights[name] = diagRound(weight, 2)
+        end
+
+        local loaded = 0
+        for _ in pairs(flightAnimationTracks) do loaded += 1 end
+
         return {
+            -- Mouvement mesure
+            flying = flightState.active,
+            mode = flightState.mode,
+            targetSpeed = diagRound(flightState.targetSpeed, 1),
+            speed = diagRound(flightState.speed, 2),
+            horizontalSpeed = diagRound(flightState.horizontalSpeed, 2),
+            verticalSpeed = diagRound((flightState.velocity and flightState.velocity.Y) or 0, 2),
+            longitudinalAccel = diagRound(flightState.longitudinalAccel, 2),
+            yawRateDeg = diagRound(math.deg(flightState.yawRate), 1),
+            pitchDeg = diagRound(math.deg(flightState.pitch), 1),
+            rollDeg = diagRound(math.deg(flightState.roll), 1),
+            -- Attitude et animations
+            animation = flightState.animation,
+            animationWeights = weights,
+            loadedAnimationsCount = loaded,
+            -- Contraintes physiques reellement presentes
+            constraints = flightState.constraints,
             hasPhysicsRig = attachment ~= nil and linearVelocity ~= nil and alignOrientation ~= nil,
             hasWindSound = flightWindSound ~= nil and flightWindSound.Parent ~= nil,
-            loadedAnimationsCount = (function()
-                local c = 0
-                for _ in pairs(flightAnimationTracks) do c += 1 end
-                return c
-            end)(),
+            -- Reseau : etat declare, jamais suppose
+            syncMode = syncMode,
+            syncAttribute = ctx and ctx.Config.Flight.ServerSyncAttribute or nil,
+            syncRemote = (syncRemote and syncRemote.Parent) and syncRemote:GetFullName() or nil,
+            syncSentCount = syncSentCount,
+            syncErrorCount = syncErrorCount,
+            lastSyncError = lastSyncError,
         }
     end
 
