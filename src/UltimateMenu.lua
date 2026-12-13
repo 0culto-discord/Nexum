@@ -37,8 +37,8 @@
 -- ============================================================================
 
 local App = {
-    Version = "f643f5a",
-    BuildSignature = "ULTIMATE_MENU_F643F5A",
+    Version = "02a470f",
+    BuildSignature = "ULTIMATE_MENU_02A470F",
     RuntimeKey = "__PLAYER_CONTROL_RUNTIME_V3",
     LegacyRuntimeKeys = {
         "__PLAYER_CONTROL_RUNTIME_V3",
