@@ -1,6 +1,6 @@
 --[[
 ================================================================================
-    NEXUM | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
+    ULTIMATE MENU | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
 ================================================================================
     Fichier unique : aucun module externe, aucune dependance a charger.
     A coller tel quel dans l'executor. Version 2026-12-13.
@@ -37,8 +37,8 @@
 -- ============================================================================
 
 local App = {
-    Version = "1.0.0",
-    BuildSignature = "NEXUM_1_0_0_REF_02A470F",
+    Version = "3.4.0-surveillance-v8",
+    BuildSignature = "PC_3_4_0_SURVEILLANCE_V8",
     RuntimeKey = "__PLAYER_CONTROL_RUNTIME_V3",
     LegacyRuntimeKeys = {
         "__PLAYER_CONTROL_RUNTIME_V3",
@@ -134,7 +134,7 @@ Core.Runtime = (function()
             return true
         end
         local okTag, tag = pcall(function() return inst:GetAttribute("PC_ScriptTag") end)
-        if okTag and tag == "NEXUM" then
+        if okTag and tag == "PlayerControl" then
             return true
         end
         return false
@@ -178,11 +178,11 @@ Core.Runtime = (function()
 
         if RunService and hadPreviousRuntime then
             for _, bindName in ipairs({
-                "NEXUMPersistentFOV",
-                "NEXUMHeadTracking",
-                "NEXUMHeadTrackRender",
-                "NEXUMAimbot",
-                "NEXUMInvisibilityRestore",
+                "PlayerControlPersistentFOV",
+                "PlayerControlHeadTracking",
+                "PlayerControlHeadTrackRender",
+                "PlayerControlAimbot",
+                "PlayerControlInvisibilityRestore",
             }) do
                 pcall(function() RunService:UnbindFromRenderStep(bindName) end)
             end
@@ -238,7 +238,7 @@ Core.Runtime = (function()
         if typeof(inst) == "Instance" then
             pcall(function()
                 inst:SetAttribute("PC_RuntimeOwner", RUNTIME_KEY)
-                inst:SetAttribute("PC_ScriptTag", "NEXUM")
+                inst:SetAttribute("PC_ScriptTag", "PlayerControl")
                 inst:SetAttribute("PC_Version", App.Version)
                 if currentRecord then
                     inst:SetAttribute("PC_InstanceId", currentRecord.InstanceId)
@@ -334,7 +334,7 @@ Core.Runtime = (function()
                 end
             end
 
-            local legacyApp = rawget(tbl, "NEXUMApp")
+            local legacyApp = rawget(tbl, "PlayerControlApp")
             if type(legacyApp) == "table" and legacyApp ~= App and type(legacyApp.Destroy) == "function" then
                 local legacyVer = tostring(legacyApp.Version or "legacy")
                 if not seenRecords[legacyApp] then
@@ -349,7 +349,7 @@ Core.Runtime = (function()
                     table.insert(cleanupErrors, "LegacyApp: " .. tostring(legacyErr))
                 end
             end
-            rawset(tbl, "NEXUMApp", nil)
+            rawset(tbl, "PlayerControlApp", nil)
             rawset(tbl, "WalkSpeedValue", nil)
         end
 
@@ -532,8 +532,8 @@ Core.Runtime = (function()
             if rawget(tbl, RUNTIME_KEY) == currentRecord then
                 rawset(tbl, RUNTIME_KEY, nil)
             end
-            if rawget(tbl, "NEXUMApp") == App then
-                rawset(tbl, "NEXUMApp", nil)
+            if rawget(tbl, "PlayerControlApp") == App then
+                rawset(tbl, "PlayerControlApp", nil)
             end
             rawset(tbl, "WalkSpeedValue", nil)
         end
@@ -562,7 +562,7 @@ Core.Runtime = (function()
             end
     
             if not ok then
-                warn("[NEXUM][Runtime.Spawn] Erreur du thread : " .. tostring(err))
+                warn("[PlayerControl][Runtime.Spawn] Erreur du thread : " .. tostring(err))
             end
         end)
     
@@ -690,10 +690,10 @@ Core.Config = {
         Min = 40,
         Max = 120,
         Default = 70,
-        RenderStepName = "NEXUMPersistentFOV",
+        RenderStepName = "PlayerControlPersistentFOV",
     },
     Aimbot = {
-        RenderStepName = "NEXUMAimbot",
+        RenderStepName = "PlayerControlAimbot",
         DefaultTargetPart = "Head", -- "Head" | "UpperTorso"
         BaseResponsiveness = 72,
         MaxSpeedBoost = 95,
@@ -752,7 +752,7 @@ Core.Config = {
     },
     Invisibility = {
         Alpha = 0.88,
-        RemoteNames = { "InvisibilitySync", "VisibilitySync", "NEXUMInvisibilitySync" },
+        RemoteNames = { "InvisibilitySync", "VisibilitySync", "PlayerControlInvisibilitySync" },
     },
     Radar = {
         Range = 130,
@@ -793,7 +793,7 @@ Core.Config = {
         DefaultGunDropESP = true,
         DefaultAutoGunPickup = false,
         AutoGunCooldown = 0.6,
-        AutoGunRemoteNames = { "NEXUMAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
+        AutoGunRemoteNames = { "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
         DefaultMurderColor = Color3.fromRGB(235, 78, 42),
         DefaultSheriffColor = Color3.fromRGB(45, 130, 245),
     },
@@ -823,7 +823,7 @@ Core.Config = {
         SmoothSpeed = 13,
         ServerSyncRate = 1 / 15,
         SyncAngleEpsilon = 0.015,
-        RenderStepName = "NEXUMHeadTracking",
+        RenderStepName = "PlayerControlHeadTracking",
         RemoteNames = { "HeadTrackingSync", "NeckReplication", "LookReplication" },
     },
     Chat = {
@@ -1118,7 +1118,7 @@ Core.Diagnostics = (function()
         local rank = SEVERITY_RANK[sev] or 2
         if rank >= minConsoleLevel then
             local formatted = string.format(
-                "[NEXUM][%s][%s][%s][%s] %s",
+                "[PlayerControl][%s][%s][%s][%s] %s",
                 entry.timestamp.wall,
                 sev,
                 entry.module,
@@ -2690,6 +2690,15 @@ UI.Feedback = (function()
         end
     end
 
+    -- La classe Trail n'expose PAS de propriete "MaxWidth". Sa largeur se regle
+    -- par WidthScale, qui multiplie l'ecartement entre Attachment0 et
+    -- Attachment1. L'ancien code faisait "trail.MaxWidth = 0.26" : Roblox
+    -- levait "MaxWidth is not a valid member of Trail", l'erreur remontait
+    -- jusqu'au gestionnaire de touche (F5) et TOUTE la suite de la creation
+    -- (sillage, particules) etait abandonnee.
+    local TRAIL_MAX_WIDTH = 0.26
+    local TRAIL_MIN_SEPARATION = 0.01
+
     local function createAerodynamicTrail(name, parent, a0, a1)
         local trail = Instance.new("Trail")
         trail.Name = name
@@ -2700,13 +2709,29 @@ UI.Feedback = (function()
         trail.LightInfluence = 0.4
         trail.Lifetime = 0.28
         trail.MinLength = 0.12
-        trail.MaxWidth = 0.26
+
+        -- Ecartement reel des deux attachments, exprime dans leur repere
+        -- commun : quand a1 est enfant de a0, c'est son offset local.
+        local separation = 0.16
+        if a0 and a1 then
+            if a1.Parent == a0 then
+                separation = a1.Position.Magnitude
+            elseif a0.Parent == a1.Parent then
+                separation = (a0.Position - a1.Position).Magnitude
+            end
+        end
+        if type(separation) ~= "number" or separation ~= separation
+            or separation < TRAIL_MIN_SEPARATION then
+            separation = 0.16
+        end
+        local widthScale = math.clamp(TRAIL_MAX_WIDTH / separation, 0.01, 8)
+
         trail.Color = ColorSequence.new({
             ColorSequenceKeypoint.new(0, Color3.fromRGB(149, 102, 255)),
             ColorSequenceKeypoint.new(1, Color3.fromRGB(198, 176, 255)),
         })
         trail.WidthScale = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.9),
+            NumberSequenceKeypoint.new(0, widthScale),
             NumberSequenceKeypoint.new(1, 0),
         })
         trail.Transparency = NumberSequence.new({
@@ -2778,9 +2803,16 @@ UI.Feedback = (function()
 
             flightFXAttachL = aL0
             flightFXAttachR = aR0
-            -- Stockage des couples secondaires dans le même parent pour nettoyage complet via root ou clear
+            -- Stockage des couples secondaires dans le parent principal pour un
+            -- nettoyage complet via aL0/aR0. ATTENTION : Attachment.Position est
+            -- LOCAL au parent ; une fois aL1 enfant de aL0, il faut donc exprimer
+            -- l'ecartement dans le repere de aL0. Conserver (-1.15, -0.08, 0.35)
+            -- aurait place le sillage a 2,30 studs sur le cote avec un
+            -- ecartement de 1,6 stud.
             aL1.Parent = aL0
             aR1.Parent = aR0
+            aL1.Position = Vector3.new(0, -0.16, 0)
+            aR1.Position = Vector3.new(0, -0.16, 0)
             flightFXTrailL = Core.Runtime.TagInstance(createAerodynamicTrail("FlightSlipstreamL", root, aL0, aL1))
             flightFXTrailR = Core.Runtime.TagInstance(createAerodynamicTrail("FlightSlipstreamR", root, aR0, aR1))
 
@@ -3586,7 +3618,7 @@ Core.Documentation = (function()
         description = "Supervise les 22 modules via Core.ModuleManager, distingue premier chargement / rechargement / nouvelle version et nettoie proprement tout runtime précédent.",
         utility = "Assurer la stabilité de la session, éviter toute fuite mémoire et afficher « Version différente bien chargée ! » uniquement lors d'un vrai changement de version.",
         location = "Couche Core (Runtime, Config, StateStore, RoleInspector, EventBus, ResourceManager)",
-        shortcut = "Aucun (NEXUMApp.GetDiagnostics())",
+        shortcut = "Aucun (PlayerControlApp.GetDiagnostics())",
         activation = "Initialisé automatiquement au lancement via App.Bootstrap().",
         deactivation = "Appeler App.Destroy() ou recharger le script pour nettoyer connexions, sons et interfaces.",
         dependencies = "Core.Runtime, Core.Config, Core.Environment, Core.Diagnostics, UI.Feedback",
@@ -9406,7 +9438,7 @@ Modules.Invisibility = (function()
     local Mod = {}
     local ctx = nil
     local boundRuntimeId = nil
-    local RENDER_RESTORE_NAME = "NEXUMInvisibilityRestore"
+    local RENDER_RESTORE_NAME = "PlayerControlInvisibilityRestore"
     local SAFE_ALTITUDE_OFFSET = 50000
     local MAX_RING_ENTRIES = 40
 
@@ -9777,7 +9809,7 @@ Modules.Invisibility = (function()
             end
         end
         for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
-            if desc:IsA("RemoteEvent") and desc:GetAttribute("NEXUMInvisibilitySync") == true then
+            if desc:IsA("RemoteEvent") and desc:GetAttribute("PlayerControlInvisibilitySync") == true then
                 return desc
             end
         end
@@ -12336,7 +12368,7 @@ Modules.HeadTracking = (function()
         if typeof(inst) ~= "Instance" or not inst:IsA("RemoteEvent") then
             return false
         end
-        if inst:GetAttribute("NEXUMHeadSync") == true then
+        if inst:GetAttribute("PlayerControlHeadSync") == true then
             return true
         end
         local names = (ctx and ctx.Config.HeadTracking.RemoteNames) or {}
@@ -12361,7 +12393,7 @@ Modules.HeadTracking = (function()
         end
 
         for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
-            if desc:IsA("RemoteEvent") and desc:GetAttribute("NEXUMHeadSync") == true then
+            if desc:IsA("RemoteEvent") and desc:GetAttribute("PlayerControlHeadSync") == true then
                 return desc
             end
         end
@@ -12671,7 +12703,7 @@ Modules.HeadTracking = (function()
             ctx.Maid:CleanTask("Signal_HeadTrackRender")
         end
         if isRenderBound and ctx and ctx.Services.RunService then
-            local bindName = ctx.Config.HeadTracking.RenderStepName or "NEXUMHeadTracking"
+            local bindName = ctx.Config.HeadTracking.RenderStepName or "PlayerControlHeadTracking"
             pcall(function()
                 ctx.Services.RunService:UnbindFromRenderStep(bindName)
             end)
@@ -12686,7 +12718,7 @@ Modules.HeadTracking = (function()
 
         local myRuntimeId = boundRuntimeId
         local cfg = ctx.Config.HeadTracking
-        local bindName = cfg.RenderStepName or "NEXUMHeadTracking"
+        local bindName = cfg.RenderStepName or "PlayerControlHeadTracking"
 
         -- Stepped s'exécute après PreAnimation (Transform à jour avant le rendu physique)
         ctx.Diag.SafeConnect(ctx.Maid, RunService.Stepped, "HeadTracking", "HeadTrackStepped", function(_, stepDt)
@@ -14958,6 +14990,28 @@ Modules.Fling = (function()
     local hasSavedFPDH = false
     local savedFPDH = nil
     local savedOriginCFrame = nil
+    -- Etat de collision sauvegarde AVANT la premiere modification locale.
+    -- Porte au niveau du module (et non local a StartFling) : un second appel
+    -- ne doit pas re-sauvegarder des valeurs DEJA modifiees, sinon le groupe
+    -- d'origine est perdu et la restauration definitive devient impossible.
+    local savedCollisionState = {}
+
+    -- Restaure les groupes / CanCollide sauvegardes. Idempotent : appele par le
+    -- thread a sa fin normale ET par Mod.Stop quand le thread est annule avant
+    -- son propre nettoyage.
+    local function restoreCollisionState()
+        for _, e in ipairs(savedCollisionState) do
+            if e.part then
+                if e.part.Parent then
+                    pcall(function() e.part.CollisionGroup = e.group end)
+                    pcall(function() e.part.CanCollide = e.canCollide end)
+                end
+                pcall(function() e.part:SetAttribute("PC_FlingSavedGroup", nil) end)
+                pcall(function() e.part:SetAttribute("PC_FlingSavedCanCollide", nil) end)
+            end
+        end
+        table.clear(savedCollisionState)
+    end
     -- MODE DE FLING.
     -- "continuous" : une salve sans plafond, poursuivie jusqu'a l'envol de la
     --                cible ou jusqu'au re-appui sur KILL.
@@ -15200,6 +15254,18 @@ Modules.Fling = (function()
         local targetRoot = findTargetPart()
         local targetHead = targetCharacter and targetCharacter:FindFirstChild("Head")
 
+        -- MESURE DE REFERENCE, prise AVANT toute frappe. Sans elle, une cible
+        -- deja en vol (saut, explosion, autre fling) etait comptee comme
+        -- "projetee par nous" des la premiere iteration de la boucle, sans
+        -- qu'aucune frappe n'ait eu lieu. Le succes se juge desormais sur une
+        -- VARIATION de vitesse, pas sur un etat absolu.
+        local baselineTargetSpeed = 0
+        local baselineTargetLaunched = false
+        if targetRoot and targetRoot.Parent then
+            pcall(function() baselineTargetSpeed = targetRoot.Velocity.Magnitude end)
+            baselineTargetLaunched = targetLaunched(targetRoot, targetHumanoid)
+        end
+
         -- Seul arrêt dur : impossible de bouger SANS corps local, ou rien à viser.
         -- Tout le reste (collision bloquée, ForceField, ancré, CanCollide=false,
         -- cible morte) reste une tentative lancée quand même.
@@ -15217,6 +15283,21 @@ Modules.Fling = (function()
             ctx.Diag.Warn("Fling", "TARGET_DEAD_BYPASSED", "[OBJECTIF1] cible déjà morte (PV=0) -> mouvement lancé quand même sur " .. tostring(targetPlayer.Name))
         end
 
+        -- VERROU DE RE-ENTREE. Sans lui, deux appuis KILL rapproches empilent
+        -- deux threads : le premier devient incancellable (flingThread ecrase),
+        -- et le second re-sauvegarde les collisions DEJA modifiees.
+        if flingThread then
+            if ctx.State.Get("flingActiveTarget") == targetPlayer then
+                ctx.Diag.Warn("Fling", "ATTEMPT_IGNORED",
+                    "[OBJECTIF1] séquence déjà en cours sur " .. tostring(targetPlayer.Name)
+                    .. " -> appui ignoré (un re-appui passe par Toggle = arrêt)")
+                return
+            end
+            Mod.Stop()
+            task.wait(0.05)
+            if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
+        end
+
         -- OBJECTIF 1 (suite) : le verdict PhysicsDiagnostics (tag OFF) est un
         -- simple avertissement informatif. Il ne bloque JAMAIS la tentative :
         -- collision bloquée, ForceField, ancré, CanCollide=false... le Fling
@@ -15227,9 +15308,11 @@ Modules.Fling = (function()
             local canInteract, blockReason = physDiag.EvaluateTargetAction(targetPlayer)
             if not canInteract then
                 ctx.Diag.Warn("Fling", "PHYSICS_BLOCKED_BYPASSED", string.format(
-                    "[OBJECTIF1] OFF=%s -> tentative de Fling lancée quand même sur %s",
+                    "[OBJECTIF1] verdict bloquant IGNORÉ (aucun contournement serveur) : OFF=%s -> tentative LOCALE sur %s",
                     tostring(blockReason), tostring(targetPlayer and targetPlayer.Name)
                 ))
+                ctx.Diag.Info("Fling", "PHYSICS_RULE_UNCHANGED",
+                    "[OBJECTIF1] la collision reste bloquée côté serveur ; seule la simulation locale est modifiée")
             else
                 ctx.Diag.Info("Fling", "PHYSICS_OK", string.format(
                     "[OBJECTIF1] cible OK (%s) -> Fling sur %s",
@@ -15250,11 +15333,17 @@ Modules.Fling = (function()
         -- propriete reseau de ce client) : aligner le groupe de collision local sur
         -- celui de la cible + restaurer CanCollide localement. Limite assumee : si le
         -- serveur a enregistre la paire Players<->Players comme non collidable, ce
-        -- reglare local ne reecrit PAS la regle serveur et la cible (proprie
+        -- reglage local ne reecrit PAS la regle serveur et la cible (propriete
         -- reseau de SON client) ne recoit aucun transfert verifiable : voir le
         -- verdict detaille dans Scan serveur > PHYSIQUE & KILL.
-        local savedCollisionState = {}
         local function applyLocalCollisionBypass()
+            if #savedCollisionState > 0 then
+                -- Deja modifie par cette tentative : ne JAMAIS re-sauvegarder,
+                -- sinon on memoriserait le groupe deja contourne.
+                ctx.Diag.Warn("Fling", "COLLISION_ALREADY_APPLIED",
+                    "[FLING-EFFORT] etat local deja modifie -> aucune nouvelle sauvegarde")
+                return
+            end
             local targetGroup = targetRoot and targetRoot.CollisionGroup
             for _, part in ipairs(character:GetDescendants()) do
                 if part:IsA("BasePart") then
@@ -15266,19 +15355,8 @@ Modules.Fling = (function()
                 end
             end
             ctx.Diag.Warn("Fling", "COLLISION_BYPASS_ATTEMPT", string.format(
-                "[FLING-EFFORT] groupe local aligne sur %q + CanCollide local restaure (tentative, regle serveur inchangee)",
+                "[FLING-EFFORT] modification LOCALE uniquement : groupe local -> %q, CanCollide local force · la regle serveur n'est PAS modifiee · projection non garantie",
                 tostring(targetGroup)))
-        end
-        local function restoreCollisionState()
-            for _, e in ipairs(savedCollisionState) do
-                if e.part and e.part.Parent then
-                    pcall(function() e.part.CollisionGroup = e.group end)
-                    pcall(function() e.part.CanCollide = e.canCollide end)
-                    pcall(function() e.part:SetAttribute("PC_FlingSavedGroup", nil) end)
-                    pcall(function() e.part:SetAttribute("PC_FlingSavedCanCollide", nil) end)
-                end
-            end
-            savedCollisionState = {}
         end
         applyLocalCollisionBypass()
 
@@ -15655,8 +15733,7 @@ Modules.Fling = (function()
         -- ==================================================================
         local FLING_STRIKE_FRAMES = 2      -- tenue du contact (replication)
         local FLING_REST_FRAMES = 1        -- retour oldPos entre deux frappes
-        local FLING_LEAD_STEPS = { 0, 0.04, 0.09 }
-        -- Boucle CONTINUE : pas de plafond de passes. La salve ne s'arrete que
+        local FLING_LEAD_STEPS = { 0, 0.04, 0.09 }        -- Boucle CONTINUE : pas de plafond de passes. La salve ne s'arrete que
         -- sur envol de la cible ou sur re-appui du bouton (Mod.Stop).
         local FLING_LOG_EVERY = 12         -- diagnostic periodique (passes)
         local FLING_PAUSE_EVERY = 8        -- respiration entre deux passes
@@ -15755,7 +15832,26 @@ Modules.Fling = (function()
             return dist
         end
 
+        -- Envol CONFIRME : la cible doit etre en vol ET, si elle l'etait deja
+        -- avant notre appui, avoir gagne au moins FLING_LAUNCH_DELTA de vitesse.
+        -- Sinon on ne peut pas s'attribuer la projection (saut, explosion...).
+        local FLING_LAUNCH_DELTA = 150
+        -- Vitesse minimale pour parler de "projection" quand la cible etait au
+        -- sol : un saut a 200 studs/s est un Freefall, pas un fling. Notre
+        -- impulsion est de l'ordre de 1e8, un vrai envol depasse largement 500.
+        local FLING_PROJECTION_SPEED = 500
+        local function launchConfirmed()
+            local now = 0
+            pcall(function() now = targetRoot.Velocity.Magnitude end)
+            if not baselineTargetLaunched then
+                return now >= FLING_PROJECTION_SPEED
+            end
+            if not targetLaunched(targetRoot, targetHumanoid) then return false end
+            return now > baselineTargetSpeed + FLING_LAUNCH_DELTA
+        end
+
         local function runFlingSequence(basePart)
+
             local pass, strikes = 0, 0
             local bestDist = math.huge
             local launched = false
@@ -15776,7 +15872,7 @@ Modules.Fling = (function()
                     if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
                     if targetPlayer.Parent ~= Players then break end
 
-                    if targetLaunched(targetRoot, targetHumanoid) then
+                    if launchConfirmed() then
                         launched = true
                         break
                     end
@@ -15787,7 +15883,7 @@ Modules.Fling = (function()
                     if d and d < bestDist then bestDist = d end
                     if flingStopRequested then break end
 
-                    if awaitLaunch(2) then
+                    if awaitLaunch(2) and launchConfirmed() then
                         launched = true
                         break
                     end
@@ -16002,7 +16098,7 @@ Modules.Fling = (function()
             zeroRootMotion()
             task.wait()
 
-            local launched = targetLaunched(targetRoot, targetHumanoid)
+            local launched = launchConfirmed()
             local elapsedMs = (os.clock() - startedAt) * 1000
             ctx.Diag.Info("Fling", "SNIPER_TOUCH", string.format(
                 "[FLING-SNIPER] %s · %.0f ms · %.1f studs au plus pres · %d frame(s) de vol · cible a %.0f studs/s · %s",
@@ -16035,7 +16131,10 @@ Modules.Fling = (function()
             if not basePart then basePart = targetRoot end
 
             if basePart then
-                ctx.Diag.Warn("Fling", "MOVEMENT_STARTED", "[OBJECTIF1] séquence de mouvement lancée, basePart=" .. tostring(basePart.Name) .. " cible=" .. tostring(targetPlayer.Name))
+                local launchedAtStart = targetLaunched(targetRoot, targetHumanoid)
+                ctx.Diag.Warn("Fling", "MOVEMENT_STARTED", string.format(
+                    "[OBJECTIF1] séquence LANCÉE (aucune garantie de réussite) · basePart=%s · cible=%s · cible déjà en vol=%s",
+                    tostring(basePart.Name), tostring(targetPlayer.Name), tostring(launchedAtStart)))
                 if runMode == "sniper" then
                     ctx.Diag.SafeCall("Fling", "SNIPER", runSniperSequence, basePart)
                 else
@@ -16060,9 +16159,14 @@ Modules.Fling = (function()
 
             restoreToOrigin(originToRestore)
 
+            local cancelled = flingStopRequested
             if flingSuccessSeen then
-                ctx.Diag.Info("Fling", "SEQUENCE_DONE", "[FLING] projection reussie, retour a oldPos termine : " .. tostring(targetPlayer.Name))
+                ctx.Diag.Info("Fling", "SEQUENCE_COMPLETED", "[FLING] projection constatée (cible en vol), retour à oldPos terminé : " .. tostring(targetPlayer.Name))
                 flingSuccessSeen = false
+            elseif cancelled then
+                ctx.Diag.Warn("Fling", "SEQUENCE_CANCELLED", "[FLING] séquence interrompue avant projection : " .. tostring(targetPlayer.Name))
+            else
+                ctx.Diag.Warn("Fling", "SEQUENCE_FAILED", "[FLING] séquence terminée SANS projection constatée (cible toujours au sol) : " .. tostring(targetPlayer.Name))
             end
             flingStopRequested = false
             flingThread = nil
@@ -19129,7 +19233,7 @@ Modules.MM2 = (function()
         for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
             if desc:IsA("RemoteEvent") then
                 local okAttr, isTagged = pcall(function()
-                    return desc:GetAttribute("NEXUMAutoGunSync") == true
+                    return desc:GetAttribute("PlayerControlAutoGunSync") == true
                 end)
                 if okAttr and isTagged then
                     return desc
@@ -31346,7 +31450,7 @@ function App.Bootstrap()
         "App",
         "BOOT_COMPLETE",
         string.format(
-            "NEXUM %s initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
+            "Player Control %s initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
             App.Version,
             tostring(runtimeSession.InstanceId),
             tostring(runtimeSession.LoadType or "FIRST_LOAD"),
