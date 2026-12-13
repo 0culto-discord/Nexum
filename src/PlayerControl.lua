@@ -1,7 +1,10 @@
 --[[
 ================================================================================
-    PLAYER CONTROL | ARCHITECTURE MODULAIRE REFACTORISÉE (LUA / LUAU)
+    ULTIMATE MENU | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
 ================================================================================
+    Fichier unique : aucun module externe, aucune dependance a charger.
+    A coller tel quel dans l'executor. Version 2026-12-13.
+
     Refonte architecturale & évolution complète :
       - Couche Core : Environment, Logger, Diagnostics, Maid (ResourceManager),
         EventBus, StateStore, RoleInspector, Config, ModuleManager, Documentation.
@@ -7740,7 +7743,7 @@ UI.MainMenu = (function()
         title.Position = UDim2.fromOffset(32, 0)
         title.Size = UDim2.fromOffset(170, cfg.HeaderHeight)
         title.BackgroundTransparency = 1
-        title.Text = "PLAYER CONTROL"
+        title.Text = "ULTIMATE MENU"
         title.TextColor3 = C.WHITE
         title.Font = Enum.Font.GothamBold
         title.TextSize = 15
@@ -15536,12 +15539,22 @@ Modules.Fling = (function()
             -- trajectoire s'incurve. On ajoute une composante laterale dans le
             -- sens du virage, plafonnee pour ne jamais depasser la cible.
             if orient and vel.Magnitude >= 2 then
-                local dot = vel.Unit:Dot(orient)
-                if dot == dot and dot < 0.92 then
-                    local side = vel.Unit:Cross(orient)
-                    if side.Magnitude > 0.05 then
-                        local turnAmount = math.clamp(1 - dot, 0, 1)
-                        lead = lead + side.Unit * (vel.Magnitude * horizon * 0.30 * turnAmount)
+                -- Calcul dans le plan XZ. Un produit vectoriel de deux vecteurs
+                -- horizontaux donne un vecteur VERTICAL : la visee partirait
+                -- vers le ciel. On prend donc la composante de l'orientation
+                -- perpendiculaire a la vitesse, qui est laterale par nature.
+                local flatVel = Vector3.new(vel.X, 0, vel.Z)
+                local flatOrient = Vector3.new(orient.X, 0, orient.Z)
+                if flatVel.Magnitude > 1e-3 and flatOrient.Magnitude > 1e-3 then
+                    local velDir = flatVel.Unit
+                    local orientDir = flatOrient.Unit
+                    local dot = math.clamp(velDir:Dot(orientDir), -1, 1)
+                    if dot < 0.92 then
+                        local side = orientDir - velDir * dot
+                        if side.Magnitude > 0.05 then
+                            local turnAmount = math.clamp(1 - dot, 0, 1)
+                            lead = lead + side.Unit * (vel.Magnitude * horizon * 0.30 * turnAmount)
+                        end
                     end
                 end
             end
@@ -31353,7 +31366,7 @@ function App.Bootstrap()
         local loadSubText = (runtimeSession.ReplacedCount and runtimeSession.ReplacedCount > 0)
             and string.format("Script rechargé proprement (%s, %d instance(s) nettoyée(s))", App.Version, runtimeSession.ReplacedCount)
             or string.format("Script chargé (%s) !", App.Version)
-        UI.Feedback.ShowCustomNotification("Masterclass.lua", loadSubText, 5)
+        UI.Feedback.ShowCustomNotification("UltimateMenu.lua", loadSubText, 5)
     end
     return true
 end
