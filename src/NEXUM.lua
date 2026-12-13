@@ -74,6 +74,7 @@
 -- c'est elle que TeardownPrevious compare pour classer l'instance precedente.
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
+
 local App = {
     Version = "3.7.1",
     BuildChannel = "surveillance",
