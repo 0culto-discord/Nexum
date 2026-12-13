@@ -10,7 +10,7 @@ These features are presented through a centralized interface with keyboard short
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
 <img src="https://img.shields.io/badge/SOURCE-ULTIMATEMENU.LUA-6D5BD0?style=for-the-badge" alt="Main source">
-<img src="https://img.shields.io/badge/BUILD-3.4.0--surveillance--v8-5141A8?style=for-the-badge" alt="Build identifier">
+<img src="https://img.shields.io/badge/BUILD-02a470f-5141A8?style=for-the-badge" alt="Build identifier">
 
 [Overview](#overview) · [Interface](#interface) · [Registered modules](#registered-modules) · [Architecture](#architecture) · [Declared shortcuts](#shortcuts-declared-in-the-code) · [Conditions and limitations](#conditions-and-limitations)
 
@@ -42,7 +42,7 @@ The source file organizes the application into three areas:
 - **UI**: feedback system and main menu.
 - **Modules**: components registered with the central module manager.
 
-The build identifier declared in the code is `3.4.0-surveillance-v8`. This is the value assigned to `App.Version`; it is not a claim that this is a published release or that compatibility has been verified.
+The build identifier declared in the code is `02a470f`. This is the value assigned to `App.Version`; it is not a claim that this is a published release or that compatibility has been verified.
 
 ## Interface
 
@@ -239,7 +239,7 @@ Ces fonctionnalités sont réunies dans une interface centralisée avec des racc
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
 <img src="https://img.shields.io/badge/SOURCE-ULTIMATEMENU.LUA-6D5BD0?style=for-the-badge" alt="Source principale">
-<img src="https://img.shields.io/badge/BUILD-3.4.0--surveillance--v8-5141A8?style=for-the-badge" alt="Identifiant de build">
+<img src="https://img.shields.io/badge/BUILD-02a470f-5141A8?style=for-the-badge" alt="Identifiant de build">
 
 [Présentation](#présentation) · [Interface](#interface) · [Modules enregistrés](#modules-enregistrés) · [Architecture](#architecture) · [Raccourcis déclarés](#raccourcis-déclarés-dans-le-code) · [Conditions et limites](#conditions-et-limites)
 
@@ -271,7 +271,7 @@ Le fichier source organise l'application en trois ensembles :
 - **UI** : système de feedback et menu principal.
 - **Modules** : composants enregistrés auprès du gestionnaire central.
 
-L'identifiant de build déclaré dans le code est `3.4.0-surveillance-v8`. Il s'agit de la valeur affectée à `App.Version`, et non d'une affirmation concernant une version publiée ou une compatibilité vérifiée.
+L'identifiant de build déclaré dans le code est `02a470f`. Il s'agit de la valeur affectée à `App.Version`, et non d'une affirmation concernant une version publiée ou une compatibilité vérifiée.
 
 ## Interface
 
