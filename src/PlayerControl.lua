@@ -14979,9 +14979,6 @@ Modules.Fling = (function()
     -- INTERCEPTION : studs d'avance le long de la course pour poser le contact
     -- DEVANT la cible (elle vient a notre rencontre au lieu de fuir).
     local FLING_INTERCEPT_REACH = 1.2
-    -- SNIPER : duree du contact en frames. 1 frame ~ 16 ms, c'est le minimum
-    -- replicable ; en dessous, le serveur ne voit rien passer.
-    local FLING_SNIPER_CONTACT_FRAMES = 1
 
     local function restoreFPDH()
         if hasSavedFPDH and ctx and ctx.Services.Workspace then
@@ -15777,24 +15774,178 @@ Modules.Fling = (function()
         -- SNIPER : un seul impact. Le corps est pose sur la trajectoire predite,
         -- face a la cible, avec UNE frame de contact (~16 ms) puis il revient
         -- sur oldPos. Aucune boucle, aucune insistance : ni vu ni connu.
+        -- ==================================================================
+        -- SNIPER « TOUCH FLING »
+        -- Principe du touch fling (script d'origine) : on gonfle la vitesse de
+        -- NOTRE corps (vel * 10000 + 10000 en Y) pendant UNE frame, on la
+        -- restaure aussitot, puis on alterne une petite composante verticale.
+        -- Le contact transfere cette energie et envoie la cible dans le vide.
+        -- Ici on s'en sert comme d'un SNIPER : le vol est dirige vers la
+        -- position PREDITE de la cible (elle peut courir, sauter, tourner),
+        -- on la touche, on declenche la rafale, on revient sur oldPos.
+        -- Pas de poursuite : le vol recale sa direction chaque frame, donc il
+        -- intercepte au lieu de courir derriere.
+        -- ==================================================================
+        local SNIPER_TOUCH_RADIUS = 3.2   -- studs : contact considere atteint
+        local SNIPER_NEAR_MISS = 5.0      -- studs : contact accepte (latence)
+        local SNIPER_TRAVEL_MAX = 0.5     -- s : garde-fou anti-rate
+        local SNIPER_SPEED_MIN = 90       -- studs/s
+        local SNIPER_SPEED_MAX = 400      -- studs/s (evite le tunneling)
+        local SNIPER_CLOSING_TIME = 0.10  -- s : duree visee pour arriver
+        local SNIPER_PRECISE_DIST = 8     -- studs : fin de vol en precision
+        local SNIPER_BURST_COUNT = 2      -- rafales de touch fling a l'impact
+
+        -- Une rafale de touch fling, mecanique identique au script d'origine :
+        --   vel = hrp.Velocity
+        --   hrp.Velocity = vel * 10000 + Vector3.new(0, 10000, 0)
+        --   attente d'une frame, restauration de vel
+        --   attente d'une frame, hrp.Velocity = vel + Vector3.new(0, movel, 0)
+        -- movel alterne (0.1 / -0.1) pour decoller la cible du sol.
+        local function touchFlingBurst(flipY)
+            if not root or not root.Parent then return false end
+            local RunService = ctx.Services and ctx.Services.RunService
+
+            local baseVel = Vector3.zero
+            pcall(function() baseVel = root.AssemblyLinearVelocity end)
+            local burst = baseVel * 10000 + Vector3.new(0, 10000, 0)
+
+            pcall(function() root.AssemblyLinearVelocity = burst end)
+            pcall(function() root.Velocity = burst end)
+
+            local okWait = false
+            if RunService then
+                okWait = pcall(function() RunService.RenderStepped:Wait() end)
+            end
+            if not okWait then task.wait() end
+
+            if not root or not root.Parent then return true end
+            pcall(function() root.AssemblyLinearVelocity = baseVel end)
+            pcall(function() root.Velocity = baseVel end)
+
+            okWait = false
+            if RunService then
+                okWait = pcall(function() RunService.Stepped:Wait() end)
+            end
+            if not okWait then task.wait() end
+
+            if root and root.Parent then
+                local lift = (flipY == true) and -0.1 or 0.1
+                pcall(function() root.AssemblyLinearVelocity = baseVel + Vector3.new(0, lift, 0) end)
+            end
+            return true
+        end
+
         local function runSniperSequence(basePart)
             local startedAt = os.clock()
-            -- Pre-roll court : deux echantillons suffisent pour une frappe unique.
             primeTargetMotion(2)
             local startSpeed = targetVelocityVector().Magnitude
 
-            -- Pose de face : (0, 0.5, 2.5) place le corps devant la cible dans
-            -- sa course, legerement au-dessus du centre de contact.
-            local pose = FLING_POSES[5]
-            local dist = flingStrike(basePart, pose, 0, FLING_SNIPER_CONTACT_FRAMES)
+            local origin = oldPos
+            if not origin or not root or not root.Parent or not basePart then return end
+
+            -- Contact arme sur la cible : Touched est le signal le plus fiable,
+            -- la distance sert de repli si la piece touchee n'est pas reconnue.
+            local touched = false
+            local touchedConn = nil
+            pcall(function()
+                touchedConn = basePart.Touched:Connect(function(part)
+                    if touched or not part then return end
+                    local victim = part:FindFirstAncestorOfClass("Model")
+                    if victim and victim == targetCharacter then
+                        touched = true
+                    end
+                end)
+            end)
+
+            local closest = math.huge
+            local flights = 0
+            local impact = false
+            local direct = nil
+
+            while os.clock() - startedAt < SNIPER_TRAVEL_MAX do
+                if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
+                if not root or not root.Parent then break end
+                if not targetRoot or not targetRoot.Parent then break end
+                if targetPlayer.Parent ~= Players then break end
+                if targetLaunched(targetRoot, targetHumanoid) then break end
+
+                -- Reciblage a chaque frame : on vole vers l'interception, pas
+                -- vers un point mort.
+                sampleTargetMotion()
+                local aim = contactAimPosition(basePart, 0)
+                if not aim then break end
+
+                local delta = aim - root.Position
+                local dist = delta.Magnitude
+                if dist < closest then closest = dist end
+
+                if touched or dist <= SNIPER_TOUCH_RADIUS then
+                    impact = true
+                    if dist > 0.05 then direct = delta.Unit end
+                    break
+                end
+
+                if dist > 0.05 then
+                    direct = delta.Unit
+                    local speed
+                    if dist <= SNIPER_PRECISE_DIST then
+                        -- Assez pres : on arrive dans la frame, sans depasser
+                        -- la cible (sinon on la traverse sans la toucher).
+                        speed = math.max(20, dist * 60 * 0.85)
+                    else
+                        speed = math.clamp(dist / SNIPER_CLOSING_TIME, SNIPER_SPEED_MIN, SNIPER_SPEED_MAX)
+                    end
+                    local v = direct * speed
+                    flights += 1
+                    pcall(function() root.AssemblyLinearVelocity = v end)
+                    pcall(function() root.Velocity = v end)
+                end
+                task.wait()
+            end
+
+            if touchedConn then
+                pcall(function() touchedConn:Disconnect() end)
+                touchedConn = nil
+            end
+
+            -- On est passe a moins de 5 studs sans que Touched se declenche :
+            -- le contact est considere fait (latence / piece non reconnue).
+            if not impact and closest <= SNIPER_NEAR_MISS then impact = true end
+
+            if impact and root and root.Parent then
+                -- Il faut une vitesse dirigee vers la cible au moment de la
+                -- rafale, sinon le x10000 part dans la mauvaise direction.
+                if direct then
+                    local cur = Vector3.zero
+                    pcall(function() cur = root.AssemblyLinearVelocity end)
+                    if cur.Magnitude < SNIPER_SPEED_MIN then
+                        local v = direct * SNIPER_SPEED_MIN
+                        pcall(function() root.AssemblyLinearVelocity = v end)
+                        pcall(function() root.Velocity = v end)
+                    end
+                end
+                for i = 1, SNIPER_BURST_COUNT do
+                    if flingStopRequested then break end
+                    if not touchFlingBurst(i % 2 == 0) then break end
+                    sampleTargetMotion()
+                end
+            end
+
+            -- Retour immediat : rien ne reste sur la cible, ni corps ni vitesse.
+            setCFrame(origin)
+            zeroRootMotion()
+            task.wait()
+
             local launched = targetLaunched(targetRoot, targetHumanoid)
             local elapsedMs = (os.clock() - startedAt) * 1000
-
-            ctx.Diag.Info("Fling", "SNIPER_SHOT", string.format(
-                "[FLING-SNIPER] tir unique · %.0f ms · vitesse cible %.0f · visee %s · %s",
-                elapsedMs, startSpeed,
-                dist and string.format("%.1f studs", dist) or "non mesuree",
-                launched and "cible envoyee dans le vide" or "cible non projetee"))
+            ctx.Diag.Info("Fling", "SNIPER_TOUCH", string.format(
+                "[FLING-SNIPER] %s · %.0f ms · %.1f studs au plus pres · %d frame(s) de vol · cible a %.0f studs/s · %s",
+                impact and "touché" or "raté",
+                elapsedMs,
+                closest == math.huge and -1 or closest,
+                flights,
+                startSpeed,
+                launched and "envoyée dans le vide" or "non projetée"))
         end
 
         flingThread = Core.Runtime.Spawn(function()
