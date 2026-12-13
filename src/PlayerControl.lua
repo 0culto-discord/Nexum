@@ -4721,7 +4721,7 @@ UI.MainMenu = (function()
         walkHint.Parent = walkCard
 
         -- Colonne droite (1/2) : Modules système (Y: 22 -> 398)
-        local systemsCard = createCard(container, "SystemsCard", UDim2.fromOffset(rightX, 22), UDim2.fromOffset(rightW, 376), C.SURFACE)
+        local systemsCard = createCard(container, "SystemsCard", UDim2.fromOffset(rightX, 22), UDim2.fromOffset(rightW, 602), C.SURFACE)
 
         local sysTitle = Instance.new("TextLabel")
         sysTitle.Position = UDim2.fromOffset(16, 14)
@@ -4758,7 +4758,7 @@ UI.MainMenu = (function()
         local btnW = rightW - 32
         local espButton = createToggleButton(
             systemsCard, "ESPToggle", "ESP : OFF",
-            UDim2.fromOffset(16, 78), UDim2.fromOffset(btnW, 46), "F1"
+            UDim2.fromOffset(16, 82), UDim2.fromOffset(btnW, 52), "F1"
         )
         local aimHeadW = 54
         local aimTorsoW = 78
@@ -4766,14 +4766,14 @@ UI.MainMenu = (function()
         local aimMainW = btnW - aimHeadW - aimTorsoW - (aimGap * 2) -- 199 px
         local aimbotButton = createToggleButton(
             systemsCard, "AimbotToggle", "AIMBOT : OFF",
-            UDim2.fromOffset(16, 136), UDim2.fromOffset(aimMainW, 46), "F2"
+            UDim2.fromOffset(16, 146), UDim2.fromOffset(aimMainW, 52), "F2"
         )
         local aimHeadButton, aimHeadStroke = createButton(
             systemsCard,
             "AimTargetHeadBtn",
             "Head",
-            UDim2.fromOffset(16 + aimMainW + aimGap, 136),
-            UDim2.fromOffset(aimHeadW, 46),
+            UDim2.fromOffset(16 + aimMainW + aimGap, 146),
+            UDim2.fromOffset(aimHeadW, 52),
             C.DEEP_VIOLET,
             5
         )
@@ -4788,8 +4788,8 @@ UI.MainMenu = (function()
             systemsCard,
             "AimTargetTorsoBtn",
             "UpperTorso",
-            UDim2.fromOffset(16 + aimMainW + aimGap + aimHeadW + aimGap, 136),
-            UDim2.fromOffset(aimTorsoW, 46),
+            UDim2.fromOffset(16 + aimMainW + aimGap + aimHeadW + aimGap, 146),
+            UDim2.fromOffset(aimTorsoW, 52),
             C.BUTTON,
             5
         )
@@ -4802,84 +4802,85 @@ UI.MainMenu = (function()
 
         local noclipButton = createToggleButton(
             systemsCard, "NoclipToggle", "NOCLIP : OFF",
-            UDim2.fromOffset(16, 194), UDim2.fromOffset(btnW, 46), "F3"
+            UDim2.fromOffset(16, 210), UDim2.fromOffset(btnW, 52), "F3"
         )
         local invisibilityButton = createToggleButton(
             systemsCard, "InvisibilityToggle", "INVISIBLE : OFF",
-            UDim2.fromOffset(16, 252), UDim2.fromOffset(btnW, 46), "F4"
+            UDim2.fromOffset(16, 274), UDim2.fromOffset(btnW, 52), "F4"
         )
         local clickTeleportButton = createToggleButton(
             systemsCard, "ClickTeleportToggle", "CLIC-TP : OFF",
-            UDim2.fromOffset(16, 310), UDim2.fromOffset(btnW, 46), "F7"
+            UDim2.fromOffset(16, 338), UDim2.fromOffset(btnW, 52), "F7"
         )
 
-        -- Colonne droite (2/2) : Message de chat simplifié (champ + ENVOYER uniquement, Y: 414 -> 624)
-        local chatCard = createCard(container, "ChatCard", UDim2.fromOffset(rightX, 414), UDim2.fromOffset(rightW, 210), C.SURFACE)
-
-        local chatTitle = Instance.new("TextLabel")
-        chatTitle.Position = UDim2.fromOffset(16, 14)
-        chatTitle.Size = UDim2.fromOffset(170, 22)
-        chatTitle.BackgroundTransparency = 1
-        chatTitle.Text = "MESSAGE DE CHAT"
-        chatTitle.TextColor3 = C.WHITE
-        chatTitle.Font = Enum.Font.GothamBold
-        chatTitle.TextSize = 14
-        chatTitle.TextXAlignment = Enum.TextXAlignment.Left
-        chatTitle.ZIndex = 7
-        chatTitle.Parent = chatCard
-
-        local chatLimitLabel = Instance.new("TextLabel")
-        chatLimitLabel.Position = UDim2.fromOffset(rightW - 126, 15)
-        chatLimitLabel.Size = UDim2.fromOffset(110, 20)
-        chatLimitLabel.BackgroundTransparency = 1
-        chatLimitLabel.Text = "0 / " .. tostring(Core.Config.Chat.MaxMessageLength) .. " CAR."
-        chatLimitLabel.TextColor3 = C.MUTED_DIM
-        chatLimitLabel.Font = Enum.Font.Code
-        chatLimitLabel.TextSize = 12
-        chatLimitLabel.TextXAlignment = Enum.TextXAlignment.Right
-        chatLimitLabel.ZIndex = 7
-        chatLimitLabel.Parent = chatCard
-
-        local chatInput = createStyledTextBox(
-            chatCard,
-            "ChatMessageInput",
-            UDim2.fromOffset(16, 46),
-            UDim2.fromOffset(rightW - 32, 44),
-            "Écrire un message à envoyer...",
-            ""
+        -- FLING DISCRET : n'expose le personnage que quelques frames
+        -- (pulsations), cache la vue locale et revient sur oldPos entre
+        -- chaque pulsation. Coche/decoche depuis ce bouton.
+        local discreetBtn = createToggleButton(
+            systemsCard, "FlingDiscreetToggle", "FLING DISCRET : ON",
+            UDim2.fromOffset(16, 402), UDim2.fromOffset(btnW, 52), nil
         )
-        chatInput.Font = Enum.Font.Gotham
-        chatInput.TextSize = 14
 
-        local chatSendButton, chatSendStroke = createButton(
-            chatCard,
-            "ChatSendButton",
-            "ENVOYER",
-            UDim2.fromOffset(16, 102),
-            UDim2.fromOffset(rightW - 32, 42),
-            C.DEEP_VIOLET,
-            5
-        )
-        chatSendStroke.Color = C.ELECTRIC_VIOLET
-        chatSendStroke:SetAttribute("HoverPrevTrans", 0.12)
-        setBaseStrokeTrans(chatSendStroke, 0.12)
-        chatSendButton.TextSize = 14
+        local discreetHint = Instance.new("TextLabel")
+        discreetHint.Name = "FlingDiscreetHint"
+        discreetHint.Position = UDim2.fromOffset(16, 462)
+        discreetHint.Size = UDim2.fromOffset(btnW, 56)
+        discreetHint.BackgroundTransparency = 1
+        discreetHint.Text = "Pulsations ultra-courtes : le personnage ne reste que 1 frame sur la cible puis revient sur oldPos. Réduit fortement l'exposition visuelle."
+        discreetHint.TextColor3 = C.MUTED_DIM
+        discreetHint.Font = Enum.Font.Gotham
+        discreetHint.TextSize = 12
+        discreetHint.LineHeight = 1.28
+        discreetHint.TextWrapped = true
+        discreetHint.TextXAlignment = Enum.TextXAlignment.Left
+        discreetHint.ZIndex = 7
+        discreetHint.Parent = systemsCard
 
-        local chatStatusLabel = Instance.new("TextLabel")
-        chatStatusLabel.Name = "ChatStatusLabel"
-        chatStatusLabel.Position = UDim2.fromOffset(16, 154)
-        chatStatusLabel.Size = UDim2.fromOffset(rightW - 32, 42)
-        chatStatusLabel.BackgroundTransparency = 1
-        chatStatusLabel.Text = "Prêt · Cliquez sur ENVOYER pour publier"
-        chatStatusLabel.TextColor3 = C.MUTED_DIM
-        chatStatusLabel.Font = Enum.Font.Code
-        chatStatusLabel.TextSize = 12
-        chatStatusLabel.LineHeight = 1.26
-        chatStatusLabel.TextWrapped = true
-        chatStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-        chatStatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-        chatStatusLabel.ZIndex = 7
-        chatStatusLabel.Parent = chatCard
+        local discreetStatus = Instance.new("TextLabel")
+        discreetStatus.Name = "FlingDiscreetStatus"
+        discreetStatus.Position = UDim2.fromOffset(16, 524)
+        discreetStatus.Size = UDim2.fromOffset(btnW, 34)
+        discreetStatus.BackgroundTransparency = 1
+        discreetStatus.Text = "État : ACTIVÉ · pulsations 1 frame, retour oldPos immédiat"
+        discreetStatus.TextColor3 = C.ELECTRIC_VIOLET_SOFT
+        discreetStatus.Font = Enum.Font.Code
+        discreetStatus.TextSize = 12
+        discreetStatus.TextWrapped = true
+        discreetStatus.TextXAlignment = Enum.TextXAlignment.Left
+        discreetStatus.ZIndex = 7
+        discreetStatus.Parent = systemsCard
+
+        local function refreshDiscreetUI()
+            local flingMod = Modules and Modules.Fling
+            local enabled = true
+            if flingMod and flingMod.IsDiscreetEnabled then
+                enabled = flingMod.IsDiscreetEnabled()
+            end
+            if discreetBtn.Text ~= (enabled and "FLING DISCRET : ON" or "FLING DISCRET : OFF") then
+                discreetBtn.Text = enabled and "FLING DISCRET : ON" or "FLING DISCRET : OFF"
+            end
+            discreetStatus.Text = enabled
+                and "État : ACTIVÉ · pulsations 1 frame, retour oldPos immédiat"
+                or "État : DÉSACTIVÉ · balayage complet (plus visible)"
+            discreetStatus.TextColor3 = enabled and C.ELECTRIC_VIOLET_SOFT or Color3.fromRGB(245, 175, 90)
+        end
+
+        Core.Diagnostics.SafeConnect(maid, discreetBtn.MouseButton1Click, "UI.MainMenu", "FlingDiscreetToggle", function()
+            local flingMod = Modules and Modules.Fling
+            if not flingMod or not flingMod.SetDiscreetEnabled then return end
+            local nextVal = not flingMod.IsDiscreetEnabled()
+            flingMod.SetDiscreetEnabled(nextVal)
+            refreshDiscreetUI()
+            UI.Feedback.CyberFeedback(
+                "uiClick",
+                nextVal and "FLING DISCRET : ON" or "FLING DISCRET : OFF",
+                nextVal and C.GREEN or C.RED,
+                0.14
+            )
+        end)
+
+        task.defer(refreshDiscreetUI)
+        elements.flingDiscreetButton = discreetBtn
 
         elements.fovValueLabel = fovValueLabel
         elements.fovSlider = fovSlider
@@ -4908,10 +4909,6 @@ UI.MainMenu = (function()
         elements.noclipButton = noclipButton
         elements.invisibilityButton = invisibilityButton
         elements.clickTeleportButton = clickTeleportButton
-        elements.chatInput = chatInput
-        elements.chatSendButton = chatSendButton
-        elements.chatStatusLabel = chatStatusLabel
-        elements.chatLimitLabel = chatLimitLabel
     end
 
     local spyActionMaid = nil
@@ -14990,6 +14987,96 @@ Modules.Fling = (function()
     local hasSavedFPDH = false
     local savedFPDH = nil
     local savedOriginCFrame = nil
+    -- MODE DISCRET : pulsations ultra-courtes (1 frame sur la cible puis
+    -- retour immediat sur oldPos), camera figee cote client et corps masque
+    -- pour notre propre vue. Reduit fortement l'exposition visuelle.
+    local discreetEnabled = true
+    local discreetContactFrames = 2
+    local savedCamera = nil
+
+    function Mod.SetDiscreetEnabled(enabled)
+        discreetEnabled = (enabled == true)
+        return discreetEnabled
+    end
+
+    function Mod.IsDiscreetEnabled()
+        return discreetEnabled == true
+    end
+
+    function Mod.SetDiscreetContactFrames(frames)
+        discreetContactFrames = math.clamp(math.floor(tonumber(frames) or 2), 1, 4)
+        return discreetContactFrames
+    end
+
+    local function lockCameraForDiscretion()
+        local Workspace = ctx and ctx.Services.Workspace
+        local cam = Workspace and Workspace.CurrentCamera
+        if not cam then return end
+        if cam.CameraType == Enum.CameraType.Scriptable then
+            -- Deja pilote par un autre module : on ne prend pas la main.
+            return
+        end
+        savedCamera = {
+            cam = cam,
+            cf = cam.CFrame,
+            cameraType = cam.CameraType,
+            subject = cam.CameraSubject,
+        }
+        cam.CameraType = Enum.CameraType.Scriptable
+    end
+
+    local function refreshCameraLock()
+        if not savedCamera or not savedCamera.cam then return end
+        local cam = savedCamera.cam
+        if not cam.Parent then
+            savedCamera = nil
+            return
+        end
+        cam.CFrame = savedCamera.cf
+    end
+
+    local function unlockCameraForDiscretion()
+        if not savedCamera then return end
+        local cam = savedCamera.cam
+        if cam and cam.Parent then
+            pcall(function() cam.CameraType = savedCamera.cameraType end)
+            pcall(function() cam.CameraSubject = savedCamera.subject end)
+            pcall(function() cam.CFrame = savedCamera.cf end)
+        end
+        savedCamera = nil
+    end
+
+    -- Masquage cote CLIENT uniquement (LocalTransparencyModifier ne se
+    -- replique pas) : evite de voir son propre corps se telescoper.
+    -- On memorise la valeur precedente de chaque piece pour ne pas ecraser
+    -- un autre module (Spy / Invisibilite) qui aurait deja masque le corps.
+    local savedLocalTransparency = nil
+
+    local function setLocalBodyHidden(hidden)
+        if not ctx then return end
+        local lp = ctx.Env.LocalPlayer
+        local character = lp and lp.Character
+        if not character then return end
+        if hidden then
+            if savedLocalTransparency then return end
+            savedLocalTransparency = {}
+            for _, part in ipairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    local okPrev, prev = pcall(function() return part.LocalTransparencyModifier end)
+                    savedLocalTransparency[part] = (okPrev and type(prev) == "number") and prev or 0
+                    pcall(function() part.LocalTransparencyModifier = 1 end)
+                end
+            end
+        else
+            if not savedLocalTransparency then return end
+            for part, prev in pairs(savedLocalTransparency) do
+                if part and part.Parent then
+                    pcall(function() part.LocalTransparencyModifier = prev or 0 end)
+                end
+            end
+            savedLocalTransparency = nil
+        end
+    end
 
     local function restoreFPDH()
         if hasSavedFPDH and ctx and ctx.Services.Workspace then
@@ -15131,6 +15218,9 @@ Modules.Fling = (function()
         end
 
         restoreFPDH()
+
+        setLocalBodyHidden(false)
+        unlockCameraForDiscretion()
 
         -- Retour immediat et garanti a la position initiale (oldPos)
         local originToRestore = savedOriginCFrame
@@ -15331,13 +15421,20 @@ Modules.Fling = (function()
         humanoid.PlatformStand = true
         humanoid.AutoRotate = false
 
-        local bodyVelocity = Instance.new("BodyVelocity")
-        bodyVelocity.Name = "FlingVelocity"
-        Core.Runtime.TagInstance(bodyVelocity)
-        bodyVelocity.Parent = root
-        bodyVelocity.Velocity = Vector3.new(9e8, 9e8, 9e8)
-        bodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-        flingVelocity = bodyVelocity
+        -- Mode discret : pas de BodyVelocity persistante. Elle pousserait le
+        -- personnage des qu'on le replace sur oldPos entre deux pulsations
+        -- (le corps partirait depuis l'origine, donc visible). Les pulsations
+        -- imposent elles-memes la vitesse pendant 1 frame.
+        local bodyVelocity = nil
+        if not discreetEnabled then
+            bodyVelocity = Instance.new("BodyVelocity")
+            bodyVelocity.Name = "FlingVelocity"
+            Core.Runtime.TagInstance(bodyVelocity)
+            bodyVelocity.Parent = root
+            bodyVelocity.Velocity = Vector3.new(9e8, 9e8, 9e8)
+            bodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+            flingVelocity = bodyVelocity
+        end
 
         local function setCFrame(cf)
             if not root or not root.Parent then return end
@@ -15363,7 +15460,80 @@ Modules.Fling = (function()
             root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
         end
 
+        -- Rafale discrete : N frames de contact d'affilee (assez pour que la
+        -- physique serveur transfere l'energie), puis retour IMMEDIAT sur
+        -- oldPos. Entre deux rafales, le personnage est a l'origine : la
+        -- position repliquee aux autres joueurs reste oldPos l'essentiel du
+        -- temps, l'exposition se limite a quelques frames.
+        local function flingHold(basePart, offset, angles, predictedPos, frames)
+            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return false end
+            if not root or not root.Parent then return false end
+            local aimPos = predictedPos or (basePart and basePart.Position)
+            if not aimPos then return false end
+            local cf = CFrame.new(aimPos) * offset * angles
+            for _ = 1, math.max(1, frames or 2) do
+                -- Re-applique la position A CHAQUE frame : la vitesse extreme
+                -- ferait sortir le corps de la cible des la premiere frame.
+                setCFrame(cf)
+                pcall(function() root.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7) end)
+                pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
+                root.Velocity = Vector3.new(9e7, 9e8, 9e7)
+                root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
+                task.wait()
+                refreshCameraLock()
+            end
+            setCFrame(oldPos)
+            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+            pcall(function() root.AssemblyAngularVelocity = Vector3.zero end)
+            root.Velocity = Vector3.zero
+            root.RotVelocity = Vector3.zero
+            return true
+        end
+
+        local function runDiscreetSequence(basePart)
+            local passes = 0
+            local maxPasses = 4
+            local contactFrames = math.clamp(math.floor(tonumber(discreetContactFrames) or 2), 1, 4)
+            while passes < maxPasses do
+                passes += 1
+                if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
+                if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
+                if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
+                if targetPlayer.Parent ~= Players then break end
+                if targetLaunched(targetRoot, targetHumanoid) then
+                    flingSuccessSeen = true
+                    ctx.Diag.Info("Fling", "TARGET_LAUNCHED", "[FLING] cible projetee -> arret automatique (discret) : " .. tostring(targetPlayer.Name))
+                    break
+                end
+
+                local aimRootPos, leadVec = predictTargetPosition(targetRoot, targetHumanoid)
+                local aimBasePos = aimRootPos
+                if basePart ~= targetRoot and aimRootPos and targetRoot and targetRoot.Parent then
+                    aimBasePos = aimRootPos + (basePart.Position - targetRoot.Position)
+                end
+
+                local a90 = CFrame.Angles(math.rad(90), 0, 0)
+                flingHold(basePart, CFrame.new(0, 1.2, 0), a90, aimBasePos, contactFrames)
+                task.wait(0.02)
+                if flingStopRequested then break end
+                if targetLaunched(targetRoot, targetHumanoid) then
+                    flingSuccessSeen = true
+                    break
+                end
+                local secondPos = aimBasePos and (aimBasePos + (leadVec or Vector3.zero)) or nil
+                flingHold(basePart, CFrame.new(0, -1.2, 0), a90, secondPos, contactFrames)
+                task.wait(0.02)
+            end
+            ctx.Diag.Info("Fling", "DISCREET_SEQUENCE_DONE", string.format(
+                "[FLING-DISCRET] %d rafale(s) de %d frame(s), position d'origine conservee %s",
+                passes, contactFrames, tostring(flingSuccessSeen and "(cible projetee)" or "")))
+        end
+
         local function runFlingSequence(basePart)
+            if discreetEnabled then
+                runDiscreetSequence(basePart)
+                return
+            end
             local angle = 0
             repeat
                 if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
@@ -15434,6 +15604,10 @@ Modules.Fling = (function()
         end
 
         flingThread = Core.Runtime.Spawn(function()
+            if discreetEnabled then
+                setLocalBodyHidden(true)
+                lockCameraForDiscretion()
+            end
             if Workspace and ctx.Env.Capabilities.Optional.FallenPartsDestroyHeight then
                 local okFpdh, previousFPDH = pcall(function()
                     return Workspace.FallenPartsDestroyHeight
@@ -15470,6 +15644,9 @@ Modules.Fling = (function()
 
             local originToRestore = savedOriginCFrame or oldPos
             savedOriginCFrame = nil
+
+            setLocalBodyHidden(false)
+            unlockCameraForDiscretion()
 
             if ctx then
                 ctx.State.Set("flingActiveTarget", nil)
