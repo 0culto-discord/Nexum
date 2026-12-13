@@ -7,9 +7,9 @@
 
     IDENTITE DE CETTE BUILD
       Nom          : NEXUM
-      Version      : 3.5.2          (SemVer : MAJOR.MINOR.PATCH)
+      Version      : 3.5.3          (SemVer : MAJOR.MINOR.PATCH)
       Canal        : surveillance
-      BuildSignature : NEXUM_3_5_2_SURVEILLANCE_V11
+      BuildSignature : NEXUM_3_5_3_SURVEILLANCE_V12
       Date de build  : 2026-12-13
       RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
 
@@ -65,6 +65,19 @@ Convention : MAJOR = rupture architecturale ou de compatibilite,
              MINOR = fonctionnalite significative retrocompatible,
              PATCH = correction / optimisation / ajustement.
 Chaque build change Version ET BuildSignature ensemble.
+
+[3.5.3] 2026-12-13 — Correction du sens du roulis lateral
+  Symptome (constate en jeu) : D inclinait a gauche, Q/A inclinait a droite.
+  Cause : en convention CFrame.Angles(pitch, yaw, roll) appliquee apres le
+  cap camera, un roll POSITIF penche le personnage vers sa gauche. La 3.5.2
+  supposait l'inverse et donnait donc un roulis de signe oppose a l'entree.
+  Correction : une seule ligne dans Bank.targetRoll -- signedStrafe =
+  -strafeInput, applique a la fois a l'amplitude et a la derive. Aucune
+  amplitude, aucun taux, aucune autre commande n'est modifie.
+  Resultats : D => roll negatif (penche a droite), Q/A => roll positif
+  (penche a gauche), sans entree => retour au neutre, inchanges sinon.
+  Banc tools/test-bank.sh : 18 verifications, 0 echec (les anciennes
+  attendait le signe inverse : c'est le banc qui documentait l'erreur).
 
 [3.5.2] 2026-12-13 — Inclinaison laterale du vol accentuee
   Changement strictement cible : seul le roulis du module Flight change.
@@ -210,9 +223,9 @@ Chaque build change Version ET BuildSignature ensemble.
 -- Historique complet : section CHANGELOG en tete de fichier.
 -- ============================================================================
 local App = {
-    Version = "3.5.2",
+    Version = "3.5.3",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_5_2_SURVEILLANCE_V11",
+    BuildSignature = "NEXUM_3_5_3_SURVEILLANCE_V12",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -921,8 +934,8 @@ Core.Config = {
         -- AmplitudeMaxDeg est atteinte en straf pur ; le reste est
         -- proportionnel. Le signe est inverse du strafe : en convention
         -- CFrame.Angles(pitch, yaw, roll) applique apres le cap camera,
-        -- un roll POSITIF penche le personnage vers SA droite, donc vers
-        -- la droite de l'ecran. Strafer a droite => roll positif.
+        -- un roll POSITIF penche le personnage vers SA GAUCHE (verifie en jeu) :
+        -- strafe droit => roll negatif. Voir Bank.targetRoll.
         BankAmplitudeMaxDeg = 30, -- inclinaison max en strafe pur (avant : 0)
         BankSpeedGainDeg = 0.35,  -- degres supplementaires par (stud/s de derive)
         BankSpeedGainMaxDeg = 12, -- plafond du terme de vitesse de derive
@@ -3534,7 +3547,7 @@ Core.Documentation = (function()
         category = "movement",
         name = "Vol R15 (Propulsion aérienne)",
         description = "Vol R15 orienté caméra via LinearVelocity et AlignOrientation (comportement restauré en 3.5.1, roulis latéral ajouté en 3.5.2), bascule d'animation Hover/Movement et traînées aérodynamiques.",
-        utility = "Se déplacer dans les airs avec inclinaison suivant la caméra, penché latéralement en strafe (jusqu'à 42°) et sillage adaptatif. Effet local uniquement : le module n'envoie rien au serveur (voir GetDiagnostics, blocs bank et replication).",
+        utility = "Se déplacer dans les airs avec inclinaison suivant la caméra, penché dans le sens du strafe (D penche a droite, Q/A penche a gauche, jusqu'à 42°) et sillage adaptatif. Effet local uniquement : le module n'envoie rien au serveur (voir GetDiagnostics, blocs bank et replication).",
         location = "Général > Carte Propulsion aérienne",
         shortcut = "F5",
         activation = "Cliquer sur VOL : OFF ou appuyer sur F5 ; ajuster la vitesse avec le curseur (10 à 500).",
@@ -11936,19 +11949,23 @@ Modules.Flight = (function()
     local Bank = {}
 
     --- Angle de roulis demande (radians).
-    --- angle de base proportionnel a l'entree laterale, accentue par la
-    --- derive reelle (vitesse le long de l'axe lateral camera), le tout
-    --- ecrete au plafond total. Signe : roll positif = penche a droite.
+    --- Le signe est inverse de l'entree laterale : en convention
+    --- CFrame.Angles(pitch, yaw, roll) appliquee APRES le cap camera, un
+    --- roll POSITIF penche le personnage vers sa GAUCHE (verifie en jeu :
+    --- strafe droit donnait un penche a gauche). Donc strafe droit =>
+    --- roll negatif. Ne pas "corriger" sans test en jeu : c'est la
+    --- convention du moteur, pas celle des touches.
     function Bank.targetRoll(cfg, strafeInput, lateralVelocity)
         local amplitude = tonumber(cfg.BankAmplitudeMaxDeg) or 0
         local speedGain = tonumber(cfg.BankSpeedGainDeg) or 0
         local speedCap = tonumber(cfg.BankSpeedGainMaxDeg) or 0
         local ceiling = amplitude + speedCap
 
-        local target = amplitude * strafeInput
+        local signedStrafe = -strafeInput
+        local target = amplitude * signedStrafe
         if strafeInput ~= 0 then
             target += math.clamp(
-                math.abs(lateralVelocity or 0) * speedGain, 0, speedCap) * strafeInput
+                math.abs(lateralVelocity or 0) * speedGain, 0, speedCap) * signedStrafe
         end
         return math.rad(math.clamp(target, -ceiling, ceiling))
     end
