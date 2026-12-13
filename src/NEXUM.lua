@@ -1,6 +1,6 @@
 --[[
 ================================================================================
-    ULTIMATE MENU | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
+    NEXUM | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
 ================================================================================
     Fichier unique : aucun module externe, aucune dependance a charger.
     A coller tel quel dans l'executor. Version 2026-12-13.
@@ -38,9 +38,12 @@
 
 local App = {
     Version = "3.4.0-surveillance-v8",
-    BuildSignature = "PC_3_4_0_SURVEILLANCE_V8",
-    RuntimeKey = "__PLAYER_CONTROL_RUNTIME_V3",
+    BuildSignature = "NEXUM_3_4_0_SURVEILLANCE_V8",
+    RuntimeKey = "__NEXUM_RUNTIME_V4",
+    -- Les anciennes cles restent presentes : sans elles, une instance deja
+    -- chargee ne serait plus retrouvee ni detruite au demarrage.
     LegacyRuntimeKeys = {
+        "__NEXUM_RUNTIME_V4",
         "__PLAYER_CONTROL_RUNTIME_V3",
         "__PLAYER_CONTROL_RUNTIME_V2",
         "__PLAYER_CONTROL_RUNTIME",
@@ -93,7 +96,7 @@ Core.Runtime = (function()
     end
 
     local function generateInstanceId(gen)
-        return string.format("PC_V3_%d_%d", math.floor(os.clock() * 10000), gen)
+        return string.format("NX_V4_%d_%d", math.floor(os.clock() * 10000), gen)
     end
 
     local function safeGetService(name)
@@ -134,7 +137,7 @@ Core.Runtime = (function()
             return true
         end
         local okTag, tag = pcall(function() return inst:GetAttribute("PC_ScriptTag") end)
-        if okTag and tag == "PlayerControl" then
+        if okTag and (tag == "NEXUM" or tag == "PlayerControl") then
             return true
         end
         return false
@@ -149,6 +152,8 @@ Core.Runtime = (function()
                 return true
             end
         elseif child.Name == "RadarGUI" and child:FindFirstChild("RadarShell") then
+            return true
+        elseif child.Name == "NEXUM_ToastNotificationGUI" then
             return true
         elseif child.Name == "PC_ToastNotificationGUI" then
             return true
@@ -178,6 +183,13 @@ Core.Runtime = (function()
 
         if RunService and hadPreviousRuntime then
             for _, bindName in ipairs({
+                -- Nouveaux noms (desinscription defensive apres un crash)
+                "NEXUMPersistentFOV",
+                "NEXUMHeadTracking",
+                "NEXUMHeadTrackRender",
+                "NEXUMAimbot",
+                "NEXUMInvisibilityRestore",
+                -- Anciens noms : versions PlayerControl encore actives
                 "PlayerControlPersistentFOV",
                 "PlayerControlHeadTracking",
                 "PlayerControlHeadTrackRender",
@@ -238,7 +250,7 @@ Core.Runtime = (function()
         if typeof(inst) == "Instance" then
             pcall(function()
                 inst:SetAttribute("PC_RuntimeOwner", RUNTIME_KEY)
-                inst:SetAttribute("PC_ScriptTag", "PlayerControl")
+                inst:SetAttribute("PC_ScriptTag", "NEXUM")
                 inst:SetAttribute("PC_Version", App.Version)
                 if currentRecord then
                     inst:SetAttribute("PC_InstanceId", currentRecord.InstanceId)
@@ -334,7 +346,7 @@ Core.Runtime = (function()
                 end
             end
 
-            local legacyApp = rawget(tbl, "PlayerControlApp")
+            local legacyApp = rawget(tbl, "NEXUMApp") or rawget(tbl, "PlayerControlApp")
             if type(legacyApp) == "table" and legacyApp ~= App and type(legacyApp.Destroy) == "function" then
                 local legacyVer = tostring(legacyApp.Version or "legacy")
                 if not seenRecords[legacyApp] then
@@ -349,6 +361,7 @@ Core.Runtime = (function()
                     table.insert(cleanupErrors, "LegacyApp: " .. tostring(legacyErr))
                 end
             end
+            rawset(tbl, "NEXUMApp", nil)
             rawset(tbl, "PlayerControlApp", nil)
             rawset(tbl, "WalkSpeedValue", nil)
         end
@@ -454,6 +467,10 @@ Core.Runtime = (function()
 
         for _, tbl in ipairs(getAllGlobalTables()) do
             rawset(tbl, RUNTIME_KEY, currentRecord)
+            -- Handle public : NEXUMApp permet d'appeler les diagnostics depuis
+            -- l'executor. L'ancien nom PlayerControlApp n'est JAMAIS ecrit par
+            -- cette version ; il est seulement lu puis efface au nettoyage.
+            pcall(function() rawset(tbl, "NEXUMApp", App) end)
         end
 
         return currentRecord
@@ -532,6 +549,9 @@ Core.Runtime = (function()
             if rawget(tbl, RUNTIME_KEY) == currentRecord then
                 rawset(tbl, RUNTIME_KEY, nil)
             end
+            if rawget(tbl, "NEXUMApp") == App then
+                rawset(tbl, "NEXUMApp", nil)
+            end
             if rawget(tbl, "PlayerControlApp") == App then
                 rawset(tbl, "PlayerControlApp", nil)
             end
@@ -562,7 +582,7 @@ Core.Runtime = (function()
             end
     
             if not ok then
-                warn("[PlayerControl][Runtime.Spawn] Erreur du thread : " .. tostring(err))
+                warn("[NEXUM][Runtime.Spawn] Erreur du thread : " .. tostring(err))
             end
         end)
     
@@ -607,8 +627,8 @@ end)()
 
 Core.Config = {
     UI = {
-        MenuName = "MenuGUI",
-        RadarName = "RadarGUI",
+        MenuName = "NEXUM",
+        RadarName = "NEXUMRadar",
         PanelWidth = 1080,
         PanelHeight = 720,
         HeaderHeight = 52,
@@ -690,10 +710,10 @@ Core.Config = {
         Min = 40,
         Max = 120,
         Default = 70,
-        RenderStepName = "PlayerControlPersistentFOV",
+        RenderStepName = "NEXUMPersistentFOV",
     },
     Aimbot = {
-        RenderStepName = "PlayerControlAimbot",
+        RenderStepName = "NEXUMAimbot",
         DefaultTargetPart = "Head", -- "Head" | "UpperTorso"
         BaseResponsiveness = 72,
         MaxSpeedBoost = 95,
@@ -752,7 +772,7 @@ Core.Config = {
     },
     Invisibility = {
         Alpha = 0.88,
-        RemoteNames = { "InvisibilitySync", "VisibilitySync", "PlayerControlInvisibilitySync" },
+        RemoteNames = { "NEXUMInvisibilitySync", "InvisibilitySync", "VisibilitySync", "PlayerControlInvisibilitySync" },
     },
     Radar = {
         Range = 130,
@@ -793,7 +813,7 @@ Core.Config = {
         DefaultGunDropESP = true,
         DefaultAutoGunPickup = false,
         AutoGunCooldown = 0.6,
-        AutoGunRemoteNames = { "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
+        AutoGunRemoteNames = { "NEXUMAutoGunSync", "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
         DefaultMurderColor = Color3.fromRGB(235, 78, 42),
         DefaultSheriffColor = Color3.fromRGB(45, 130, 245),
     },
@@ -823,7 +843,7 @@ Core.Config = {
         SmoothSpeed = 13,
         ServerSyncRate = 1 / 15,
         SyncAngleEpsilon = 0.015,
-        RenderStepName = "PlayerControlHeadTracking",
+        RenderStepName = "NEXUMHeadTracking",
         RemoteNames = { "HeadTrackingSync", "NeckReplication", "LookReplication" },
     },
     Chat = {
@@ -1118,7 +1138,7 @@ Core.Diagnostics = (function()
         local rank = SEVERITY_RANK[sev] or 2
         if rank >= minConsoleLevel then
             local formatted = string.format(
-                "[PlayerControl][%s][%s][%s][%s] %s",
+                "[NEXUM][%s][%s][%s][%s] %s",
                 entry.timestamp.wall,
                 sev,
                 entry.module,
@@ -2976,10 +2996,10 @@ UI.Feedback = (function()
         end
 
         if not toastGui or not toastGui.Parent then
-            local oldToast = pg:FindFirstChild("PC_ToastNotificationGUI")
+            local oldToast = pg:FindFirstChild("NEXUM_ToastNotificationGUI") or pg:FindFirstChild("PC_ToastNotificationGUI")
             if oldToast then pcall(function() oldToast:Destroy() end) end
             toastGui = Instance.new("ScreenGui")
-            toastGui.Name = "PC_ToastNotificationGUI"
+            toastGui.Name = "NEXUM_ToastNotificationGUI"
             toastGui.ResetOnSpawn = false
             toastGui.IgnoreGuiInset = true
             toastGui.DisplayOrder = 10050
@@ -3618,7 +3638,7 @@ Core.Documentation = (function()
         description = "Supervise les 22 modules via Core.ModuleManager, distingue premier chargement / rechargement / nouvelle version et nettoie proprement tout runtime précédent.",
         utility = "Assurer la stabilité de la session, éviter toute fuite mémoire et afficher « Version différente bien chargée ! » uniquement lors d'un vrai changement de version.",
         location = "Couche Core (Runtime, Config, StateStore, RoleInspector, EventBus, ResourceManager)",
-        shortcut = "Aucun (PlayerControlApp.GetDiagnostics())",
+        shortcut = "Aucun (NEXUMApp.GetDiagnostics())",
         activation = "Initialisé automatiquement au lancement via App.Bootstrap().",
         deactivation = "Appeler App.Destroy() ou recharger le script pour nettoyer connexions, sons et interfaces.",
         dependencies = "Core.Runtime, Core.Config, Core.Environment, Core.Diagnostics, UI.Feedback",
@@ -7775,7 +7795,7 @@ UI.MainMenu = (function()
         title.Position = UDim2.fromOffset(32, 0)
         title.Size = UDim2.fromOffset(170, cfg.HeaderHeight)
         title.BackgroundTransparency = 1
-        title.Text = "ULTIMATE MENU"
+        title.Text = "NEXUM"
         title.TextColor3 = C.WHITE
         title.Font = Enum.Font.GothamBold
         title.TextSize = 15
@@ -9438,7 +9458,7 @@ Modules.Invisibility = (function()
     local Mod = {}
     local ctx = nil
     local boundRuntimeId = nil
-    local RENDER_RESTORE_NAME = "PlayerControlInvisibilityRestore"
+    local RENDER_RESTORE_NAME = "NEXUMInvisibilityRestore"
     local SAFE_ALTITUDE_OFFSET = 50000
     local MAX_RING_ENTRIES = 40
 
@@ -12703,7 +12723,7 @@ Modules.HeadTracking = (function()
             ctx.Maid:CleanTask("Signal_HeadTrackRender")
         end
         if isRenderBound and ctx and ctx.Services.RunService then
-            local bindName = ctx.Config.HeadTracking.RenderStepName or "PlayerControlHeadTracking"
+            local bindName = ctx.Config.HeadTracking.RenderStepName or "NEXUMHeadTracking"
             pcall(function()
                 ctx.Services.RunService:UnbindFromRenderStep(bindName)
             end)
@@ -12718,7 +12738,7 @@ Modules.HeadTracking = (function()
 
         local myRuntimeId = boundRuntimeId
         local cfg = ctx.Config.HeadTracking
-        local bindName = cfg.RenderStepName or "PlayerControlHeadTracking"
+        local bindName = cfg.RenderStepName or "NEXUMHeadTracking"
 
         -- Stepped s'exécute après PreAnimation (Transform à jour avant le rendu physique)
         ctx.Diag.SafeConnect(ctx.Maid, RunService.Stepped, "HeadTracking", "HeadTrackStepped", function(_, stepDt)
@@ -31450,7 +31470,7 @@ function App.Bootstrap()
         "App",
         "BOOT_COMPLETE",
         string.format(
-            "Player Control %s initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
+            "NEXUM %s initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
             App.Version,
             tostring(runtimeSession.InstanceId),
             tostring(runtimeSession.LoadType or "FIRST_LOAD"),
@@ -31470,7 +31490,7 @@ function App.Bootstrap()
         local loadSubText = (runtimeSession.ReplacedCount and runtimeSession.ReplacedCount > 0)
             and string.format("Script rechargé proprement (%s, %d instance(s) nettoyée(s))", App.Version, runtimeSession.ReplacedCount)
             or string.format("Script chargé (%s) !", App.Version)
-        UI.Feedback.ShowCustomNotification("UltimateMenu.lua", loadSubText, 5)
+        UI.Feedback.ShowCustomNotification("NEXUM.lua", loadSubText, 5)
     end
     return true
 end
