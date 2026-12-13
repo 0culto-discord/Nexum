@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here.
 
+## 2026-12-13 — Construction 3.7.0 (Radar : densité, bip synchronisé, profondeur)
+
+- Regroupement visuel des marqueurs proches (pastille de comptage), labels rationnés aux plus proches.
+- Couleur des marqueurs selon `|deltaY|` (6/24/60 studs, interpolation continue vers le gris).
+- Bip du scanner déclenché par l'angle du faisceau (`BeepAngleStepDeg`), plus de timer indépendant.
+- Nouveaux paramètres dans `Core.Config.Radar`. Compilation OK, inventaire inchangé (23 modules, 6 sections, F1–F8).
+
+
 ## 2026-12-13 — Construction 3.6.0 (refonte architecturale Phase 3/4)
 
 - `Core.ModuleManager` : contrat tracé à l'enregistrement (`meta.contract`),
