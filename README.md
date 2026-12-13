@@ -1,199 +1,142 @@
 <div align="center">
 
-# ⟐ NEXUM ⟐
+# NEXUM
 
-[🇬🇧 English documentation](#-english) · [🇫🇷 Documentation française](#-français)
+**A modular, single-file LuaU project for Roblox**
+
+<img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=flat-square&logo=lua&logoColor=white" alt="LuaU">
+<img src="https://img.shields.io/badge/VERSION-1.0.0-5141A8?style=flat-square" alt="Version 1.0.0">
+<img src="https://img.shields.io/badge/BUILD-NEXUM_1.0.0-5141A8?style=flat-square" alt="Build NEXUM 1.0.0">
 
 </div>
 
----
+NEXUM is a single-file LuaU application organized around a central runtime, a UI layer and 23 registered modules. This README documents the source structure and declared behavior; it does not certify that every feature works in every Roblox experience or execution environment.
 
-## Table of contents / Sommaire
+## Contents / Sommaire
 
 - [🇬🇧 English](#-english)
   - [Overview](#overview)
-  - [Loading with an external executor](#loading-with-an-external-executor)
-  - [Interface](#interface)
-  - [Registered modules](#registered-modules)
-  - [Architecture](#architecture)
-  - [Shortcuts](#shortcuts-declared-in-the-code)
-  - [Conditions and limitations](#conditions-and-limitations)
+  - [Installation and loading](#installation-and-loading)
+  - [Interface](#interface-en)
+  - [Architecture and modules](#architecture-and-modules)
+  - [Keyboard shortcuts](#keyboard-shortcuts)
+  - [Limitations and compatibility](#limitations-and-compatibility)
   - [Security and authorized use](#security-and-authorized-use)
 - [🇫🇷 Français](#-français)
   - [Présentation](#présentation)
-  - [Chargement avec un executor externe](#chargement-avec-un-executor-externe)
-  - [Interface](#interface-1)
-  - [Modules enregistrés](#modules-enregistrés)
-  - [Architecture](#architecture-1)
-  - [Raccourcis](#raccourcis-déclarés-dans-le-code)
-  - [Conditions et limites](#conditions-et-limites)
+  - [Installation et chargement](#installation-et-chargement)
+  - [Interface](#interface-fr)
+  - [Architecture et modules](#architecture-et-modules)
+  - [Raccourcis clavier](#raccourcis-clavier)
+  - [Limites et compatibilité](#limites-et-compatibilité)
   - [Sécurité et utilisation autorisée](#sécurité-et-utilisation-autorisée)
 
 ---
 
 <a id="-english"></a>
 
-<div align="center">
-
-# 🇬🇧 NEXUM
-
-**ENGLISH DOCUMENTATION**
-
-</div>
-
-<div align="center">
-
-# NEXUM
-
-**PLAYER CONTROL · LUAU**
-
-**NEXUM** is a single-file LuaU script that brings together character controls, visual tools and interaction systems for Roblox. Its feature set includes flight, movement speed, invisibility, fling, teleportation and stalk, alongside ESP and Murder Mystery 2-specific features such as Murderer and Sheriff role indicators, gun-drop detection and automatic gun-drop pickup. An English-to-French translation option is also available.
-
-These features are presented through a centralized interface with keyboard shortcuts, diagnostics and a module management system. Use and test the script only in private experiences you own or in environments where you have explicit authorization.
-
-<img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/SOURCE-NEXUM.LUA-6D5BD0?style=for-the-badge" alt="Main source">
-<img src="https://img.shields.io/badge/BUILD-1.0.0-5141A8?style=for-the-badge" alt="Build identifier">
-
-[Overview](#overview) · [Interface](#interface) · [Registered modules](#registered-modules) · [Architecture](#architecture) · [Declared shortcuts](#shortcuts-declared-in-the-code) · [Conditions and limitations](#conditions-and-limitations)
-
-</div>
-
----
-
-## Loading with an external executor
-
-To load **NEXUM** in a Roblox experience, open your external executor and run the following Luau command:
-
-```lua
---[[
-    https://github.com/0culto-discord/NEXUM/blob/main/src/NEXUM.lua
-]]
-
-loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/NEXUM/refs/heads/main/src/NEXUM.lua"))()
-```
-
-This command retrieves `src/NEXUM.lua` from the `main` branch and executes it in the executor environment. The executor must support `game:HttpGet` and `loadstring`. Run the script only in an experience you own or in an environment for which you have explicit authorization.
+# 🇬🇧 English
 
 ## Overview
 
-**NEXUM** is a LuaU project whose entry point is [`src/NEXUM.lua`](src/NEXUM.lua).
+NEXUM is a single-file LuaU application. Its entry point is `src/NEXUM.lua`. The source separates responsibilities into Core services, UI components and registered feature modules.
 
-The source file organizes the application into three areas:
+| Project metadata | Value |
+|---|---|
+| Project | NEXUM |
+| Main source | `src/NEXUM.lua` |
+| Application version | `1.0.0` |
+| Build signature | `NEXUM_1_0_0_REF_02A470F` |
+| Language | LuaU |
+| Registered modules | 23 |
 
-- **Core**: environment access, runtime, diagnostics, resource management, events, shared state, configuration and module management.
-- **UI**: feedback system and main menu.
-- **Modules**: components registered with the central module manager.
+## Installation and loading
 
-The build identifier declared in the code is `1.0.0`. This is the value assigned to `App.Version`; it is not a claim that this is a published release or that compatibility has been verified.
+The repository's main source is [`src/NEXUM.lua`](src/NEXUM.lua). To retrieve it from the `main` branch, the executor environment must support both `game:HttpGet` and `loadstring`.
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/NEXUM.lua"))()
+```
+
+The command downloads the current file from the repository's `main` branch and executes it in the executor environment. Use the script only in an experience you own or in an environment where you have explicit authorization.
+
+<a id="interface-en"></a>
 
 ## Interface
 
-The main menu registers six sections:
+The UI registers six navigation sections:
 
-| Internal ID | Display label | UI builder |
-|---|---|---|
-| `general` | General | `buildGeneralSection` |
-| `players` | Player List | `buildPlayersSection` |
-| `mm2` | MM2 | `buildMM2Section` |
-| `server_scan` | Server Scan | `buildServerScanSection` |
-| `commands` | Commands | `buildCommandsSection` |
-| `chat` | Chat | `buildChatSection` |
+| Internal ID | Displayed label | Purpose |
+| --- | --- | --- |
+| `general` | General | General controls and settings |
+| `players` | Player List | Player list and related views |
+| `mm2` | MM2 | Murder Mystery 2-specific controls |
+| `server_scan` | Server Scan | Client-observable diagnostic views |
+| `commands` | Commands | Command and shortcut references |
+| `chat` | Chat | Chat-related interface |
 
-The menu also includes dynamic transparency handling, a title bar and section navigation. Actual behavior depends on successful menu initialization and the services available in the runtime environment.
+The menu includes section navigation, a title bar and dynamic transparency handling. Successful display depends on UI initialization and the services available in the runtime environment.
 
-## Registered modules
+## Architecture and modules
 
-`App.Bootstrap()` registers the following 23 modules:
+### Core architecture
 
-| Module | Responsibility indicated by its implementation |
-|---|---|
-| `CameraFOV` | Camera field-of-view control |
-| `Invisibility` | Invisibility system |
-| `Aimbot` | Target-locking system |
-| `WalkSpeed` | Character walking-speed control |
-| `Noclip` | Character collision control |
-| `ESP` | Visual display of supported information about players and objects |
-| `Flight` | Aerial movement system |
-| `HeadTracking` | Head orientation tracking |
-| `Stalk` | Guided movement toward a target |
-| `ClickTeleport` | Point-and-click teleportation |
-| `Follow` | Player following |
-| `Spectate` | Camera-based observation |
-| `PhysicsDiagnostics` | Physics-related diagnostics |
-| `Fling` | Character physics interaction |
-| `PlayerList` | Player list and player-related views |
-| `Radar` | Radar display |
-| `MM2` | Murder Mystery 2-specific logic |
-| `CheatDetector` | Heuristic detection of client-observable signals |
-| `ServerScan` | Collection and presentation of client-side diagnostics |
-| `Respawn` | Respawn-related event handling |
-| `Hotkeys` | Keyboard shortcut handling |
-| `ChatSender` | Message sending through available chat mechanisms |
-| `EmotesSystem` | Emote and animation interface |
+| Component | Responsibility |
+| --- | --- |
+| `Runtime` | Runtime session/generation management and tracked-resource cleanup. |
+| `Environment` | Roblox service access and execution-capability checks. |
+| `Logger` / `Diagnostics` | Event logging, errors, snapshots and module diagnostics. |
+| `ResourceManager` / `Maid` | Resource registration and cleanup. |
+| `EventBus` / `StateStore` | Event communication, shared state and subscriptions. |
+| `RoleInspector` | Collection of role and relationship indicators. |
+| `Config` | Configuration values and initial states. |
+| `ModuleManager` | Module registration, dependency checks, initialization, start, stop, recovery and destruction. |
+| `Documentation` | Internal feature-description registry. |
 
-This table describes responsibilities visible in the source. It does not certify that every module will work in every Roblox session.
+The UI layer consists of `UI.Feedback` for notifications/visual feedback and `UI.MainMenu` for menu construction, sections, navigation and interface elements.
 
-### Declared module dependencies
+### Registered modules
 
-The module registry declares, among others, the following dependencies:
+`App.Bootstrap()` registers the following 23 modules. The descriptions summarize responsibilities indicated by their source implementation, not guaranteed runtime results.
 
-| Module | Declared dependencies |
-|---|---|
+| Module | Declared responsibility |
+| --- | --- |
+| CameraFOV | Camera field-of-view control |
+| Invisibility | Invisibility controls |
+| Aimbot | Target-locking module; availability is conditional |
+| WalkSpeed | Character walking-speed control |
+| Noclip | Character collision control |
+| ESP | Visual overlays for supported player and object information |
+| Flight | Aerial movement controls |
+| HeadTracking | Head-orientation tracking |
+| Stalk | Guided movement toward a target |
+| ClickTeleport | Point-and-click teleportation |
+| Follow | Player following |
+| Spectate | Camera-based observation |
+| PhysicsDiagnostics | Physics diagnostics |
+| Fling | Character physics interaction |
+| PlayerList | Player list and related controls |
+| Radar | Radar display |
+| MM2 | Murder Mystery 2-specific logic |
+| CheatDetector | Heuristic checks based on client-observable signals |
+| ServerScan | Client-side diagnostic collection and presentation |
+| Respawn | Respawn-related event handling |
+| Hotkeys | Keyboard shortcut handling |
+| ChatSender | Message sending through available chat mechanisms |
+| EmotesSystem | Emote and animation interface |
+
+### Declared dependencies
+
+| Module | Dependencies |
+| --- | --- |
 | `ClickTeleport` | `Stalk` |
 | `Fling` | `PhysicsDiagnostics` |
 | `PlayerList` | `ClickTeleport`, `Follow`, `Stalk`, `Spectate`, `PhysicsDiagnostics`, `Fling` |
 | `ServerScan` | `PhysicsDiagnostics`, `CheatDetector` |
-| `Hotkeys` | `ESP`, `Noclip`, `Invisibility`, `Flight`, `Radar`, `ClickTeleport` |
+| `Hotkeys` (required) | `ESP`, `Noclip`, `Invisibility`, `Flight`, `Radar`, `ClickTeleport` |
 | `Hotkeys` (optional) | `Aimbot` |
 
-The other modules do not declare inter-module dependencies in their `M.Register` calls. They may still require Roblox services, as specified in the source.
-
-## Shortcuts declared in the code
-
-The bindings below are defined in `Modules.Hotkeys`.
-
-| Key / input | Action assigned in the source |
-|---|---|
-| `F1` | Toggle ESP |
-| `F2` | Toggle Aimbot, if the module is available |
-| `F3` | Toggle Noclip through `ContextActionService` |
-| `F4` | Toggle Invisibility |
-| `F5` | Toggle Flight |
-| `F6` | Toggle Radar |
-| `F7` | Toggle Click-TP |
-| `F8` | Open / close the menu |
-| Right mouse button held | Aimbot hold state, if the module is available |
-| Left mouse button held | Click-TP hold state |
-
-The source explicitly states that `G` is not used as the invisibility shortcut. A binding being present in the source does not guarantee that it will be active when its module or a required service is unavailable.
-
-## Architecture
-
-### Core
-
-The Core components defined in the source include:
-
-| Component | Role visible in the code |
-|---|---|
-| `Runtime` | Session and runtime-generation management, plus cleanup of tracked resources |
-| `Environment` | Roblox service access and environment capability checks |
-| `Logger` | Event logging |
-| `Diagnostics` | System state, errors, snapshots and module diagnostics |
-| `ResourceManager` / `Maid` | Resource registration and cleanup |
-| `EventBus` | Event-based communication |
-| `StateStore` | Shared state and subscriptions |
-| `RoleInspector` | Collection of role and relationship indicators |
-| `Config` | Configuration values |
-| `ModuleManager` | Module registration, initialization, starting, stopping and destruction |
-| `Documentation` | Internal registry of feature descriptions and information |
-
-### UI
-
-Two main UI components are declared:
-
-- `UI.Feedback`: notifications and visual feedback.
-- `UI.MainMenu`: menu creation, sections, navigation and interface elements.
+Other modules do not declare inter-module dependencies in their `M.Register` calls, although they may require Roblox services listed in the source.
 
 ### Module lifecycle
 
@@ -209,234 +152,157 @@ GetStatus()
 GetDiagnostics()
 ```
 
-The manager distinguishes states including `UNINITIALIZED`, `INITIALIZED`, `RUNNING`, `STOPPED`, `FAULTED` and `DESTROYED`.
+The declared states are `UNINITIALIZED`, `INITIALIZED`, `RUNNING`, `STOPPED`, `FAULTED` and `DESTROYED`. Starting a stopped module re-runs initialization because its resource maid is cleaned on stop. The manager also checks dependencies and records failures; an individual module may therefore fail even if it is registered.
 
-### Initialization and teardown
+Application startup is handled by `App.Bootstrap()`: it begins a runtime session, initializes the environment and shared state, initializes UI, registers the modules and runs their initialization. `App.Destroy()` coordinates module shutdown, UI destruction, resource cleanup and runtime closure.
 
-Initialization is centralized in `App.Bootstrap()`. It starts a runtime session, initializes the environment, resets shared state, prepares the UI components, registers the modules and runs their initialization.
+## Keyboard shortcuts
 
-`App.Destroy()` coordinates module shutdown, menu and feedback destruction, cleanup of tracked subscriptions and resources, and closure of the runtime session.
+The following bindings are declared in `Modules.Hotkeys`:
 
-Cleanup is designed to be re-entrant/idempotent along the code paths provided for it. This does not mean every external side effect can necessarily be reversed.
+| Input | Declared action |
+| --- | --- |
+| `F1` | Toggle ESP. |
+| `F2` | Toggle Aimbot when its module is available. |
+| `F3` | Toggle Noclip through `ContextActionService`; requires the binding to be available. |
+| `F4` | Toggle Invisibility. |
+| `F5` | Toggle Flight. |
+| `F6` | Toggle Radar. |
+| `F7` | Toggle Click-TP. The handler is explicitly processed even when the input is marked as processed. |
+| `F8` | Open or close the menu. |
+| Right mouse button (hold) | Set Aimbot holding state when the module and its `SetHolding` method are available. |
+| Left mouse button (hold) | Begin Click-TP hold when the input is not already processed. |
 
-## Conditions and limitations
+F3 is bound with `ContextActionService`. Other keyboard handlers and mouse hold states depend on the Hotkeys module and required services being available. The Aimbot input is conditional on the module and its relevant methods being available.
 
-The following points are directly relevant when reading the source:
+## Limitations and compatibility
 
-- **Conditional initialization:** `App.Bootstrap()` returns `false` if a required environment component is unavailable or UI initialization fails.
-- **Dependencies:** the manager receives required services and inter-module dependencies. A module may therefore fail to initialize or start when a prerequisite is unavailable.
-- **Aimbot:** its shortcut and controls depend on module availability. The source provides an `UNAVAILABLE` visual state if the module is not registered.
-- **MM2:** the interface logic distinguishes the MM2 environment from non-MM2 sessions and exposes a round state that may remain unknown. Specific controls therefore depend on experience detection and the observed state.
-- **Synchronization:** some functions search for `RemoteEvent` instances with expected names or attributes. Their presence is not guaranteed by the client and does not prove that a compatible server-side handler exists.
-- **Execution environment:** the source checks for optional functions and capabilities associated with certain execution environments. Roblox does not guarantee their availability.
-- **EmotesSystem:** the source contains a `SafeLoad` mechanism that downloads and executes remote code using `game:HttpGet` and `loadstring`. Its outcome depends on network access, remote resource availability and execution capabilities.
-- **Server Scan:** reports are generated from information observable by the client. The source states that the server's internal logic and actual parameter validation are not accessible from this client.
-- **Runtime behavior:** the presence of a function, button or module in the file does not prove it will work in every experience or execution environment.
-
-## Repository structure
-
-The repository structure visible in the project is:
-
-```text
-NEXUM/
-├── README.md
-├── CHANGELOG.md
-├── docs/
-│   └── architecture.md
-└── src/
-    └── NEXUM.lua
-```
-
-The Lua file contains the main implementation. The other paths above are documentation files in the repository, not additional Lua modules.
+- **Conditional startup:** `App.Bootstrap()` returns `false` when the required local player/PlayerGui environment is unavailable or UI initialization fails.
+- **Module dependencies:** missing services, failed initialization or unavailable dependencies can prevent a module from starting. A registered module is not proof of successful operation.
+- **Aimbot availability:** the source includes a disabled/unavailable UI state when the module is not registered; its shortcut and right-mouse hold behavior are conditional.
+- **MM2 detection:** the source contains configured game/place identifiers and round-state logic. Detection and round state depend on the observed session and may not always be conclusive.
+- **Remote synchronization:** finding a `RemoteEvent` with an expected name or attribute does not prove that a compatible server-side handler exists or that the server accepts a request.
+- **Executor capabilities:** optional functions and capabilities are checked conditionally. Their availability is not guaranteed by Roblox or by every executor.
+- **External code loading:** `EmotesSystem` defines `SafeLoad`, which downloads remote Lua code using `game:HttpGet` and compiles/executes it with `loadstring`. This introduces network, remote-resource and execution-environment dependencies.
+- **Client-side scan:** Server Scan presents client-observable information only. It cannot establish the server's private implementation, internal state or authoritative validation.
+- **No universal compatibility claim:** the presence of a control or module in the source does not establish that it will work in every experience, session or executor.
 
 ## Security and authorized use
 
-NEXUM is an independent project and is not an official Roblox product.
+NEXUM is an independent project and is not an official Roblox product. Test it only in experiences you own or environments where you have explicit authorization. Do not use it to disrupt, target or disadvantage players in public experiences.
 
-The code includes character-control and interaction features. Use and test these features only in an experience you own or in an environment for which you have explicit authorization. Do not use them to disrupt, target or disadvantage players in public experiences.
-
-Client-side observations do not replace server-side validation. Security checks and permissions that must be authoritative need to be verified by the experience server.
-
----
-
-<div align="center">
-
-**NEXUM**  
-<sub>Documentation based on reading <code>src/NEXUM.lua</code>.</sub>
-
-<sub>Descriptions reflect what the code declares or attempts to do, not a certification of runtime behavior.</sub>
-
-</div>
+Client-side inspection is not server authority. Any security decision or permission that must be authoritative must be enforced and validated by the experience server.
 
 ---
 
 <a id="-français"></a>
 
-<div align="center">
-
-# 🇫🇷 NEXUM
-
-**DOCUMENTATION FRANÇAISE**
-
-</div>
-
-<div align="center">
-
-# NEXUM
-
-**CONTRÔLE DU JOUEUR · LUAU**
-
-**NEXUM** est un script LuaU monofichier qui regroupe des commandes de personnage, des outils visuels et des systèmes d'interaction pour Roblox. Il comprend notamment le vol, le réglage de la vitesse, l'invisibilité, le fling, la téléportation et les interactions de type stalk/troll, ainsi que l'ESP et des fonctionnalités propres à Murder Mystery 2 : indicateurs des rôles Murderer et Sheriff, détection du gun drop et récupération automatique du gun drop. Une option de traduction de l'anglais vers le français est également disponible.
-
-Ces fonctionnalités sont réunies dans une interface centralisée avec des raccourcis clavier, des diagnostics et un système de gestion des modules. Utilise et teste le script uniquement dans des expériences privées que tu possèdes ou dans des environnements pour lesquels tu disposes d'une autorisation explicite.
-
-<img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=for-the-badge&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/SOURCE-NEXUM.LUA-6D5BD0?style=for-the-badge" alt="Source principale">
-<img src="https://img.shields.io/badge/BUILD-1.0.0-5141A8?style=for-the-badge" alt="Identifiant de build">
-
-[Présentation](#présentation) · [Interface](#interface) · [Modules enregistrés](#modules-enregistrés) · [Architecture](#architecture) · [Raccourcis déclarés](#raccourcis-déclarés-dans-le-code) · [Conditions et limites](#conditions-et-limites)
-
-</div>
-
----
-
-## Chargement avec un executor externe
-
-Pour charger **NEXUM** dans une expérience Roblox, ouvre ton executor externe et exécute la commande Luau suivante :
-
-```lua
---[[
-    https://github.com/0culto-discord/NEXUM/blob/main/src/NEXUM.lua
-]]
-
-loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/NEXUM/refs/heads/main/src/NEXUM.lua"))()
-```
-
-Cette commande récupère le fichier `src/NEXUM.lua` depuis la branche `main`, puis l'exécute dans l'environnement de l'executor. Celui-ci doit prendre en charge `game:HttpGet` et `loadstring`. N'exécute le script que dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d'une autorisation explicite.
+# 🇫🇷 Français
 
 ## Présentation
 
-**NEXUM** est un projet LuaU dont le point d'entrée est le fichier [`src/NEXUM.lua`](src/NEXUM.lua).
+NEXUM est une application LuaU monofichier organisée autour d’un runtime central, d’une couche UI et de 23 modules enregistrés. Son point d’entrée est `src/NEXUM.lua`. Le code répartit les responsabilités entre les services Core, les composants UI et les modules fonctionnels enregistrés.
 
-Le fichier source organise l'application en trois ensembles :
+| Métadonnée | Valeur |
+|---|---|
+| Projet | NEXUM |
+| Source principale | `src/NEXUM.lua` |
+| Version de l’application | `1.0.0` |
+| Signature de build | `NEXUM_1_0_0_REF_02A470F` |
+| Langage | LuaU |
+| Modules enregistrés | 23 |
 
-- **Core** : accès à l'environnement, runtime, diagnostics, gestion des ressources, événements, état partagé, configuration et gestion des modules.
-- **UI** : système de feedback et menu principal.
-- **Modules** : composants enregistrés auprès du gestionnaire central.
+## Installation et chargement
 
-L'identifiant de build déclaré dans le code est `1.0.0`. Il s'agit de la valeur affectée à `App.Version`, et non d'une affirmation concernant une version publiée ou une compatibilité vérifiée.
+La source principale du dépôt est [`src/NEXUM.lua`](src/NEXUM.lua). Pour la récupérer depuis la branche `main`, l’environnement de l’executor doit prendre en charge `game:HttpGet` et `loadstring`.
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/NEXUM.lua"))()
+```
+
+Cette commande télécharge le fichier actuel depuis la branche `main` du dépôt et l’exécute dans l’environnement de l’executor. Utilise le script uniquement dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d’une autorisation explicite.
+
+<a id="interface-fr"></a>
 
 ## Interface
 
-Le menu principal enregistre six sections :
+L’interface enregistre six sections de navigation :
 
-| Identifiant interne | Libellé affiché | Constructeur UI |
-|---|---|---|
-| `general` | Général | `buildGeneralSection` |
-| `players` | Liste des joueurs | `buildPlayersSection` |
-| `mm2` | MM2 | `buildMM2Section` |
-| `server_scan` | Scan serveur | `buildServerScanSection` |
-| `commands` | Commandes | `buildCommandsSection` |
-| `chat` | Tchat | `buildChatSection` |
+| ID interne | Libellé affiché | Rôle |
+| --- | --- | --- |
+| `general` | Général | Commandes générales et paramètres |
+| `players` | Liste des joueurs | Liste des joueurs et vues associées |
+| `mm2` | MM2 | Commandes propres à Murder Mystery 2 |
+| `server_scan` | Scan serveur | Vues de diagnostics observables côté client |
+| `commands` | Commandes | Références des commandes et raccourcis |
+| `chat` | Tchat | Interface liée au tchat |
 
-Le menu intègre également une gestion dynamique de la transparence, une barre de titre et une navigation entre les sections. Le comportement effectif dépend de la bonne initialisation du menu et des services disponibles dans l'environnement d'exécution.
+Le menu comprend une navigation entre sections, une barre de titre et une gestion dynamique de la transparence. Son affichage effectif dépend de la réussite de l’initialisation UI et des services disponibles dans l’environnement d’exécution.
 
-## Modules enregistrés
+## Architecture et modules
 
-`App.Bootstrap()` enregistre les 23 modules suivants :
+### Architecture Core
 
-| Module | Responsabilité indiquée par son implémentation |
-|---|---|
-| `CameraFOV` | Gestion du champ de vision de la caméra |
-| `Invisibility` | Système d'invisibilité |
-| `Aimbot` | Système de verrouillage de cible |
-| `WalkSpeed` | Gestion de la vitesse de marche du personnage |
-| `Noclip` | Gestion des collisions du personnage |
-| `ESP` | Affichage visuel des informations prises en charge sur les joueurs et les objets |
-| `Flight` | Système de déplacement aérien |
-| `HeadTracking` | Suivi de l'orientation de la tête |
-| `Stalk` | Déplacement guidé vers une cible |
-| `ClickTeleport` | Téléportation par pointage et clic |
-| `Follow` | Suivi d'un joueur |
-| `Spectate` | Observation via la caméra |
-| `PhysicsDiagnostics` | Diagnostics liés à la physique |
-| `Fling` | Interaction physique avec un personnage |
-| `PlayerList` | Liste des joueurs et vues associées |
-| `Radar` | Affichage radar |
-| `MM2` | Logique propre à Murder Mystery 2 |
-| `CheatDetector` | Détection heuristique de signaux observables côté client |
-| `ServerScan` | Collecte et présentation de diagnostics côté client |
-| `Respawn` | Gestion des événements liés à la réapparition |
-| `Hotkeys` | Gestion des raccourcis clavier |
-| `ChatSender` | Envoi de messages via les mécanismes de chat disponibles |
-| `EmotesSystem` | Interface d'émotes et d'animations |
+| Composant | Responsabilité |
+| --- | --- |
+| `Runtime` | Gestion des sessions/générations d’exécution et nettoyage des ressources suivies. |
+| `Environment` | Accès aux services Roblox et vérification des capacités d’exécution. |
+| `Logger` / `Diagnostics` | Journalisation des événements, erreurs, instantanés et diagnostics des modules. |
+| `ResourceManager` / `Maid` | Enregistrement et nettoyage des ressources. |
+| `EventBus` / `StateStore` | Communication par événements, état partagé et abonnements. |
+| `RoleInspector` | Collecte d’indicateurs de rôles et de relations. |
+| `Config` | Valeurs de configuration et états initiaux. |
+| `ModuleManager` | Enregistrement, vérification des dépendances, initialisation, démarrage, arrêt, récupération et destruction des modules. |
+| `Documentation` | Registre interne des descriptions des fonctionnalités. |
 
-Ce tableau décrit les responsabilités visibles dans le code. Il ne certifie pas que chaque module fonctionnera dans toutes les sessions Roblox.
+La couche UI comprend `UI.Feedback` pour les notifications/retours visuels et `UI.MainMenu` pour la construction du menu, ses sections, sa navigation et ses éléments d’interface.
 
-### Dépendances entre modules déclarées
+### Modules enregistrés
 
-Le registre des modules déclare notamment les dépendances suivantes :
+`App.Bootstrap()` enregistre les 23 modules suivants. Les descriptions résument les responsabilités indiquées par le code source et ne garantissent pas leur résultat à l’exécution.
 
-| Module | Dépendances déclarées |
-|---|---|
+| Module | Responsabilité déclarée |
+| --- | --- |
+| CameraFOV | Réglage du champ de vision de la caméra |
+| Invisibility | Commandes d’invisibilité |
+| Aimbot | Module de verrouillage de cible, disponibilité conditionnelle |
+| WalkSpeed | Réglage de la vitesse de marche du personnage |
+| Noclip | Gestion des collisions du personnage |
+| ESP | Surcouches visuelles pour les informations prises en charge sur les joueurs et objets |
+| Flight | Commandes de déplacement aérien |
+| HeadTracking | Suivi de l’orientation de la tête |
+| Stalk | Déplacement guidé vers une cible |
+| ClickTeleport | Téléportation par pointage et clic |
+| Follow | Suivi d’un joueur |
+| Spectate | Observation par caméra |
+| PhysicsDiagnostics | Diagnostics liés à la physique |
+| Fling | Interaction physique avec un personnage |
+| PlayerList | Liste des joueurs et commandes associées |
+| Radar | Affichage radar |
+| MM2 | Logique propre à Murder Mystery 2 |
+| CheatDetector | Contrôles heuristiques fondés sur des signaux observables côté client |
+| ServerScan | Collecte et présentation de diagnostics côté client |
+| Respawn | Gestion des événements de réapparition |
+| Hotkeys | Gestion des raccourcis clavier |
+| ChatSender | Envoi de messages via les mécanismes de chat disponibles |
+| EmotesSystem | Interface des émotes et animations |
+
+### Dépendances déclarées
+
+| Module | Dépendances |
+| --- | --- |
 | `ClickTeleport` | `Stalk` |
 | `Fling` | `PhysicsDiagnostics` |
 | `PlayerList` | `ClickTeleport`, `Follow`, `Stalk`, `Spectate`, `PhysicsDiagnostics`, `Fling` |
 | `ServerScan` | `PhysicsDiagnostics`, `CheatDetector` |
-| `Hotkeys` | `ESP`, `Noclip`, `Invisibility`, `Flight`, `Radar`, `ClickTeleport` |
+| `Hotkeys` (obligatoires) | `ESP`, `Noclip`, `Invisibility`, `Flight`, `Radar`, `ClickTeleport` |
 | `Hotkeys` (optionnelle) | `Aimbot` |
 
-Les autres modules ne déclarent pas de dépendance intermodule dans leurs appels à `M.Register`. Ils peuvent néanmoins nécessiter des services Roblox, comme indiqué dans le code source.
-
-## Raccourcis déclarés dans le code
-
-Les liaisons ci-dessous sont définies dans `Modules.Hotkeys`.
-
-| Touche / entrée | Action associée dans le code |
-|---|---|
-| `F1` | Activer / désactiver l'ESP |
-| `F2` | Activer / désactiver l'Aimbot, si le module est disponible |
-| `F3` | Activer / désactiver le Noclip via `ContextActionService` |
-| `F4` | Activer / désactiver l'invisibilité |
-| `F5` | Activer / désactiver le vol |
-| `F6` | Activer / désactiver le radar |
-| `F7` | Activer / désactiver Click-TP |
-| `F8` | Ouvrir / fermer le menu |
-| Clic droit maintenu | État de maintien de l'Aimbot, si le module est disponible |
-| Clic gauche maintenu | État de maintien de Click-TP |
-
-Le code précise explicitement que la touche `G` n'est pas utilisée comme raccourci d'invisibilité. La présence d'une liaison dans le code ne garantit pas son activation si le module ou un service requis est indisponible.
-
-## Architecture
-
-### Core
-
-Les composants Core définis dans le code source comprennent :
-
-| Composant | Rôle visible dans le code |
-|---|---|
-| `Runtime` | Gestion des sessions et générations d'exécution, ainsi que nettoyage des ressources suivies |
-| `Environment` | Accès aux services Roblox et détection des capacités de l'environnement |
-| `Logger` | Journalisation des événements |
-| `Diagnostics` | État du système, erreurs, instantanés et diagnostics des modules |
-| `ResourceManager` / `Maid` | Enregistrement et nettoyage des ressources |
-| `EventBus` | Communication par événements |
-| `StateStore` | État partagé et abonnements |
-| `RoleInspector` | Collecte d'indicateurs de rôles et de relations |
-| `Config` | Valeurs de configuration |
-| `ModuleManager` | Enregistrement, initialisation, démarrage, arrêt et destruction des modules |
-| `Documentation` | Registre interne des descriptions et informations sur les fonctionnalités |
-
-### UI
-
-Deux composants UI principaux sont déclarés :
-
-- `UI.Feedback` : notifications et retours visuels.
-- `UI.MainMenu` : création du menu, sections, navigation et éléments d'interface.
+Les autres modules ne déclarent pas de dépendance intermodule dans leurs appels à `M.Register`, mais peuvent nécessiter des services Roblox précisés dans le code source.
 
 ### Cycle de vie des modules
 
-Le gestionnaire prend en charge les méthodes suivantes lorsqu'un module les implémente :
+Le gestionnaire prend en charge les méthodes suivantes lorsqu’un module les implémente :
 
 ```lua
 Init(ctx)
@@ -448,62 +314,51 @@ GetStatus()
 GetDiagnostics()
 ```
 
-Le gestionnaire distingue notamment les états `UNINITIALIZED`, `INITIALIZED`, `RUNNING`, `STOPPED`, `FAULTED` et `DESTROYED`.
+Les états déclarés sont `UNINITIALIZED`, `INITIALIZED`, `RUNNING`, `STOPPED`, `FAULTED` et `DESTROYED`. Le démarrage d’un module arrêté relance son initialisation, car son maid de ressources est nettoyé à l’arrêt. Le gestionnaire vérifie également les dépendances et enregistre les échecs : l’enregistrement d’un module ne garantit donc pas son démarrage.
 
-### Initialisation et nettoyage
+Le démarrage de l’application est géré par `App.Bootstrap()` : la fonction ouvre une session runtime, initialise l’environnement et l’état partagé, initialise l’interface, enregistre les modules et lance leur initialisation. `App.Destroy()` coordonne l’arrêt des modules, la destruction de l’interface, le nettoyage des ressources et la fermeture du runtime.
 
-L'initialisation est centralisée dans `App.Bootstrap()`. Cette fonction démarre une session runtime, initialise l'environnement, réinitialise l'état partagé, prépare les composants UI, enregistre les modules et lance leur initialisation.
+## Raccourcis clavier
 
-`App.Destroy()` coordonne l'arrêt des modules, la destruction du menu et du système de feedback, le nettoyage des abonnements et ressources suivis, ainsi que la fermeture de la session runtime.
+Les liaisons suivantes sont déclarées dans `Modules.Hotkeys` :
 
-Le nettoyage est conçu pour être réentrant/idempotent dans les chemins prévus par le code. Cela ne signifie pas que chaque effet externe peut nécessairement être annulé.
+| Entrée | Action déclarée |
+| --- | --- |
+| `F1` | Activer/désactiver l’ESP. |
+| `F2` | Activer/désactiver l’Aimbot si son module est disponible. |
+| `F3` | Activer/désactiver le Noclip via `ContextActionService` ; dépend de la disponibilité de la liaison. |
+| `F4` | Activer/désactiver l’invisibilité. |
+| `F5` | Activer/désactiver le vol. |
+| `F6` | Activer/désactiver le radar. |
+| `F7` | Activer/désactiver Click-TP. Le gestionnaire traite explicitement cette touche même lorsque l’entrée est marquée comme déjà traitée. |
+| `F8` | Ouvrir ou fermer le menu. |
+| Clic droit (maintenu) | Définir l’état de maintien de l’Aimbot lorsque le module et sa méthode `SetHolding` sont disponibles. |
+| Clic gauche (maintenu) | Démarrer le maintien de Click-TP lorsque l’entrée n’est pas déjà traitée. |
 
-## Conditions et limites
+F3 est lié via `ContextActionService`. Les autres gestionnaires clavier et états de maintien de la souris dépendent de la disponibilité du module Hotkeys et des services requis. Les entrées Aimbot sont conditionnées par la disponibilité du module et de ses méthodes correspondantes.
 
-Les points suivants sont directement pertinents à la lecture du code :
+## Limites et compatibilité
 
-- **Initialisation conditionnelle :** `App.Bootstrap()` renvoie `false` si un élément requis de l'environnement est indisponible ou si l'initialisation de l'interface échoue.
-- **Dépendances :** le gestionnaire reçoit des services requis et des dépendances intermodules. Un module peut donc ne pas s'initialiser ou démarrer si un prérequis est indisponible.
-- **Aimbot :** son raccourci et ses contrôles dépendent de la disponibilité du module. Le code prévoit un état visuel `INDISPONIBLE` si le module n'est pas enregistré.
-- **MM2 :** la logique de l'interface distingue l'environnement MM2 des sessions hors MM2 et expose un état de manche qui peut rester inconnu. Les contrôles spécifiques dépendent donc de la détection de l'expérience et de l'état observé.
-- **Synchronisation :** certaines fonctions recherchent des instances `RemoteEvent` portant des noms ou attributs attendus. Leur présence n'est pas garantie par le client et ne prouve pas qu'un gestionnaire côté serveur compatible existe.
-- **Environnement d'exécution :** le code vérifie la présence de fonctions et capacités facultatives propres à certains environnements d'exécution. Roblox ne garantit pas leur disponibilité.
-- **EmotesSystem :** le code contient un mécanisme `SafeLoad` qui télécharge et exécute du code distant avec `game:HttpGet` et `loadstring`. Le résultat dépend de l'accès réseau, de la disponibilité des ressources distantes et des capacités d'exécution.
-- **Scan serveur :** les rapports sont générés à partir d'informations observables côté client. Le code précise que la logique interne du serveur et la validation réelle de ses paramètres ne sont pas accessibles depuis ce client.
-- **Comportement à l'exécution :** la présence d'une fonction, d'un bouton ou d'un module dans le fichier ne prouve pas son bon fonctionnement dans toutes les expériences ou tous les environnements d'exécution.
-
-## Organisation du dépôt
-
-La structure visible du dépôt est la suivante :
-
-```text
-NEXUM/
-├── README.md
-├── CHANGELOG.md
-├── docs/
-│   └── architecture.md
-└── src/
-    └── NEXUM.lua
-```
-
-Le fichier Lua contient l'implémentation principale. Les autres chemins indiqués ci-dessus sont des fichiers de documentation du dépôt, et non des modules Lua supplémentaires.
+- **Démarrage conditionnel :** `App.Bootstrap()` renvoie `false` lorsque l’environnement requis `LocalPlayer/PlayerGui` est indisponible ou que l’initialisation de l’interface échoue.
+- **Dépendances des modules :** un service manquant, un échec d’initialisation ou une dépendance indisponible peut empêcher un module de démarrer. L’enregistrement d’un module ne prouve pas qu’il fonctionne.
+- **Disponibilité de l’Aimbot :** le code prévoit un état UI désactivé/indisponible lorsque le module n’est pas enregistré ; son raccourci et le maintien du clic droit sont conditionnels.
+- **Détection MM2 :** le code contient des identifiants de jeux/places configurés et une logique d’état de manche. La détection et cet état dépendent de la session observée et peuvent rester incertains.
+- **Synchronisation distante :** trouver un `RemoteEvent` portant un nom ou un attribut attendu ne prouve pas qu’un gestionnaire serveur compatible existe ni que le serveur accepte une requête.
+- **Capacités de l’executor :** certaines fonctions et capacités facultatives sont vérifiées de manière conditionnelle. Roblox et les executors ne garantissent pas leur disponibilité.
+- **Chargement de code externe :** `EmotesSystem` définit `SafeLoad`, qui télécharge du code Lua distant avec `game:HttpGet`, puis le compile/l’exécute avec `loadstring`. Son fonctionnement dépend donc du réseau, de la disponibilité de la ressource distante et de l’environnement d’exécution.
+- **Scan côté client :** Server Scan ne présente que des informations observables côté client. Il ne permet pas d’établir l’implémentation privée, l’état interne ou la validation faisant autorité côté serveur.
+- **Aucune compatibilité universelle garantie :** la présence d’un contrôle ou d’un module dans le code ne démontre pas son fonctionnement dans chaque expérience, session ou executor.
 
 ## Sécurité et utilisation autorisée
 
-NEXUM est un projet indépendant et n'est pas un produit officiel de Roblox.
+NEXUM est un projet indépendant et n’est pas un produit officiel de Roblox. Teste-le uniquement dans des expériences que tu possèdes ou des environnements pour lesquels tu disposes d’une autorisation explicite. Ne l’utilise pas pour perturber, cibler ou désavantager des joueurs dans des expériences publiques.
 
-Le code comprend des fonctionnalités de contrôle et d'interaction avec des personnages. Utilise et teste ces fonctionnalités uniquement dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d'une autorisation explicite. Ne les utilise pas pour perturber, cibler ou désavantager des joueurs dans des expériences publiques.
-
-Les observations côté client ne remplacent pas la validation côté serveur. Les contrôles de sécurité et les permissions qui doivent faire autorité doivent être vérifiés par le serveur de l'expérience.
+Une inspection côté client ne fait pas autorité sur le serveur. Toute décision de sécurité ou permission devant faire autorité doit être appliquée et validée par le serveur de l’expérience.
 
 ---
 
 <div align="center">
 
-**NEXUM**  
-<sub>Documentation établie à partir de la lecture de <code>src/NEXUM.lua</code>.</sub>
-
-<sub>Les descriptions indiquent ce que le code déclare ou tente de réaliser, et ne constituent pas une certification du comportement à l'exécution.</sub>
+**NEXUM** · LuaU · Version 1.0.0
 
 </div>
-
