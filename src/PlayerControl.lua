@@ -4720,8 +4720,8 @@ UI.MainMenu = (function()
         walkHint.ZIndex = 7
         walkHint.Parent = walkCard
 
-        -- Colonne droite (1/2) : Modules système (Y: 22 -> 428)
-        local systemsCard = createCard(container, "SystemsCard", UDim2.fromOffset(rightX, 22), UDim2.fromOffset(rightW, 406), C.SURFACE)
+        -- Colonne droite (1/2) : Modules système (Y: 22 -> 486)
+        local systemsCard = createCard(container, "SystemsCard", UDim2.fromOffset(rightX, 22), UDim2.fromOffset(rightW, 464), C.SURFACE)
 
         local sysTitle = Instance.new("TextLabel")
         sysTitle.Position = UDim2.fromOffset(16, 14)
@@ -4812,6 +4812,55 @@ UI.MainMenu = (function()
             systemsCard, "ClickTeleportToggle", "CLIC-TP : OFF",
             UDim2.fromOffset(16, 338), UDim2.fromOffset(btnW, 52), "F7"
         )
+
+        -- Sélecteur de mode KILL : CONTINU (salve jusqu'à envol ou re-appui)
+        -- ou SNIPER (une frappe d'une frame, retour immédiat).
+        local flingModeCaption = Instance.new("TextLabel")
+        flingModeCaption.Name = "FlingModeCaption"
+        flingModeCaption.Position = UDim2.fromOffset(16, 398)
+        flingModeCaption.Size = UDim2.fromOffset(rightW - 32, 14)
+        flingModeCaption.BackgroundTransparency = 1
+        flingModeCaption.Text = "MODE KILL : FLING"
+        flingModeCaption.TextColor3 = C.MUTED_DIM
+        flingModeCaption.Font = Enum.Font.GothamBold
+        flingModeCaption.TextSize = 11
+        flingModeCaption.TextXAlignment = Enum.TextXAlignment.Left
+        flingModeCaption.ZIndex = 7
+        flingModeCaption.Parent = systemsCard
+
+        local flingModeBtnW = math.floor((btnW - 6) / 2)
+        local flingContinuousButton, flingContinuousStroke = createButton(
+            systemsCard,
+            "FlingModeContinuousBtn",
+            "CONTINU",
+            UDim2.fromOffset(16, 416),
+            UDim2.fromOffset(flingModeBtnW, 32),
+            C.DEEP_VIOLET,
+            5
+        )
+        local flingSniperButton, flingSniperStroke = createButton(
+            systemsCard,
+            "FlingModeSniperBtn",
+            "SNIPER",
+            UDim2.fromOffset(16 + flingModeBtnW + 6, 416),
+            UDim2.fromOffset(flingModeBtnW, 32),
+            C.BUTTON,
+            5
+        )
+        for _, modeButton in ipairs({ flingContinuousButton, flingSniperButton }) do
+            modeButton.TextSize = 12
+            modeButton.Font = Enum.Font.GothamBold
+        end
+        flingSniperStroke:SetAttribute("HoverPrevTrans", 0.30)
+        flingSniperStroke.Transparency = 0.30
+        flingContinuousStroke:SetAttribute("HoverPrevTrans", 0.10)
+        flingContinuousStroke.Transparency = 0.10
+
+        elements.flingModeCaption = flingModeCaption
+        elements.flingContinuousButton = flingContinuousButton
+        elements.flingContinuousStroke = flingContinuousStroke
+        elements.flingSniperButton = flingSniperButton
+        elements.flingSniperStroke = flingSniperStroke
 
         elements.fovValueLabel = fovValueLabel
         elements.fovSlider = fovSlider
@@ -4977,7 +5026,7 @@ UI.MainMenu = (function()
         legend.Position = UDim2.fromOffset(18, 64)
         legend.Size = UDim2.fromOffset(767, 16)
         legend.BackgroundTransparency = 1
-        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = fling continu, re-appui = arrêt  ·  Miniatures toujours en 1re pers."
+        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = fling continu (re-appui = arrêt) ou sniper  ·  Miniatures toujours en 1re pers."
         legend.TextColor3 = C.MUTED_DIM
         legend.Font = Enum.Font.Gotham
         legend.TextSize = 11
@@ -14919,9 +14968,15 @@ Modules.Fling = (function()
     local hasSavedFPDH = false
     local savedFPDH = nil
     local savedOriginCFrame = nil
-    -- FLING : une seule methode, balayage multi-directionnel pilote par la
-    -- PREDICTION. Chaque frappe vise la position FUTURE de la cible (latence
-    -- mesuree + une frame + marge) et une avance differente par passe.
+    -- MODE DE FLING.
+    -- "continuous" : une salve sans plafond, poursuivie jusqu'a l'envol de la
+    --                cible ou jusqu'au re-appui sur KILL.
+    -- "sniper"     : une seule frappe, une frame de contact, retour immediat
+    --                sur oldPos. Chaque appui refait un tir unique.
+    local flingMode = "continuous"
+    -- FLING CONTINU : balayage multi-directionnel pilote par la PREDICTION.
+    -- Chaque frappe vise la position FUTURE de la cible (latence mesuree +
+    -- une frame + marge) et une avance differente par passe.
     --
     -- Marge manuelle ajoutee a l'avance calculee (secondes). Le gros de
     -- l'avance vient de la LATENCE mesuree + du tracker de mouvement.
@@ -14934,6 +14989,12 @@ Modules.Fling = (function()
     local FLING_MOTION_WINDOW = 0.28 -- fenetre d'historique (secondes)
     local FLING_MOTION_SAMPLES = 12
     local FLING_SAMPLE_MIN_DT = 0.005
+    -- INTERCEPTION : studs d'avance le long de la course pour poser le contact
+    -- DEVANT la cible (elle vient a notre rencontre au lieu de fuir).
+    local FLING_INTERCEPT_REACH = 1.2
+    -- SNIPER : duree du contact en frames. 1 frame ~ 16 ms, c'est le minimum
+    -- replicable ; en dessous, le serveur ne voit rien passer.
+    local FLING_SNIPER_CONTACT_FRAMES = 1
 
 
     local function restoreFPDH()
@@ -15117,7 +15178,8 @@ Modules.Fling = (function()
         return false
     end
 
-    function Mod.StartFling(targetPlayer)
+    function Mod.StartFling(targetPlayer, modeOverride)
+        local runMode = (modeOverride == "sniper") and "sniper" or "continuous"
         local Players = ctx.Services.Players
         local Workspace = ctx.Services.Workspace
         local lp = ctx.Env.LocalPlayer
@@ -15482,6 +15544,20 @@ Modules.Fling = (function()
             end
 
             local aim = targetRoot.Position + lead
+
+            -- 3) INTERCEPTION : la cible bouge, on ne la poursuit pas. On pose
+            -- le contact DEVANT elle, a contre-sens de sa course, pour qu'elle
+            -- vienne a notre rencontre pendant la frappe. Sans ce biais, on
+            -- vise son point d'arrivee exact et on a l'impression de courir
+            -- derriere elle.
+            if vel.Magnitude >= 2 then
+                local course = Vector3.new(vel.X, 0, vel.Z)
+                if course.Magnitude > 0.05 then
+                    local reach = FLING_INTERCEPT_REACH * math.clamp(vel.Magnitude / 16, 0.5, 1)
+                    aim = aim + course.Unit * reach
+                end
+            end
+
             if basePart and basePart ~= targetRoot and basePart.Parent then
                 -- decalage basePart<->root relu maintenant (la cible tourne).
                 aim = aim + (basePart.Position - targetRoot.Position)
@@ -15548,10 +15624,34 @@ Modules.Fling = (function()
             { off = CFrame.new(0, -0.5, -2.5),     spin = -135 },
         }
 
+        -- Base de rotation alignee sur la COURSE de la cible. Les decalages de
+        -- FLING_POSES deviennent avant / arriere / gauche / droite PAR RAPPORT
+        -- A SA COURSE, et le corps regarde la cible qui arrive (LookVector a
+        -- contre-sens de sa vitesse). Le contact se fait donc de face.
+        local function targetCourseFrame()
+            local vel = estimateTargetVelocity()
+            local dir = Vector3.new(vel.X, 0, vel.Z)
+            if dir.Magnitude < 0.05 then
+                local orient = estimateTargetOrientation()
+                if orient then dir = Vector3.new(orient.X, 0, orient.Z) end
+            end
+            if dir.Magnitude < 0.05 then return nil end
+            dir = dir.Unit
+
+            if math.abs(dir.Y) > 0.999 then return nil end
+
+            local ok, basis = pcall(function()
+                return CFrame.lookAt(Vector3.zero, -dir)
+            end)
+            if not ok or not basis then return nil end
+            return basis
+        end
+
         -- Une frappe : position PREDITE + decalage, impulsion, contact tenu
         -- juste assez pour etre replique, puis retour oldPos. Renvoie la
         -- distance entre la visee et la cible au moment de la frappe.
-        local function flingStrike(basePart, pose, extraLead)
+        -- contactFrames permet au sniper de ne tenir qu'une frame.
+        local function flingStrike(basePart, pose, extraLead, contactFrames)
             if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
             if not root or not root.Parent or not basePart or not basePart.Parent then return nil end
             if not oldPos then return nil end
@@ -15568,15 +15668,30 @@ Modules.Fling = (function()
                 if okD then dist = d end
             end
 
-            setCFrame(CFrame.new(aimPos) * pose.off * CFrame.Angles(math.rad(pose.spin), 0, 0))
+            local basis = targetCourseFrame()
+            local strikeCf = CFrame.new(aimPos)
+            if basis then strikeCf = strikeCf * basis end
+            setCFrame(strikeCf * pose.off * CFrame.Angles(math.rad(pose.spin), 0, 0))
 
+            -- Impulsion horizontale : a l'oppose de notre corps, donc dans le
+            -- sens du decalage choisi. Les 6 poses donnent 6 directions
+            -- differentes. Le vertical reste tres largement dominant.
             local impulse = Vector3.new(9e7, 9e8, 9e7)
+            if targetRoot and targetRoot.Parent and root and root.Parent then
+                local delta = targetRoot.Position - root.Position
+                delta = Vector3.new(delta.X, 0, delta.Z)
+                if delta.Magnitude > 0.05 then
+                    impulse = delta.Unit * 9e7 + Vector3.new(0, 9e8, 0)
+                end
+            end
+
             pcall(function() root.AssemblyLinearVelocity = impulse end)
             pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
             pcall(function() root.Velocity = impulse end)
             pcall(function() root.RotVelocity = Vector3.new(9e8, 9e8, 9e8) end)
 
-            for _ = 1, FLING_STRIKE_FRAMES do
+            local holdFrames = math.clamp(math.floor(tonumber(contactFrames) or FLING_STRIKE_FRAMES), 1, 4)
+            for _ = 1, holdFrames do
                 task.wait()
                 if flingStopRequested then break end
             end
@@ -15673,6 +15788,29 @@ Modules.Fling = (function()
                 launched and "cible envoyee dans le vide" or "cible non projetee"))
         end
 
+        -- SNIPER : un seul impact. Le corps est pose sur la trajectoire predite,
+        -- face a la cible, avec UNE frame de contact (~16 ms) puis il revient
+        -- sur oldPos. Aucune boucle, aucune insistance : ni vu ni connu.
+        local function runSniperSequence(basePart)
+            local startedAt = os.clock()
+            -- Pre-roll court : deux echantillons suffisent pour une frappe unique.
+            primeTargetMotion(2)
+            local startSpeed = targetVelocityVector().Magnitude
+
+            -- Pose de face : (0, 0.5, 2.5) place le corps devant la cible dans
+            -- sa course, legerement au-dessus du centre de contact.
+            local pose = FLING_POSES[5]
+            local dist = flingStrike(basePart, pose, 0, FLING_SNIPER_CONTACT_FRAMES)
+            local launched = targetLaunched(targetRoot, targetHumanoid)
+            local elapsedMs = (os.clock() - startedAt) * 1000
+
+            ctx.Diag.Info("Fling", "SNIPER_SHOT", string.format(
+                "[FLING-SNIPER] tir unique · %.0f ms · vitesse cible %.0f · visee %s · %s",
+                elapsedMs, startSpeed,
+                dist and string.format("%.1f studs", dist) or "non mesuree",
+                launched and "cible envoyee dans le vide" or "cible non projetee"))
+        end
+
         flingThread = Core.Runtime.Spawn(function()
             if Workspace and ctx.Env.Capabilities.Optional.FallenPartsDestroyHeight then
                 local okFpdh, previousFPDH = pcall(function()
@@ -15695,7 +15833,11 @@ Modules.Fling = (function()
 
             if basePart then
                 ctx.Diag.Warn("Fling", "MOVEMENT_STARTED", "[OBJECTIF1] séquence de mouvement lancée, basePart=" .. tostring(basePart.Name) .. " cible=" .. tostring(targetPlayer.Name))
-                ctx.Diag.SafeCall("Fling", "SEQUENCE", runFlingSequence, basePart)
+                if runMode == "sniper" then
+                    ctx.Diag.SafeCall("Fling", "SNIPER", runSniperSequence, basePart)
+                else
+                    ctx.Diag.SafeCall("Fling", "SEQUENCE", runFlingSequence, basePart)
+                end
             else
                 ctx.Diag.Warn("Fling", "MOVEMENT_SKIPPED", "[OBJECTIF1] aucune basePart cible -> geste non lancé")
             end
@@ -15724,12 +15866,75 @@ Modules.Fling = (function()
         end)
     end
 
-    -- UN APPUI = SALVE COMPLETE. Aucun second clic n'arrete le tir : la salve
-    -- se termine d'elle-meme quand la cible est projetee, quand elle disparait,
-    -- quand le joueur meurt, ou apres le budget de temps. Re-appuyer pendant
-    -- une salve sur la MEME cible ne fait rien (sinon on relancerait la
-    -- sequence et on depenserait le budget pour rien).
+    -- ==================================================================
+    -- MODE : CONTINU ou SNIPER
+    -- ==================================================================
+    local function styleFlingModeButton(button, stroke, active)
+        if not button then return end
+        local C = ctx and ctx.Config and ctx.Config.UI and ctx.Config.UI.Colors
+        if not C then return end
+        local baseColor = active and C.DEEP_VIOLET or C.BUTTON
+        button.BackgroundColor3 = baseColor
+        button:SetAttribute("BaseColor", baseColor)
+        button.TextColor3 = active and C.WHITE or C.MUTED
+        if stroke then
+            local baseTrans = active and 0.10 or 0.30
+            stroke.Color = active and C.ELECTRIC_VIOLET or C.BORDER
+            stroke.Transparency = baseTrans
+            stroke:SetAttribute("BaseStrokeTrans", baseTrans)
+            stroke:SetAttribute("HoverPrevTrans", baseTrans)
+        end
+    end
+
+    local function syncFlingModeButtons()
+        local el = UI and UI.MainMenu and UI.MainMenu.GetElements and UI.MainMenu.GetElements()
+        if not el then return end
+        local isSniper = flingMode == "sniper"
+        styleFlingModeButton(el.flingContinuousButton, el.flingContinuousStroke, not isSniper)
+        styleFlingModeButton(el.flingSniperButton, el.flingSniperStroke, isSniper)
+        if el.flingModeCaption then
+            el.flingModeCaption.Text = isSniper and "MODE KILL : FLING SNIPER" or "MODE KILL : FLING CONTINU"
+        end
+    end
+
+    function Mod.SetMode(mode)
+        flingMode = (mode == "sniper") and "sniper" or "continuous"
+        if ctx then ctx.State.Set("flingMode", flingMode) end
+        syncFlingModeButtons()
+        if UI and UI.Feedback and UI.Feedback.CyberFeedback then
+            if flingMode == "sniper" then
+                UI.Feedback.CyberFeedback("targetAction", "MODE SNIPER · 1 FRAPPE", Color3.fromRGB(120, 200, 255), 0.16)
+            else
+                UI.Feedback.CyberFeedback("targetAction", "MODE CONTINU · JUSQU'À ENVOL", Color3.fromRGB(255, 75, 100), 0.16)
+            end
+        end
+        return flingMode
+    end
+
+    function Mod.GetMode()
+        return flingMode
+    end
+
+    function Mod.ToggleMode()
+        return Mod.SetMode(flingMode == "sniper" and "continuous" or "sniper")
+    end
+
+    -- CONTINU : un appui lance la salve, un re-appui sur la MEME cible l'arrete
+    -- et ramene a oldPos. Elle s'arrete aussi d'elle-meme sur envol.
+    -- SNIPER : chaque appui est un tir unique (une frame de contact).
     function Mod.Toggle(targetPlayer)
+        if flingMode == "sniper" then
+            -- Une salve continue peut tourner : on la coupe avant le tir unique.
+            if ctx.State.Get("flingActiveTarget") ~= nil then
+                Mod.Stop()
+                task.wait(0.05)
+                if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
+            end
+            UI.Feedback.CyberFeedback("targetAction", "SNIPER : " .. targetPlayer.DisplayName, Color3.fromRGB(120, 200, 255), 0.18)
+            Mod.StartFling(targetPlayer, "sniper")
+            return
+        end
+
         local activeTarget = ctx.State.Get("flingActiveTarget")
         if activeTarget == targetPlayer then
             -- RE-APPUI sur la meme cible = ARRET IMMEDIAT + retour a oldPos.
@@ -15766,6 +15971,20 @@ Modules.Fling = (function()
                 Mod.Stop()
             end
         end), "BusPlayerRemoving")
+
+        -- Sélecteur de mode KILL (carte MODULES SYSTÈME).
+        local el = UI.MainMenu.GetElements()
+        if el.flingContinuousButton then
+            ctx.Diag.SafeConnect(ctx.Maid, el.flingContinuousButton.MouseButton1Click, "Fling", "ModeContinuousClick", function()
+                Mod.SetMode("continuous")
+            end)
+        end
+        if el.flingSniperButton then
+            ctx.Diag.SafeConnect(ctx.Maid, el.flingSniperButton.MouseButton1Click, "Fling", "ModeSniperClick", function()
+                Mod.SetMode("sniper")
+            end)
+        end
+        syncFlingModeButtons()
         return true
     end
 
@@ -15786,6 +16005,7 @@ Modules.Fling = (function()
             active = t ~= nil,
             target = t and t.Name or nil,
             stopRequested = flingStopRequested,
+            mode = flingMode,
         }
     end
 
