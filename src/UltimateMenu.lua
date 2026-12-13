@@ -37,8 +37,8 @@
 -- ============================================================================
 
 local App = {
-    Version = "3.4.0-surveillance-v8",
-    BuildSignature = "PC_3_4_0_SURVEILLANCE_V8",
+    Version = "f643f5a",
+    BuildSignature = "ULTIMATE_MENU_F643F5A",
     RuntimeKey = "__PLAYER_CONTROL_RUNTIME_V3",
     LegacyRuntimeKeys = {
         "__PLAYER_CONTROL_RUNTIME_V3",
