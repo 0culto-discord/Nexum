@@ -2,6 +2,18 @@
 
 All notable project changes are recorded here.
 
+## 2026-12-13 — Construction 3.6.0 (refonte architecturale Phase 3/4)
+
+- `Core.ModuleManager` : contrat tracé à l'enregistrement (`meta.contract`),
+  lectures `GetMeta`/`GetContract`/`GetDiagnostics`, `ctx.GetModuleContract`.
+- `Core.Config.Validate()` (non bloquante) appelée au Boot ; `Core.EventBus`
+  anti-doublon + `UnsubscribeModule` + `GetDiagnostics`.
+- `UI.MainMenu` n'accède plus aux modules que via `ModuleManager.GetModule`.
+- Documentation : `docs/architecture.md` (cartographie, contrat module,
+  checklist d'extension). Banc : `tools/test-refonte.sh` (18 vérifications).
+- Aucune fonctionnalité supprimée ; 23 modules, 6 sections, F1–F8 inchangés.
+
+
 ## 2026-12-13
 
 ### NEXUM identity and versioning
