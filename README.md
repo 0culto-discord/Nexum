@@ -4,6 +4,51 @@
 
 **PLAYER CONTROL · LUAU**
 
+[🇬🇧 English documentation](#-english) · [🇫🇷 Documentation française](#-français)
+
+</div>
+
+---
+
+## Table of contents / Sommaire
+
+- [🇬🇧 English](#-english)
+  - [Overview](#overview)
+  - [Loading with an external executor](#loading-with-an-external-executor)
+  - [Interface](#interface)
+  - [Registered modules](#registered-modules)
+  - [Architecture](#architecture)
+  - [Shortcuts](#shortcuts-declared-in-the-code)
+  - [Conditions and limitations](#conditions-and-limitations)
+  - [Security and authorized use](#security-and-authorized-use)
+- [🇫🇷 Français](#-français)
+  - [Présentation](#présentation)
+  - [Chargement avec un executor externe](#chargement-avec-un-executor-externe)
+  - [Interface](#interface-1)
+  - [Modules enregistrés](#modules-enregistrés)
+  - [Architecture](#architecture-1)
+  - [Raccourcis](#raccourcis-déclarés-dans-le-code)
+  - [Conditions et limites](#conditions-et-limites)
+  - [Sécurité et utilisation autorisée](#sécurité-et-utilisation-autorisée)
+
+---
+
+<a id="-english"></a>
+
+<div align="center">
+
+# 🇬🇧 ULTIMATE MENU
+
+**ENGLISH DOCUMENTATION**
+
+</div>
+
+<div align="center">
+
+# ULTIMATE MENU
+
+**PLAYER CONTROL · LUAU**
+
 **UltimateMenu** is a single-file LuaU script that brings together character controls, visual tools and interaction systems for Roblox. Its feature set includes flight, movement speed, invisibility, fling, teleportation and stalk, alongside ESP and Murder Mystery 2-specific features such as Murderer and Sheriff role indicators, gun-drop detection and automatic gun-drop pickup. An English-to-French translation option is also available.
 
 These features are presented through a centralized interface with keyboard shortcuts, diagnostics and a module management system. Use and test the script only in private experiences you own or in environments where you have explicit authorization.
@@ -226,6 +271,16 @@ Client-side observations do not replace server-side validation. Security checks 
 </div>
 
 ---
+
+<a id="-français"></a>
+
+<div align="center">
+
+# 🇫🇷 ULTIMATE MENU
+
+**DOCUMENTATION FRANÇAISE**
+
+</div>
 
 <div align="center">
 
@@ -453,3 +508,4 @@ Les observations côté client ne remplacent pas la validation côté serveur. L
 <sub>Les descriptions indiquent ce que le code déclare ou tente de réaliser, et ne constituent pas une certification du comportement à l'exécution.</sub>
 
 </div>
+
