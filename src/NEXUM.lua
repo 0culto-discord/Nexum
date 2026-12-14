@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.8.2",
+    Version = "3.8.3",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_8_2_SURVEILLANCE_V23",
+    BuildSignature = "NEXUM_3_8_3_SURVEILLANCE_V24",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -6688,11 +6688,63 @@ UI.MainMenu = (function()
             end)
         end
 
+        local function hideMainEmotesWheel()
+            pcall(function()
+                game:GetService("GuiService"):SetEmotesMenuOpen(false)
+            end)
+            pcall(function()
+                local wheel = game:GetService("CoreGui").RobloxGui.EmotesMenu.Children.Main.EmotesWheel
+                if wheel and wheel.Visible then
+                    wheel.Visible = false
+                end
+            end)
+        end
+
+        -- Synchronisation stricte section <-> roue (3.8.3) : section Emotes
+        -- ouverte = roue visible ; fermee / autre section / menu ferme =
+        -- roue masquee immediatement. Meme mecanisme que show, symetrique.
+        -- Note : la touche ":" est le raccourci natif Roblox de la roue
+        -- emotes (aucun bind ":" dans NEXUM), non desactivable cote client ;
+        -- le masquage ci-dessus garantit qu'elle ne laisse rien affiche
+        -- hors de la section Emotes.
         Core.EventBus.On("UI:SectionChanged", "UI.MainMenu", function(sectionId)
             if sectionId == "emotes" then
                 showMainEmotesWheel()
+            else
+                hideMainEmotesWheel()
             end
         end)
+        Core.EventBus.On("Menu:Toggled", "UI.MainMenu", function(isOpen)
+            if isOpen ~= true then
+                hideMainEmotesWheel()
+            end
+        end)
+
+        -- Touche ":" (roue native Roblox) : interceptee en haute priorite.
+        -- Hors section Emotes : masque immediat + Sink (aucun effet).
+        -- Dans la section Emotes : Pass (la roue de la section fonctionne).
+        -- Meme pattern que le F3 Noclip existant ; nettoyage par Maid et
+        -- par le registre d'actions du Runtime (RegisterAction).
+        do
+            local CAS = Core.Environment.Services.ContextActionService
+            if CAS then
+                pcall(function() CAS:UnbindAction("NEXUM_EmoteWheelColonBlock") end)
+                Core.Runtime.RegisterAction("NEXUM_EmoteWheelColonBlock")
+                CAS:BindActionAtPriority(
+                    "NEXUM_EmoteWheelColonBlock",
+                    function()
+                        if Core.StateStore.Get("menuOpen") == true and Menu.GetActiveSection() == "emotes" then
+                            return Enum.ContextActionResult.Pass
+                        end
+                        hideMainEmotesWheel()
+                        return Enum.ContextActionResult.Sink
+                    end,
+                    false,
+                    Enum.ContextActionPriority.High.Value + 1000,
+                    Enum.KeyCode.Period
+                )
+            end
+        end
 
         local function cardTitle(card, name, text)
             local t = Instance.new("TextLabel")
@@ -32822,6 +32874,7 @@ function App.Destroy()
     if CAS then
         pcall(function() CAS:UnbindAction("NoclipHotkey") end)
         pcall(function() CAS:UnbindAction("InvisibilityHotkey") end)
+        pcall(function() CAS:UnbindAction("NEXUM_EmoteWheelColonBlock") end)
     end
 
     local RunService = Core.Environment.Services.RunService
