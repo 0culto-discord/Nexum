@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.7.4",
+    Version = "3.7.5",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_7_4_SURVEILLANCE_V18",
+    BuildSignature = "NEXUM_3_7_5_SURVEILLANCE_V19",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -4986,6 +4986,56 @@ UI.MainMenu = (function()
         elements.noclipButton = noclipButton
         elements.invisibilityButton = invisibilityButton
         elements.clickTeleportButton = clickTeleportButton
+
+        -- Sélecteur de mode KILL : CONTINU (corps téléporté sur la cible,
+        -- visible) ou DISCRET (personnage immobile, bloc transparent qui
+        -- percute — voir Modules.Fling).
+        local flingModeCaption = Instance.new("TextLabel")
+        flingModeCaption.Name = "FlingModeCaption"
+        flingModeCaption.Position = UDim2.fromOffset(16, 398)
+        flingModeCaption.Size = UDim2.fromOffset(rightW - 32, 14)
+        flingModeCaption.BackgroundTransparency = 1
+        flingModeCaption.Text = "MODE KILL : FLING"
+        flingModeCaption.TextColor3 = C.MUTED_DIM
+        flingModeCaption.Font = Enum.Font.GothamBold
+        flingModeCaption.TextSize = 11
+        flingModeCaption.TextXAlignment = Enum.TextXAlignment.Left
+        flingModeCaption.ZIndex = 7
+        flingModeCaption.Parent = systemsCard
+
+        local flingModeBtnW = math.floor((btnW - 6) / 2)
+        local flingContinuousButton, flingContinuousStroke = createButton(
+            systemsCard,
+            "FlingModeContinuousBtn",
+            "CONTINU",
+            UDim2.fromOffset(16, 416),
+            UDim2.fromOffset(flingModeBtnW, 32),
+            C.DEEP_VIOLET,
+            5
+        )
+        local flingDiscreetButton, flingDiscreetStroke = createButton(
+            systemsCard,
+            "FlingModeDiscreetBtn",
+            "DISCRET",
+            UDim2.fromOffset(16 + flingModeBtnW + 6, 416),
+            UDim2.fromOffset(flingModeBtnW, 32),
+            C.BUTTON,
+            5
+        )
+        for _, modeButton in ipairs({ flingContinuousButton, flingDiscreetButton }) do
+            modeButton.TextSize = 12
+            modeButton.Font = Enum.Font.GothamBold
+        end
+        flingDiscreetStroke:SetAttribute("HoverPrevTrans", 0.30)
+        flingDiscreetStroke.Transparency = 0.30
+        flingContinuousStroke:SetAttribute("HoverPrevTrans", 0.10)
+        flingContinuousStroke.Transparency = 0.10
+
+        elements.flingModeCaption = flingModeCaption
+        elements.flingContinuousButton = flingContinuousButton
+        elements.flingContinuousStroke = flingContinuousStroke
+        elements.flingDiscreetButton = flingDiscreetButton
+        elements.flingDiscreetStroke = flingDiscreetStroke
     end
 
     local spyActionMaid = nil
@@ -15245,9 +15295,21 @@ Modules.Fling = (function()
         end
         table.clear(savedCollisionState)
     end
-    -- FLING UNIQUE (3.7.4) : un seul mode, mecanique d'origine restauree.
-    -- Une salve sans plafond, poursuivie jusqu'a l'envol de la cible ou
-    -- jusqu'au re-appui sur KILL (retour immediat a oldPos).
+    -- MODES DE FLING (3.7.5).
+    -- "continuous" : mecanique d'origine — le corps est teleporte sur la
+    --   position predite de la cible, impulsion massive, retour immediat a
+    --   oldPos. Visible par les autres joueurs.
+    -- "discreet"   : le PERSONNAGE NE BOUGE JAMAIS. Un bloc physique
+    --   transparent (propriete reseau locale, cree sous workspace) est pose
+    --   a chaque frame sur la position predite de la cible et propulse a
+    --   grande vitesse : c'est le bloc qui percute, pas le joueur. Pour les
+    --   autres joueurs, le personnage reste sur place ; seule la cible
+    --   projetee est visible. Le bloc est transparent pour tout le monde.
+    -- Dans les deux modes : salve sans plafond jusqu'a envol confirme ou
+    -- re-appui sur KILL (arret + retour a oldPos en continu).
+    local flingMode = "continuous"
+    local discretePart = nil     -- bloc du mode discret (nil hors salve)
+    local activeDiscreet = false -- la salve en cours est-elle discrete ?
     -- FLING CONTINU : balayage multi-directionnel pilote par la PREDICTION.
     -- Chaque frappe vise la position FUTURE de la cible (latence mesuree +
     -- une frame + marge) et une avance differente par passe.
@@ -15395,6 +15457,13 @@ Modules.Fling = (function()
             pcall(function() flingVelocity:Destroy() end)
             flingVelocity = nil
         end
+        -- Mode discret : le bloc ne doit jamais survivre a l'arret.
+        if discretePart then
+            pcall(function() discretePart:Destroy() end)
+            discretePart = nil
+        end
+        local wasDiscreet = activeDiscreet
+        activeDiscreet = false
         -- Stop() peut couper le thread avant sa restauration : idempotent ici
         -- via l'etat sauvegarde dans le registre d'instances -> nettoyage best effort
         local lp0 = ctx.Env.LocalPlayer
@@ -15418,6 +15487,10 @@ Modules.Fling = (function()
         if originToRestore then
             restoreToOrigin(originToRestore)
             ctx.Diag.Info("Fling", "ORIGIN_RESTORED", "[FLING] retour immédiat à la position initiale (oldPos)")
+        elseif wasDiscreet then
+            -- Mode discret : le personnage n'a jamais quitte sa place, on ne
+            -- touche a rien (ni PlatformStand, ni vitesse).
+            ctx.Diag.Info("Fling", "DISCREET_STOP", "[FLING-DISCRET] arrêt : bloc détruit, personnage inchangé")
         else
             local lp = ctx.Env.LocalPlayer
             local character = lp and lp.Character
@@ -15495,7 +15568,11 @@ Modules.Fling = (function()
             baselineTargetLaunched = targetLaunched(targetRoot, targetHumanoid)
         end
 
-        -- Seul arrêt dur : impossible de bouger SANS corps local, ou rien à viser.
+        -- Mode de cette salve : capture au lancement (changer de bouton
+        -- pendant la salve s'applique a la salve suivante, sauf arret).
+        local runDiscreet = (flingMode == "discreet")
+
+        -- Seul arrêt dur : personnage local absent, ou rien à viser.
         -- Tout le reste (collision bloquée, ForceField, ancré, CanCollide=false,
         -- cible morte) reste une tentative lancée quand même.
         if not character or not humanoid or not root then
@@ -15587,20 +15664,30 @@ Modules.Fling = (function()
                 "[FLING-EFFORT] modification LOCALE uniquement : groupe local -> %q, CanCollide local force · la regle serveur n'est PAS modifiee · projection non garantie",
                 tostring(targetGroup)))
         end
-        applyLocalCollisionBypass()
+        if runDiscreet then
+            -- DISCRET : le corps du joueur n'est JAMAIS modifie (ni groupe de
+            -- collision, ni CanCollide, ni PlatformStand). Seul le bloc
+            -- transparent est cree plus loin, sous notre propriete reseau.
+            activeDiscreet = true
+        else
+            applyLocalCollisionBypass()
+        end
 
         if flingRestoreThread then
             pcall(function() task.cancel(flingRestoreThread) end)
             flingRestoreThread = nil
         end
         local oldPos = savedOriginCFrame or root.CFrame
-        savedOriginCFrame = oldPos
-        humanoid.PlatformStand = true
-        humanoid.AutoRotate = false
+        if not runDiscreet then
+            savedOriginCFrame = oldPos
+            humanoid.PlatformStand = true
+            humanoid.AutoRotate = false
+        end
 
-        -- AUCUNE BodyVelocity persistante, dans AUCUN mode : elle pousserait le
-        -- personnage des qu'on le replace sur oldPos entre deux frappes (le
-        -- corps partirait depuis l'origine, donc a cote de la cible). Chaque
+        -- AUCUNE BodyVelocity persistante, dans les deux modes : elle
+        -- pousserait le corps des qu'on le replace sur oldPos entre deux
+        -- frappes (il partirait depuis l'origine, donc a cote de la cible),
+        -- et en discret elle bougerait le personnage — interdit. Chaque
         -- frappe impose elle-meme la vitesse pendant sa fenetre de contact.
 
         local function setCFrame(cf)
@@ -15960,7 +16047,11 @@ Modules.Fling = (function()
         -- passe re-vise avec une avance differente pour couvrir une cible qui
         -- accelere.
         -- ==================================================================
-        local FLING_STRIKE_FRAMES = 3      -- tenue du contact, pose+impulsion reaffirmees chaque frame
+        -- Mode DISCRET : bloc physique transparent qui percute a la place du
+        -- personnage (le personnage ne bouge jamais).
+        local FLING_DISCRETE_SIZE = Vector3.new(4, 4, 4) -- bloc assez gros pour toucher malgre la latence
+        local FLING_DISCRETE_FRAMES = 4   -- tenue du contact du bloc (frames)
+        local FLING_STRIKE_FRAMES = 3      -- tenue du contact, pose+impulsion reaffirmees chaque frame (mode continu)
         local FLING_REST_FRAMES = 1        -- retour oldPos entre deux frappes
         local FLING_LEAD_STEPS = { 0, 0.04, 0.09 }        -- Boucle CONTINUE : pas de plafond de passes. La salve ne s'arrete que
         -- sur envol de la cible ou sur re-appui du bouton (Mod.Stop).
@@ -16005,6 +16096,109 @@ Modules.Fling = (function()
         -- Une frappe : position PREDITE + decalage, impulsion, contact tenu
         -- juste assez pour etre replique, puis retour oldPos. Renvoie la
         -- distance entre la visee et la cible au moment de la frappe.
+        -- Cree (une fois par salve discrete) le bloc transparent qui sert
+        -- d'agent de percussion. Propriete reseau locale : notre client le
+        -- simule et le replique, le personnage reste immobile et visible
+        -- normalement sur place. Transparent pour tout le monde (Transparency
+        -- replique, pas seulement local) : personne ne voit le bloc.
+        local function ensureDiscretePart()
+            if discretePart and discretePart.Parent then return discretePart end
+            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
+            local ws = ctx.Services and ctx.Services.Workspace
+            if not ws then return nil end
+            local ok, part = pcall(function()
+                local p = Instance.new("Part")
+                p.Name = "NEXUM_FlingBlock"
+                p.Size = FLING_DISCRETE_SIZE
+                p.Transparency = 1
+                p.CanCollide = true
+                p.CanTouch = true
+                p.CanQuery = false
+                p.Anchored = false
+                p.Massless = false
+                p.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0, 1, 1)
+                p.Parent = ws
+                return p
+            end)
+            if not ok or not part then return nil end
+            discretePart = part
+            ctx.Diag.Info("Fling", "DISCRETE_PART", "[FLING-DISCRET] bloc transparent cree (propriete reseau locale)")
+            return part
+        end
+
+        -- Une frappe discrete : meme visee predite que le mode continu
+        -- (contactAimPosition), meme impulsion massive, mais appliquees au
+        -- BLOC transparent pose sur la cible — jamais au personnage.
+        local function flingStrikeDiscreet(basePart, pose, extraLead)
+            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
+            if not basePart or not basePart.Parent then return nil end
+            local part = ensureDiscretePart()
+            if not part then return nil end
+
+            sampleTargetMotion()
+            local aimPos = contactAimPosition(basePart, extraLead)
+            if not aimPos then return nil end
+
+            local dist = nil
+            if targetRoot and targetRoot.Parent then
+                local okD, d = pcall(function()
+                    return (aimPos - targetRoot.Position).Magnitude
+                end)
+                if okD then dist = d end
+            end
+
+            local basis = targetCourseFrame()
+            local strikeCf = CFrame.new(aimPos)
+            if basis then strikeCf = strikeCf * basis end
+            local poseOff = pose.off
+            local spinRad = math.rad(pose.spin)
+
+            local function applyStrike()
+                pcall(function() part.CFrame = strikeCf * poseOff * CFrame.Angles(spinRad, 0, 0) end)
+                local impulse = Vector3.new(9e7, 9e8, 9e7)
+                if targetRoot and targetRoot.Parent then
+                    local delta = part.Position - targetRoot.Position
+                    delta = Vector3.new(delta.X, 0, delta.Z)
+                    if delta.Magnitude > 0.05 then
+                        impulse = delta.Unit * 9e7 + Vector3.new(0, 9e8, 0)
+                    end
+                end
+                pcall(function() part.AssemblyLinearVelocity = impulse end)
+                pcall(function() part.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
+                pcall(function() part.Velocity = impulse end)
+                pcall(function() part.RotVelocity = Vector3.new(9e8, 9e8, 9e8) end)
+            end
+
+            applyStrike()
+
+            local holdFrames = math.clamp(FLING_DISCRETE_FRAMES, 1, 6)
+            for _ = 1, holdFrames do
+                task.wait()
+                if flingStopRequested then break end
+                if not part.Parent then break end
+                local reAim = contactAimPosition(basePart, extraLead)
+                if reAim then
+                    local reBasis = targetCourseFrame()
+                    local reCf = CFrame.new(reAim)
+                    if reBasis then reCf = reCf * reBasis end
+                    strikeCf = reCf
+                end
+                applyStrike()
+            end
+
+            -- Bloc range loin sous le sol entre deux frappes : hors de vue et
+            -- sans contact parasite, sans toucher au personnage.
+            if part.Parent then
+                pcall(function() part.CFrame = CFrame.new(0, -500, 0) end)
+                pcall(function() part.AssemblyLinearVelocity = Vector3.zero end)
+                pcall(function() part.Velocity = Vector3.zero end)
+            end
+            for _ = 1, FLING_REST_FRAMES do
+                task.wait()
+            end
+            return dist
+        end
+
         local function flingStrike(basePart, pose, extraLead)
             if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
             if not root or not root.Parent or not basePart or not basePart.Parent then return nil end
@@ -16127,7 +16321,12 @@ Modules.Fling = (function()
 
                     local extraLead = FLING_LEAD_STEPS[((pass - 1) % #FLING_LEAD_STEPS) + 1]
                     strikes += 1
-                    local d = flingStrike(basePart, pose, extraLead)
+                    local d
+                    if runDiscreet then
+                        d = flingStrikeDiscreet(basePart, pose, extraLead)
+                    else
+                        d = flingStrike(basePart, pose, extraLead)
+                    end
                     if d and d < bestDist then bestDist = d end
                     if flingStopRequested then break end
 
@@ -16212,6 +16411,12 @@ Modules.Fling = (function()
             end
 
             flingVelocity = nil
+            if discretePart then
+                pcall(function() discretePart:Destroy() end)
+                discretePart = nil
+            end
+            local wasDiscreetRun = activeDiscreet
+            activeDiscreet = false
             restoreCollisionState()
 
             restoreFPDH()
@@ -16224,7 +16429,11 @@ Modules.Fling = (function()
                 ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
             end
 
-            restoreToOrigin(originToRestore)
+            if wasDiscreetRun then
+                ctx.Diag.Info("Fling", "DISCREET_DONE", "[FLING-DISCRET] salve terminée : bloc détruit, personnage inchangé (aucun retour nécessaire)")
+            else
+                restoreToOrigin(originToRestore)
+            end
 
             local cancelled = flingStopRequested
             if flingSuccessSeen then
@@ -16240,8 +16449,58 @@ Modules.Fling = (function()
         end)
     end
 
+    -- ==================================================================
+    -- MODE : CONTINU (corps) ou DISCRET (bloc transparent, joueur immobile)
+    -- ==================================================================
+    local function styleFlingModeButton(button, stroke, active)
+        if not button then return end
+        local C = ctx and ctx.Config and ctx.Config.UI and ctx.Config.UI.Colors
+        if not C then return end
+        local baseColor = active and C.DEEP_VIOLET or C.BUTTON
+        button.BackgroundColor3 = baseColor
+        button:SetAttribute("BaseColor", baseColor)
+        button.TextColor3 = active and C.WHITE or C.MUTED
+        if stroke then
+            local baseTrans = active and 0.10 or 0.30
+            stroke.Color = active and C.ELECTRIC_VIOLET or C.BORDER
+            stroke.Transparency = baseTrans
+            stroke:SetAttribute("BaseStrokeTrans", baseTrans)
+            stroke:SetAttribute("HoverPrevTrans", baseTrans)
+        end
+    end
+
+    local function syncFlingModeButtons()
+        local el = UI and UI.MainMenu and UI.MainMenu.GetElements and UI.MainMenu.GetElements()
+        if not el then return end
+        local isDiscreet = flingMode == "discreet"
+        styleFlingModeButton(el.flingContinuousButton, el.flingContinuousStroke, not isDiscreet)
+        styleFlingModeButton(el.flingDiscreetButton, el.flingDiscreetStroke, isDiscreet)
+        if el.flingModeCaption then
+            el.flingModeCaption.Text = isDiscreet and "MODE KILL : FLING DISCRET" or "MODE KILL : FLING CONTINU"
+        end
+    end
+
+    function Mod.SetMode(mode)
+        flingMode = (mode == "discreet") and "discreet" or "continuous"
+        if ctx then ctx.State.Set("flingMode", flingMode) end
+        syncFlingModeButtons()
+        if UI and UI.Feedback and UI.Feedback.CyberFeedback then
+            if flingMode == "discreet" then
+                UI.Feedback.CyberFeedback("targetAction", "MODE DISCRET · BLOC TRANSPARENT", Color3.fromRGB(120, 200, 255), 0.16)
+            else
+                UI.Feedback.CyberFeedback("targetAction", "MODE CONTINU · CORPS", Color3.fromRGB(255, 75, 100), 0.16)
+            end
+        end
+        return flingMode
+    end
+
+    function Mod.GetMode()
+        return flingMode
+    end
+
     -- Un appui lance la salve, un re-appui sur la MEME cible l'arrete
-    -- et ramene a oldPos. Elle s'arrete aussi d'elle-meme sur envol.
+    -- et ramene a oldPos (mode continu ; en discret, le personnage n'a
+    -- jamais bouge). Elle s'arrete aussi d'elle-meme sur envol.
     function Mod.Toggle(targetPlayer)
         local activeTarget = ctx.State.Get("flingActiveTarget")
         if activeTarget == targetPlayer then
@@ -16264,7 +16523,8 @@ Modules.Fling = (function()
         end
 
         ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, true)
-        UI.Feedback.CyberFeedback("targetAction", "FLING : " .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
+        local tag = (flingMode == "discreet") and "FLING DISCRET : " or "FLING : "
+        UI.Feedback.CyberFeedback("targetAction", tag .. targetPlayer.DisplayName, Color3.fromRGB(255, 75, 100), 0.18)
         Mod.StartFling(targetPlayer)
     end
 
@@ -16280,6 +16540,19 @@ Modules.Fling = (function()
             end
         end), "BusPlayerRemoving")
 
+        -- Sélecteur de mode KILL (carte MODULES SYSTÈME).
+        local el = UI.MainMenu.GetElements()
+        if el.flingContinuousButton then
+            ctx.Diag.SafeConnect(ctx.Maid, el.flingContinuousButton.MouseButton1Click, "Fling", "ModeContinuousClick", function()
+                Mod.SetMode("continuous")
+            end)
+        end
+        if el.flingDiscreetButton then
+            ctx.Diag.SafeConnect(ctx.Maid, el.flingDiscreetButton.MouseButton1Click, "Fling", "ModeDiscreetClick", function()
+                Mod.SetMode("discreet")
+            end)
+        end
+        syncFlingModeButtons()
         return true
     end
 
@@ -16300,6 +16573,8 @@ Modules.Fling = (function()
             active = t ~= nil,
             target = t and t.Name or nil,
             stopRequested = flingStopRequested,
+            mode = flingMode,
+            discreet = activeDiscreet,
         }
     end
 
@@ -16308,6 +16583,7 @@ Modules.Fling = (function()
             threadActive = flingThread ~= nil,
             velocityActive = flingVelocity ~= nil and flingVelocity.Parent ~= nil,
             hasSavedFPDH = hasSavedFPDH,
+            discretePartActive = discretePart ~= nil and discretePart.Parent ~= nil,
         }
     end
 
