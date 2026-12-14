@@ -2,6 +2,14 @@
 
 All notable project changes are recorded here.
 
+## 2026-12-13 — Construction 3.7.4 (Fling : retour à l'original durci, sniper supprimé)
+
+- **Retour au fling original** (3.5.3, ZIP `UltimateMenu-main`) : le module Fling a été restauré intégralement — pose du corps sur la position **prédite** de la cible (latence mesurée + frame + marge, régression de vitesse, accélération, arc de virage, plafond d'avance adaptatif), 6 poses directionnelles alignées sur la course, impulsion massive (~1e8) + spin, salve sans plafond jusqu'à envol confirmé ou ré-appui. Le code 3.7.3 (vol d'approche à vitesse bornée) est intégralement retiré : c'est lui qui ne touchait plus la cible.
+- **Durcissement façon scripts fling reconnus** (orbit/touch fling) : chaque frame de contact, le corps est **reposé** sur le point prédit (re-visée sur la cible qui vient de bouger) et l'impulsion + la rotation sont **réaffirmées**, pendant 3 frames au lieu de 2 — au lieu de poser une fois puis attendre (la cible mobile sortait de la zone touchée avant le traitement serveur). Impulsion horizontale dirigée depuis la cible vers l'extérieur (sens de la pose), verticale dominante conservée.
+- **Mode SNIPER supprimé partout** : séquence `runSniperSequence`/`touchFlingBurst`, mode/`SetMode`/`ToggleMode`, boutons CONTINU/SNIPER et caption de la carte Systèmes, signature `StartFling(targetPlayer)` simple, branche sniper de `Toggle`, connexions et champ `mode` du statut. Un seul mode désormais : appui = salve, ré-appui sur la même cible = arrêt + retour exact à la position de départ (`savedOriginCFrame`), comme l'original.
+- Conservés : prédiction d'origine complète (régression, arc, interception devant la course), bypass collision local + restauration, `FallenPartsDestroyHeight`, diagnostics, nettoyage. Banc : `tools/test-fling3.sh` (30 vérifications). Compilation Luau OK ; inventaire inchangé (23 modules, 6 sections, F1–F8).
+
+
 ## 2026-12-13 — Construction 3.7.3 (Fling : impact réel + prédiction 3D complète)
 
 - **Approche réelle jusqu'au contact** : `flyToPredicted` vole vers le point prédit à grande vitesse, re-visée chaque frame, burst au contact (`Touched` ou distance ≤ 3,2 studs, tolérance latence 5 studs). Le vol ne casse plus dès que la cible est "en vol" : une cible volante est percutée dans les airs.
