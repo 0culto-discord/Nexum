@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.8.0",
+    Version = "3.8.2",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_8_0_SURVEILLANCE_V21",
+    BuildSignature = "NEXUM_3_8_2_SURVEILLANCE_V23",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -6670,6 +6670,29 @@ UI.MainMenu = (function()
                 btn.Text = label .. " : " .. (on and "ON" or "OFF")
             end
         end
+
+        -- Ouverture de la section Emotes -> affichage du cercle principal
+        -- de chargement des emotes : reutilise le mecanisme existant de la
+        -- roue Roblox (GuiService:SetEmotesMenuOpen / EmotesWheel.Visible),
+        -- meme API que le moteur isole utilise pour la fermer. Aucun
+        -- nouveau composant ni logique de chargement creee ici.
+        local function showMainEmotesWheel()
+            pcall(function()
+                game:GetService("GuiService"):SetEmotesMenuOpen(true)
+            end)
+            pcall(function()
+                local wheel = game:GetService("CoreGui").RobloxGui.EmotesMenu.Children.Main.EmotesWheel
+                if wheel and not wheel.Visible then
+                    wheel.Visible = true
+                end
+            end)
+        end
+
+        Core.EventBus.On("UI:SectionChanged", "UI.MainMenu", function(sectionId)
+            if sectionId == "emotes" then
+                showMainEmotesWheel()
+            end
+        end)
 
         local function cardTitle(card, name, text)
             local t = Instance.new("TextLabel")
@@ -20150,6 +20173,7 @@ Modules.MM2 = (function()
     local autoGunStatusText = "INACTIF"
     local autoGunNoteText = "État : OFF · Aucune action automatique tant que le bouton reste sur OFF."
     local processedGunDrops = setmetatable({}, { __mode = "k" })
+    local sheriffAimbotArmedForRound = false
     local activeAutoGunRestore = nil
 
     local function runActiveAutoGunRestore()
@@ -20782,6 +20806,29 @@ Modules.MM2 = (function()
         end
     end
 
+    local function maybeArmAimbotForLocalSheriff(sheriff)
+        -- Aimbot auto quand le joueur local devient sheriff MM2 (3.8.2) :
+        -- une seule activation par accession au role, via l'API publique
+        -- du module Aimbot (SetEnabled). Aucune desactivation forcee :
+        -- l'utilisateur peut le couper a la main, et il ne sera
+        -- re-arme qu'a la prochaine manche ou il redevient sheriff.
+        if not ctx or not sheriff then return end
+        local lp = ctx.Env and ctx.Env.LocalPlayer
+        if not lp or sheriff ~= lp then
+            sheriffAimbotArmedForRound = false
+            return
+        end
+        if sheriffAimbotArmedForRound then return end
+        sheriffAimbotArmedForRound = true
+        local aimbot = ctx.GetModule and ctx.GetModule("Aimbot")
+        if aimbot and aimbot.SetEnabled then
+            pcall(function()
+                aimbot.SetEnabled(true, true)
+            end)
+            ctx.Diag.Info("MM2", "AIMBOT_AUTO_SHERIFF", "Aimbot active automatiquement : joueur local sheriff")
+        end
+    end
+
     local function scanRoles()
         if not ctx or ctx.State.Get("onMM2") ~= true then
             return
@@ -20796,6 +20843,8 @@ Modules.MM2 = (function()
 
         lastMurderPlayer = murder
         lastSheriffPlayer = sheriff
+
+        maybeArmAimbotForLocalSheriff(sheriff)
 
         local nextRoundState =
             (murder ~= nil or sheriff ~= nil)
@@ -20843,6 +20892,7 @@ Modules.MM2 = (function()
         previousRoundState = "UNKNOWN"
         lastMurderPlayer = nil
         lastSheriffPlayer = nil
+        sheriffAimbotArmedForRound = false
         activeGunDrop = nil
         table.clear(processedGunDrops)
         if ctx then
