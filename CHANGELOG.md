@@ -2,6 +2,15 @@
 
 All notable project changes are recorded here.
 
+## 2026-12-13 — Construction 3.7.3 (Fling : impact réel + prédiction 3D complète)
+
+- **Approche réelle jusqu'au contact** : `flyToPredicted` vole vers le point prédit à grande vitesse, re-visée chaque frame, burst au contact (`Touched` ou distance ≤ 3,2 studs, tolérance latence 5 studs). Le vol ne casse plus dès que la cible est "en vol" : une cible volante est percutée dans les airs.
+- **Prédiction 3D pleine** (nouveau noyau pur `Predict3D`) : `pos + vel·t + acc·t²/2` avec vitesse mesurée (régression) complète — Y incluse (sauts suivis). Suppression du plafond adaptatif et de la réduction quand la cible tourne (l'ancien code visait derrière elle). Interception `reach` le long de la course 3D complète : on se place devant la trajectoire, horizontal comme vertical.
+- **Vitesses d'approche réalistes** : croisière 120–200 studs/s loin (stables à 60 fps), `dist×55` en précision (contact franc sans traverser). L'ancien 90–400 studs/s dépassait le pas de simulation et ratait la cible.
+- **Arrêt / retour** inchangés et vérifiés : ré-appui sur la même cible (mode continu) → `Mod.Stop` coupe la salve, annule le thread, restaure collisions + FPDH et ramène exactement à `oldPos` (position de départ sauvegardée), renforcé ~0,28 s. Le mode sniper fait un seul impact (même mécanique) puis retour immédiat.
+- Banc : `tools/test-fling3.sh` (16 vérifications, noyau `Predict3D` extrait du vrai fichier). Compilation Luau OK ; inventaire inchangé (23 modules, 6 sections, F1–F8).
+
+
 ## 2026-12-13 — Construction 3.7.2 (vol : traînée violette supprimée)
 
 - Suppression complète des deux `Trail` violets de vol (`UI.Feedback.createAerodynamicTrail`, attachments `FlightTrail*`, variables et animation dédiées) : aucune instance n'est plus créée.
