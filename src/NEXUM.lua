@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.7.5",
+    Version = "3.7.6",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_7_5_SURVEILLANCE_V19",
+    BuildSignature = "NEXUM_3_7_6_SURVEILLANCE_V20",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -15299,17 +15299,27 @@ Modules.Fling = (function()
     -- "continuous" : mecanique d'origine — le corps est teleporte sur la
     --   position predite de la cible, impulsion massive, retour immediat a
     --   oldPos. Visible par les autres joueurs.
-    -- "discreet"   : le PERSONNAGE NE BOUGE JAMAIS. Un bloc physique
-    --   transparent (propriete reseau locale, cree sous workspace) est pose
-    --   a chaque frame sur la position predite de la cible et propulse a
-    --   grande vitesse : c'est le bloc qui percute, pas le joueur. Pour les
-    --   autres joueurs, le personnage reste sur place ; seule la cible
-    --   projetee est visible. Le bloc est transparent pour tout le monde.
+    -- "discreet"   : LE CORPS FRAPPE, MAIS IL EST INVISIBLE. Meme frappe
+    --   que le continu (pose predite + impulsion massive, la seule mecanique
+    --   qui transfere reellement de l'energie a la cible), mais pendant
+    --   chaque frappe le personnage est rendu transparent de facon REPRENDU
+    --   (Transparency repliquee) : les autres joueurs ne voient personne
+    --   percuter la cible, qui part dans le vide toute seule. Entre les
+    --   frappes, le corps est replace a oldPos et redevient visible.
+    --   [3.7.5 essayait un bloc client cree sous workspace : sous
+    --   FilteringEnabled ce bloc n'existe jamais cote serveur, donc aucun
+    --   contact n'etait jamais replique — remplace en 3.7.6.]
+    --   Limite assumee : la transparence REPRENDU n'existe que si le jeu
+    --   ne la bloque pas ; sinon le corps reste visible (degrade proprement
+    --   en mode continu, jamais en echec silencieux).
     -- Dans les deux modes : salve sans plafond jusqu'a envol confirme ou
     -- re-appui sur KILL (arret + retour a oldPos en continu).
     local flingMode = "continuous"
-    local discretePart = nil     -- bloc du mode discret (nil hors salve)
     local activeDiscreet = false -- la salve en cours est-elle discrete ?
+    -- Transparences REPRENDUes sauvegardees pendant une frappe discrete
+    -- ({part=,t=}) : BasePart.Transparency se replique aux autres joueurs,
+    -- contrairement a LocalTransparencyModifier (local uniquement).
+    local savedReplicatedTransparency = {}
     -- FLING CONTINU : balayage multi-directionnel pilote par la PREDICTION.
     -- Chaque frappe vise la position FUTURE de la cible (latence mesuree +
     -- une frame + marge) et une avance differente par passe.
@@ -15457,11 +15467,13 @@ Modules.Fling = (function()
             pcall(function() flingVelocity:Destroy() end)
             flingVelocity = nil
         end
-        -- Mode discret : le bloc ne doit jamais survivre a l'arret.
-        if discretePart then
-            pcall(function() discretePart:Destroy() end)
-            discretePart = nil
+        -- Mode discret : restaurer les transparences repliquees du corps.
+        for _, e in ipairs(savedReplicatedTransparency) do
+            if e.part and e.part.Parent then
+                pcall(function() e.part.Transparency = e.t end)
+            end
         end
+        table.clear(savedReplicatedTransparency)
         local wasDiscreet = activeDiscreet
         activeDiscreet = false
         -- Stop() peut couper le thread avant sa restauration : idempotent ici
@@ -15487,11 +15499,10 @@ Modules.Fling = (function()
         if originToRestore then
             restoreToOrigin(originToRestore)
             ctx.Diag.Info("Fling", "ORIGIN_RESTORED", "[FLING] retour immédiat à la position initiale (oldPos)")
-        elseif wasDiscreet then
-            -- Mode discret : le personnage n'a jamais quitte sa place, on ne
-            -- touche a rien (ni PlatformStand, ni vitesse).
-            ctx.Diag.Info("Fling", "DISCREET_STOP", "[FLING-DISCRET] arrêt : bloc détruit, personnage inchangé")
         else
+            if wasDiscreet then
+                ctx.Diag.Info("Fling", "DISCREET_STOP", "[FLING-DISCRET] arrêt : corps réapparu a oldPos")
+            end
             local lp = ctx.Env.LocalPlayer
             local character = lp and lp.Character
             local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -15664,25 +15675,20 @@ Modules.Fling = (function()
                 "[FLING-EFFORT] modification LOCALE uniquement : groupe local -> %q, CanCollide local force · la regle serveur n'est PAS modifiee · projection non garantie",
                 tostring(targetGroup)))
         end
-        if runDiscreet then
-            -- DISCRET : le corps du joueur n'est JAMAIS modifie (ni groupe de
-            -- collision, ni CanCollide, ni PlatformStand). Seul le bloc
-            -- transparent est cree plus loin, sous notre propriete reseau.
-            activeDiscreet = true
-        else
-            applyLocalCollisionBypass()
-        end
+        -- DISCRET : le corps frappe reellement (c'est lui qui transfere
+        -- l'energie), donc meme bypass collision local que le continu.
+        -- La difference est ailleurs : corps invisible pendant la frappe.
+        activeDiscreet = runDiscreet == true
+        applyLocalCollisionBypass()
 
         if flingRestoreThread then
             pcall(function() task.cancel(flingRestoreThread) end)
             flingRestoreThread = nil
         end
         local oldPos = savedOriginCFrame or root.CFrame
-        if not runDiscreet then
-            savedOriginCFrame = oldPos
-            humanoid.PlatformStand = true
-            humanoid.AutoRotate = false
-        end
+        savedOriginCFrame = oldPos
+        humanoid.PlatformStand = true
+        humanoid.AutoRotate = false
 
         -- AUCUNE BodyVelocity persistante, dans les deux modes : elle
         -- pousserait le corps des qu'on le replace sur oldPos entre deux
@@ -16047,11 +16053,7 @@ Modules.Fling = (function()
         -- passe re-vise avec une avance differente pour couvrir une cible qui
         -- accelere.
         -- ==================================================================
-        -- Mode DISCRET : bloc physique transparent qui percute a la place du
-        -- personnage (le personnage ne bouge jamais).
-        local FLING_DISCRETE_SIZE = Vector3.new(4, 4, 4) -- bloc assez gros pour toucher malgre la latence
-        local FLING_DISCRETE_FRAMES = 4   -- tenue du contact du bloc (frames)
-        local FLING_STRIKE_FRAMES = 3      -- tenue du contact, pose+impulsion reaffirmees chaque frame (mode continu)
+        local FLING_STRIKE_FRAMES = 3      -- tenue du contact, pose+impulsion reaffirmees chaque frame
         local FLING_REST_FRAMES = 1        -- retour oldPos entre deux frappes
         local FLING_LEAD_STEPS = { 0, 0.04, 0.09 }        -- Boucle CONTINUE : pas de plafond de passes. La salve ne s'arrete que
         -- sur envol de la cible ou sur re-appui du bouton (Mod.Stop).
@@ -16096,109 +16098,6 @@ Modules.Fling = (function()
         -- Une frappe : position PREDITE + decalage, impulsion, contact tenu
         -- juste assez pour etre replique, puis retour oldPos. Renvoie la
         -- distance entre la visee et la cible au moment de la frappe.
-        -- Cree (une fois par salve discrete) le bloc transparent qui sert
-        -- d'agent de percussion. Propriete reseau locale : notre client le
-        -- simule et le replique, le personnage reste immobile et visible
-        -- normalement sur place. Transparent pour tout le monde (Transparency
-        -- replique, pas seulement local) : personne ne voit le bloc.
-        local function ensureDiscretePart()
-            if discretePart and discretePart.Parent then return discretePart end
-            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
-            local ws = ctx.Services and ctx.Services.Workspace
-            if not ws then return nil end
-            local ok, part = pcall(function()
-                local p = Instance.new("Part")
-                p.Name = "NEXUM_FlingBlock"
-                p.Size = FLING_DISCRETE_SIZE
-                p.Transparency = 1
-                p.CanCollide = true
-                p.CanTouch = true
-                p.CanQuery = false
-                p.Anchored = false
-                p.Massless = false
-                p.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0, 1, 1)
-                p.Parent = ws
-                return p
-            end)
-            if not ok or not part then return nil end
-            discretePart = part
-            ctx.Diag.Info("Fling", "DISCRETE_PART", "[FLING-DISCRET] bloc transparent cree (propriete reseau locale)")
-            return part
-        end
-
-        -- Une frappe discrete : meme visee predite que le mode continu
-        -- (contactAimPosition), meme impulsion massive, mais appliquees au
-        -- BLOC transparent pose sur la cible — jamais au personnage.
-        local function flingStrikeDiscreet(basePart, pose, extraLead)
-            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
-            if not basePart or not basePart.Parent then return nil end
-            local part = ensureDiscretePart()
-            if not part then return nil end
-
-            sampleTargetMotion()
-            local aimPos = contactAimPosition(basePart, extraLead)
-            if not aimPos then return nil end
-
-            local dist = nil
-            if targetRoot and targetRoot.Parent then
-                local okD, d = pcall(function()
-                    return (aimPos - targetRoot.Position).Magnitude
-                end)
-                if okD then dist = d end
-            end
-
-            local basis = targetCourseFrame()
-            local strikeCf = CFrame.new(aimPos)
-            if basis then strikeCf = strikeCf * basis end
-            local poseOff = pose.off
-            local spinRad = math.rad(pose.spin)
-
-            local function applyStrike()
-                pcall(function() part.CFrame = strikeCf * poseOff * CFrame.Angles(spinRad, 0, 0) end)
-                local impulse = Vector3.new(9e7, 9e8, 9e7)
-                if targetRoot and targetRoot.Parent then
-                    local delta = part.Position - targetRoot.Position
-                    delta = Vector3.new(delta.X, 0, delta.Z)
-                    if delta.Magnitude > 0.05 then
-                        impulse = delta.Unit * 9e7 + Vector3.new(0, 9e8, 0)
-                    end
-                end
-                pcall(function() part.AssemblyLinearVelocity = impulse end)
-                pcall(function() part.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
-                pcall(function() part.Velocity = impulse end)
-                pcall(function() part.RotVelocity = Vector3.new(9e8, 9e8, 9e8) end)
-            end
-
-            applyStrike()
-
-            local holdFrames = math.clamp(FLING_DISCRETE_FRAMES, 1, 6)
-            for _ = 1, holdFrames do
-                task.wait()
-                if flingStopRequested then break end
-                if not part.Parent then break end
-                local reAim = contactAimPosition(basePart, extraLead)
-                if reAim then
-                    local reBasis = targetCourseFrame()
-                    local reCf = CFrame.new(reAim)
-                    if reBasis then reCf = reCf * reBasis end
-                    strikeCf = reCf
-                end
-                applyStrike()
-            end
-
-            -- Bloc range loin sous le sol entre deux frappes : hors de vue et
-            -- sans contact parasite, sans toucher au personnage.
-            if part.Parent then
-                pcall(function() part.CFrame = CFrame.new(0, -500, 0) end)
-                pcall(function() part.AssemblyLinearVelocity = Vector3.zero end)
-                pcall(function() part.Velocity = Vector3.zero end)
-            end
-            for _ = 1, FLING_REST_FRAMES do
-                task.wait()
-            end
-            return dist
-        end
-
         local function flingStrike(basePart, pose, extraLead)
             if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
             if not root or not root.Parent or not basePart or not basePart.Parent then return nil end
@@ -16230,6 +16129,36 @@ Modules.Fling = (function()
             -- serveur, la cible mobile sortait deja de la zone touchee.
             -- L'impulsion est dirigee DEPUIS la cible vers l'exterieur le
             -- long de la course + verticale dominante (sens de la pose).
+            -- Mode DISCRET : avant de poser le corps sur la cible, on le rend
+            -- transparent de facon REPRISEE (BasePart.Transparency se replique
+            -- aux autres joueurs, contrairement a LocalTransparencyModifier).
+            -- Les autres joueurs ne voient donc personne percuter la cible.
+            -- Restauration immediate apres la tenue, avant le retour oldPos :
+            -- le corps reapparait a sa position d'origine, jamais sur la cible.
+            local function setBodyInvisible(invisible)
+                if not runDiscreet then return end
+                if invisible then
+                    if #savedReplicatedTransparency > 0 then return end
+                    local ch = character
+                    if not ch or not ch.Parent then return end
+                    for _, part in ipairs(ch:GetDescendants()) do
+                        if part:IsA("BasePart") then
+                            local prev = 0
+                            pcall(function() prev = part.Transparency end)
+                            table.insert(savedReplicatedTransparency, { part = part, t = prev })
+                            pcall(function() part.Transparency = 1 end)
+                        end
+                    end
+                else
+                    for _, e in ipairs(savedReplicatedTransparency) do
+                        if e.part and e.part.Parent then
+                            pcall(function() e.part.Transparency = e.t end)
+                        end
+                    end
+                    table.clear(savedReplicatedTransparency)
+                end
+            end
+
             local function applyStrike()
                 setCFrame(strikeCf * poseOff * CFrame.Angles(spinRad, 0, 0))
                 local impulse = Vector3.new(9e7, 9e8, 9e7)
@@ -16246,6 +16175,7 @@ Modules.Fling = (function()
                 pcall(function() root.RotVelocity = Vector3.new(9e8, 9e8, 9e8) end)
             end
 
+            setBodyInvisible(true)
             applyStrike()
 
             local holdFrames = math.clamp(FLING_STRIKE_FRAMES, 1, 4)
@@ -16263,6 +16193,9 @@ Modules.Fling = (function()
                 end
                 applyStrike()
             end
+
+            -- Corp reevisible AVANT le retour : visible uniquement a oldPos.
+            setBodyInvisible(false)
 
             -- On quitte la cible : plus d'energie transmise, et le corps ne
             -- reste pas plante sur elle entre deux frappes.
@@ -16321,12 +16254,7 @@ Modules.Fling = (function()
 
                     local extraLead = FLING_LEAD_STEPS[((pass - 1) % #FLING_LEAD_STEPS) + 1]
                     strikes += 1
-                    local d
-                    if runDiscreet then
-                        d = flingStrikeDiscreet(basePart, pose, extraLead)
-                    else
-                        d = flingStrike(basePart, pose, extraLead)
-                    end
+                    local d = flingStrike(basePart, pose, extraLead)
                     if d and d < bestDist then bestDist = d end
                     if flingStopRequested then break end
 
@@ -16411,10 +16339,13 @@ Modules.Fling = (function()
             end
 
             flingVelocity = nil
-            if discretePart then
-                pcall(function() discretePart:Destroy() end)
-                discretePart = nil
+            -- Mode discret : restaurer les transparences repliquees du corps.
+            for _, e in ipairs(savedReplicatedTransparency) do
+                if e.part and e.part.Parent then
+                    pcall(function() e.part.Transparency = e.t end)
+                end
             end
+            table.clear(savedReplicatedTransparency)
             local wasDiscreetRun = activeDiscreet
             activeDiscreet = false
             restoreCollisionState()
@@ -16429,10 +16360,9 @@ Modules.Fling = (function()
                 ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
             end
 
+            restoreToOrigin(originToRestore)
             if wasDiscreetRun then
-                ctx.Diag.Info("Fling", "DISCREET_DONE", "[FLING-DISCRET] salve terminée : bloc détruit, personnage inchangé (aucun retour nécessaire)")
-            else
-                restoreToOrigin(originToRestore)
+                ctx.Diag.Info("Fling", "DISCREET_DONE", "[FLING-DISCRET] salve terminée : corps réapparu a oldPos")
             end
 
             local cancelled = flingStopRequested
@@ -16486,7 +16416,7 @@ Modules.Fling = (function()
         syncFlingModeButtons()
         if UI and UI.Feedback and UI.Feedback.CyberFeedback then
             if flingMode == "discreet" then
-                UI.Feedback.CyberFeedback("targetAction", "MODE DISCRET · BLOC TRANSPARENT", Color3.fromRGB(120, 200, 255), 0.16)
+                UI.Feedback.CyberFeedback("targetAction", "MODE DISCRET · CORPS INVISIBLE", Color3.fromRGB(120, 200, 255), 0.16)
             else
                 UI.Feedback.CyberFeedback("targetAction", "MODE CONTINU · CORPS", Color3.fromRGB(255, 75, 100), 0.16)
             end
@@ -16583,7 +16513,7 @@ Modules.Fling = (function()
             threadActive = flingThread ~= nil,
             velocityActive = flingVelocity ~= nil and flingVelocity.Parent ~= nil,
             hasSavedFPDH = hasSavedFPDH,
-            discretePartActive = discretePart ~= nil and discretePart.Parent ~= nil,
+            bodyHidden = #savedReplicatedTransparency > 0,
         }
     end
 
