@@ -30,8 +30,8 @@
         Diagnostics, Maid (ResourceManager), EventBus, StateStore, RoleInspector,
         ModuleManager, Documentation.
       - UI : Feedback (sons & effets), MainMenu (panneau 1080x720, sidebar a
-        6 sections : General, Liste des joueurs, MM2, Scan serveur, Commandes,
-        Test).
+        7 sections : General, Liste des joueurs, MM2, Scan serveur, Commandes,
+        Tchat, Emotes).
       - Modules (23, autonomes a faible couplage) : CameraFOV, Invisibility,
         Aimbot, WalkSpeed, Noclip, ESP, Flight, HeadTracking, ClickTeleport,
         Follow, Stalk, Spectate, Fling, PhysicsDiagnostics, PlayerList, Radar,
@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.7.6",
+    Version = "3.8.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_7_6_SURVEILLANCE_V20",
+    BuildSignature = "NEXUM_3_8_0_SURVEILLANCE_V21",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -6657,6 +6657,564 @@ UI.MainMenu = (function()
         chatToolsLimit.Text = "0 / " .. tostring(maxLen) .. " CAR."
     end
 
+    local function buildEmotesSection(container)
+        local cfg = Core.Config.UI
+        local C = cfg.Colors
+
+        local function emotesMod()
+            return Core.ModuleManager.GetModule("EmotesSystem")
+        end
+
+        local function setToggle(btn, label, on)
+            if btn then
+                btn.Text = label .. " : " .. (on and "ON" or "OFF")
+            end
+        end
+
+        local function cardTitle(card, name, text)
+            local t = Instance.new("TextLabel")
+            t.Name = name
+            t.Position = UDim2.fromOffset(18, 12)
+            t.Size = UDim2.fromOffset(700, 20)
+            t.BackgroundTransparency = 1
+            t.Text = text
+            t.TextColor3 = C.WHITE
+            t.Font = Enum.Font.GothamBold
+            t.TextSize = 13
+            t.TextXAlignment = Enum.TextXAlignment.Left
+            t.ZIndex = 7
+            t.Parent = card
+            return t
+        end
+
+        -- Bannière
+        local banner = createCard(container, "EmotesBanner", UDim2.fromOffset(24, 16), UDim2.fromOffset(803, 96), C.SURFACE)
+        local bannerTitle = Instance.new("TextLabel")
+        bannerTitle.Name = "EmotesTitle"
+        bannerTitle.Position = UDim2.fromOffset(18, 12)
+        bannerTitle.Size = UDim2.fromOffset(700, 20)
+        bannerTitle.BackgroundTransparency = 1
+        bannerTitle.Text = "EMOTES · ROUE, ANIMATIONS & FAVORIS"
+        bannerTitle.TextColor3 = C.WHITE
+        bannerTitle.Font = Enum.Font.GothamBold
+        bannerTitle.TextSize = 14
+        bannerTitle.TextXAlignment = Enum.TextXAlignment.Left
+        bannerTitle.ZIndex = 7
+        bannerTitle.Parent = banner
+
+        local bannerHint = Instance.new("TextLabel")
+        bannerHint.Position = UDim2.fromOffset(18, 35)
+        bannerHint.Size = UDim2.fromOffset(767, 48)
+        bannerHint.BackgroundTransparency = 1
+        bannerHint.Text = "Le moteur Emotes (roue Roblox, favoris, themes, HUD) tourne en arriere-plan ; cette section le pilote dans le style NEXUM : joue un emote ou une animation de la page courante, bascule de mode, regle vitesse/gel/favoris, et retrouve la pagination, la recherche et les themes sans quitter le menu."
+        bannerHint.TextColor3 = C.MUTED
+        bannerHint.Font = Enum.Font.Code
+        bannerHint.TextSize = 11
+        bannerHint.LineHeight = 1.25
+        bannerHint.TextWrapped = true
+        bannerHint.TextXAlignment = Enum.TextXAlignment.Left
+        bannerHint.ZIndex = 7
+        bannerHint.Parent = banner
+
+        -- Carte controles
+        local ctrlCard = createCard(container, "EmotesControlCard", UDim2.fromOffset(24, 124), UDim2.fromOffset(803, 232), C.SURFACE_ALT)
+        cardTitle(ctrlCard, "EmotesControlTitle", "CONTROLES")
+
+        local modeEmoteBtn = createButton(ctrlCard, "EmotesModeEmoteButton", "EMOTES", UDim2.fromOffset(18, 42), UDim2.fromOffset(250, 40), C.DEEP_VIOLET, 5)
+        local modeAnimBtn = createButton(ctrlCard, "EmotesModeAnimButton", "ANIMATIONS", UDim2.fromOffset(280, 42), UDim2.fromOffset(250, 40), C.BUTTON, 5)
+        local randomBtn = createButton(ctrlCard, "EmotesRandomButton", "ALEATOIRE", UDim2.fromOffset(542, 42), UDim2.fromOffset(243, 40), C.BUTTON, 5)
+        local stopBtn = createButton(ctrlCard, "EmotesStopButton", "ARRETER", UDim2.fromOffset(18, 92), UDim2.fromOffset(383, 40), C.FLING_ON, 5)
+        local refreshBtn = createButton(ctrlCard, "EmotesRefreshButton", "RECHARGER LE CATALOGUE", UDim2.fromOffset(413, 92), UDim2.fromOffset(372, 40), C.BUTTON, 5)
+
+        local freezeBtn = createToggleButton(ctrlCard, "EmotesFreezeToggle", "GEL (WALK) : OFF", UDim2.fromOffset(18, 142), UDim2.fromOffset(383, 36))
+        local speedToggleBtn = createToggleButton(ctrlCard, "EmotesSpeedToggle", "VITESSE EMOTE : OFF", UDim2.fromOffset(413, 142), UDim2.fromOffset(372, 36))
+        local favModeBtn = createToggleButton(ctrlCard, "EmotesFavModeToggle", "MODE FAVORIS : OFF", UDim2.fromOffset(18, 186), UDim2.fromOffset(383, 36))
+        local reloadBtn = createToggleButton(ctrlCard, "EmotesAutoReloadToggle", "AUTO-RELOAD ANIM : OFF", UDim2.fromOffset(413, 186), UDim2.fromOffset(372, 36))
+
+        -- Carte catalogue
+        local catCard = createCard(container, "EmotesCatalogCard", UDim2.fromOffset(24, 368), UDim2.fromOffset(803, 352), C.SURFACE)
+        cardTitle(catCard, "EmotesCatalogTitle", "CATALOGUE DE LA PAGE")
+
+        local searchBox = createStyledTextBox(catCard, "EmotesSearchInput", UDim2.fromOffset(18, 42), UDim2.fromOffset(767, 38), "Rechercher (nom ou ID exact)...", "")
+        searchBox.Font = Enum.Font.Gotham
+        searchBox.TextSize = 13
+
+        local prevBtn = createButton(catCard, "EmotesPrevPageButton", "◀ PAGE", UDim2.fromOffset(18, 90), UDim2.fromOffset(150, 36), C.BUTTON, 5)
+        local pageLabel = Instance.new("TextLabel")
+        pageLabel.Name = "EmotesPageLabel"
+        pageLabel.Position = UDim2.fromOffset(176, 90)
+        pageLabel.Size = UDim2.fromOffset(220, 36)
+        pageLabel.BackgroundTransparency = 1
+        pageLabel.Text = "Page — / —"
+        pageLabel.TextColor3 = C.WHITE
+        pageLabel.Font = Enum.Font.Code
+        pageLabel.TextSize = 13
+        pageLabel.TextXAlignment = Enum.TextXAlignment.Center
+        pageLabel.ZIndex = 7
+        pageLabel.Parent = catCard
+
+        local nextBtn = createButton(catCard, "EmotesNextPageButton", "PAGE ▶", UDim2.fromOffset(404, 90), UDim2.fromOffset(150, 36), C.BUTTON, 5)
+        local gotoBox = createStyledTextBox(catCard, "EmotesGotoPageInput", UDim2.fromOffset(562, 90), UDim2.fromOffset(223, 36), "N° de page + Entree...", "")
+        gotoBox.Font = Enum.Font.Code
+        gotoBox.TextSize = 12
+
+        local grid = Instance.new("Frame")
+        grid.Name = "EmotesItemsGrid"
+        grid.Position = UDim2.fromOffset(18, 136)
+        grid.Size = UDim2.fromOffset(767, 164)
+        grid.BackgroundTransparency = 1
+        grid.BorderSizePixel = 0
+        grid.ZIndex = 6
+        grid.Parent = catCard
+
+        local catStatus = Instance.new("TextLabel")
+        catStatus.Name = "EmotesCatalogStatus"
+        catStatus.Position = UDim2.fromOffset(18, 308)
+        catStatus.Size = UDim2.fromOffset(767, 20)
+        catStatus.BackgroundTransparency = 1
+        catStatus.Text = "Chargement du moteur Emotes…"
+        catStatus.TextColor3 = C.MUTED_DIM
+        catStatus.Font = Enum.Font.Code
+        catStatus.TextSize = 12
+        catStatus.TextTruncate = Enum.TextTruncate.AtEnd
+        catStatus.TextXAlignment = Enum.TextXAlignment.Left
+        catStatus.ZIndex = 7
+        catStatus.Parent = catCard
+
+        -- Carte roue & theme
+        local wheelCard = createCard(container, "EmotesWheelCard", UDim2.fromOffset(24, 732), UDim2.fromOffset(803, 196), C.SURFACE_ALT)
+        cardTitle(wheelCard, "EmotesWheelTitle", "ROUE, THEME & PAGES DE FAVORIS")
+
+        local speedLabel = Instance.new("TextLabel")
+        speedLabel.Name = "EmotesSpeedLabel"
+        speedLabel.Position = UDim2.fromOffset(18, 42)
+        speedLabel.Size = UDim2.fromOffset(240, 24)
+        speedLabel.BackgroundTransparency = 1
+        speedLabel.Text = "Vitesse emote : 1"
+        speedLabel.TextColor3 = C.MUTED
+        speedLabel.Font = Enum.Font.Gotham
+        speedLabel.TextSize = 12
+        speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+        speedLabel.ZIndex = 7
+        speedLabel.Parent = wheelCard
+
+        local speedSlider, speedSliderFill, speedSliderKnob = createSlider(wheelCard, "EmotesSpeedSlider", UDim2.fromOffset(264, 50), 500, 0.18)
+
+        local hudBtn = createToggleButton(wheelCard, "EmotesHudEditorToggle", "EDITEUR HUD ROUE : OFF", UDim2.fromOffset(18, 88), UDim2.fromOffset(383, 40))
+        local cleanBtn = createButton(wheelCard, "EmotesCleanFavoritesButton", "NETTOYER LES FAVORIS SUPPRIMES", UDim2.fromOffset(413, 88), UDim2.fromOffset(372, 40), C.FLING_ON, 5)
+
+        local themePrevBtn = createButton(wheelCard, "EmotesThemePrevButton", "◀ THEME", UDim2.fromOffset(18, 138), UDim2.fromOffset(150, 40), C.BUTTON, 5)
+        local themeLabel = Instance.new("TextLabel")
+        themeLabel.Name = "EmotesThemeLabel"
+        themeLabel.Position = UDim2.fromOffset(176, 138)
+        themeLabel.Size = UDim2.fromOffset(220, 40)
+        themeLabel.BackgroundTransparency = 1
+        themeLabel.Text = "Theme : —"
+        themeLabel.TextColor3 = C.WHITE
+        themeLabel.Font = Enum.Font.Code
+        themeLabel.TextSize = 12
+        themeLabel.TextXAlignment = Enum.TextXAlignment.Center
+        themeLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        themeLabel.ZIndex = 7
+        themeLabel.Parent = wheelCard
+        local themeNextBtn = createButton(wheelCard, "EmotesThemeNextButton", "THEME ▶", UDim2.fromOffset(404, 138), UDim2.fromOffset(150, 40), C.BUTTON, 5)
+
+        local favPagePrevBtn = createButton(wheelCard, "EmotesFavPagePrevButton", "◀ PAGE FAV", UDim2.fromOffset(562, 138), UDim2.fromOffset(110, 40), C.BUTTON, 5)
+        local favPageNextBtn = createButton(wheelCard, "EmotesFavPageNextButton", "FAV ▶", UDim2.fromOffset(680, 138), UDim2.fromOffset(105, 40), C.BUTTON, 5)
+
+        -- Carte reglages avances (visibilite roue + divers)
+        local advCard = createCard(container, "EmotesAdvancedCard", UDim2.fromOffset(24, 940), UDim2.fromOffset(803, 252), C.SURFACE)
+        cardTitle(advCard, "EmotesAdvancedTitle", "REGLAGES DE LA ROUE & DIVERS")
+
+        local advToggles = {}
+        local advDefs = {
+            { key = "NotifyEnabled", label = "NOTIFICATIONS" },
+            { key = "AuthenticFirstPage", label = "EMOTES AUTHENTIQUES PAGE 1" },
+            { key = "SearchVisible", label = "BARRE DE RECHERCHE (ROUE)" },
+            { key = "FavVisible", label = "BOUTON FAVORIS (ROUE)" },
+            { key = "ModeVisible", label = "BOUTON MODE (ROUE)" },
+            { key = "FreezeVisible", label = "BOUTON GEL (ROUE)" },
+            { key = "SpeedVisible", label = "BOUTON VITESSE (ROUE)" },
+            { key = "NavVisible", label = "CONTROLES DE PAGE (ROUE)" },
+            { key = "DiscordVisible", label = "BOUTON DISCORD (ROUE)" },
+        }
+        for i, def in ipairs(advDefs) do
+            local col = (i - 1) % 3
+            local row = math.floor((i - 1) / 3)
+            local bx = 18 + col * 259
+            local by = 42 + row * 48
+            local b = createToggleButton(advCard, "EmotesAdvToggle_" .. def.key, def.label .. " : OFF", UDim2.fromOffset(bx, by), UDim2.fromOffset(247, 40))
+            advToggles[def.key] = { button = b, label = def.label }
+            local key = def.key
+            Core.Diagnostics.SafeConnect(maid, b.MouseButton1Click, "UI.MainMenu", "EmotesAdv_" .. key, function()
+                local mod = emotesMod()
+                if not mod or not mod.SetConfigValue then
+                    catStatus.Text = "Module Emotes indisponible."
+                    return
+                end
+                local st = mod.GetState and mod.GetState()
+                local cur = st and st.config and st.config[key]
+                local ok, err = mod.SetConfigValue(key, cur ~= true)
+                if ok then
+                    if key == "AuthenticFirstPage" or key == "NavVisible" or key == "SearchVisible" or key == "FavVisible" or key == "ModeVisible" or key == "FreezeVisible" or key == "SpeedVisible" or key == "DiscordVisible" then
+                        pcall(function()
+                            if mod.ApplyUIVisibility then mod.ApplyUIVisibility() end
+                        end)
+                    end
+                    if key == "AuthenticFirstPage" and mod.RefreshCatalogPage then
+                        pcall(mod.RefreshCatalogPage)
+                    end
+                else
+                    Core.Diagnostics.Warn("UI.MainMenu", "EMOTES_ADV_FAIL", tostring(err))
+                    catStatus.Text = "Reglage refuse : " .. tostring(err)
+                end
+                refreshEmotesUI(true)
+            end)
+        end
+
+        local randomAllBtn = createButton(advCard, "EmotesRandomAllButton", "ALEATOIRE : TOUS", UDim2.fromOffset(18, 196), UDim2.fromOffset(383, 40), C.DEEP_VIOLET, 5)
+        local randomFavBtn = createButton(advCard, "EmotesRandomFavButton", "ALEATOIRE : FAVORIS", UDim2.fromOffset(413, 196), UDim2.fromOffset(372, 40), C.BUTTON, 5)
+
+        local function fail(what, err)
+            Core.Diagnostics.Warn("UI.MainMenu", "EMOTES_" .. what, tostring(err))
+            catStatus.Text = what .. " refuse : " .. tostring(err)
+            catStatus.TextColor3 = Color3.fromRGB(245, 175, 90)
+        end
+
+        local function callMod(what, fnName, ...)
+            local mod = emotesMod()
+            if not mod or not mod.IsReady or not mod.IsReady() then
+                fail(what, "moteur Emotes pas encore pret")
+                return false
+            end
+            local fn = mod[fnName]
+            if type(fn) ~= "function" then
+                fail(what, "fonction indisponible")
+                return false
+            end
+            local ok, err = fn(...)
+            if ok then
+                catStatus.TextColor3 = C.MUTED
+            else
+                fail(what, err or "echec")
+            end
+            return ok == true
+        end
+
+        local lastSignature = nil
+
+        local function rebuildItems(items, category)
+            for _, child in ipairs(grid:GetChildren()) do
+                if child:IsA("GuiObject") then
+                    child:Destroy()
+                end
+            end
+            local mod = emotesMod()
+            for i, item in ipairs(items) do
+                local col = (i - 1) % 2
+                local row = math.floor((i - 1) / 2)
+                local x = 6 + col * 384
+                local y = 6 + row * 40
+                local isFav = mod and mod.IsFavoriteItem and mod.IsFavoriteItem(item)
+                local label = (isFav and "★ " or "") .. tostring(item.name or item.id)
+                local b = createButton(grid, "EmotesItem_" .. tostring(i), label, UDim2.fromOffset(x, y), UDim2.fromOffset(330, 34), C.BUTTON, 5)
+                b.TextSize = 12
+                b.TextXAlignment = Enum.TextXAlignment.Left
+                addPadding(b, 0, 0, 12, 12)
+                local captured = item
+                Core.Diagnostics.SafeConnect(maid, b.MouseButton1Click, "UI.MainMenu", "EmotesItemPlay_" .. tostring(i), function()
+                    local m = emotesMod()
+                    local st = m and m.GetState and m.GetState()
+                    if st and st.favoritesEnabled then
+                        callMod("FAVORITE_ITEM", "ToggleFavoriteItem", captured)
+                    else
+                        callMod("PLAY_ITEM", "PlayItem", captured)
+                    end
+                    refreshEmotesUI(true)
+                end)
+                local star = createButton(grid, "EmotesItemFav_" .. tostring(i), isFav and "★" or "☆", UDim2.fromOffset(x + 338, y), UDim2.fromOffset(40, 34), isFav and C.DEEP_VIOLET or C.BUTTON, 5)
+                star.TextSize = 14
+                Core.Diagnostics.SafeConnect(maid, star.MouseButton1Click, "UI.MainMenu", "EmotesItemFav_" .. tostring(i), function()
+                    callMod("FAVORITE_ITEM", "ToggleFavoriteItem", captured)
+                    refreshEmotesUI(true)
+                end)
+            end
+            if category then
+                catStatus.Text = "Categorie page : " .. tostring(category) .. " · " .. tostring(#items) .. " element(s)"
+            end
+        end
+
+        local function refreshEmotesUI(force)
+            local mod = emotesMod()
+            if not mod then
+                catStatus.Text = "Module Emotes indisponible."
+                return
+            end
+            local st = mod.GetState and mod.GetState()
+            if not st then
+                if not mod.IsReady or not mod.IsReady() then
+                    catStatus.Text = "Moteur Emotes en demarrage ou indisponible…"
+                end
+                return
+            end
+            local ecfg = st.config or {}
+            local isAnim = st.mode == "animation"
+            modeEmoteBtn.BackgroundColor3 = isAnim and C.BUTTON or C.DEEP_VIOLET
+            modeEmoteBtn:SetAttribute("BaseColor", modeEmoteBtn.BackgroundColor3)
+            modeAnimBtn.BackgroundColor3 = isAnim and C.DEEP_VIOLET or C.BUTTON
+            modeAnimBtn:SetAttribute("BaseColor", modeAnimBtn.BackgroundColor3)
+            setToggle(freezeBtn, "GEL (WALK)", st.freezeEnabled)
+            setToggle(speedToggleBtn, "VITESSE EMOTE", st.speedEnabled)
+            setToggle(favModeBtn, "MODE FAVORIS", st.favoritesEnabled)
+            setToggle(reloadBtn, "AUTO-RELOAD ANIM", ecfg.AutoReloadEnabled == true)
+            setToggle(hudBtn, "EDITEUR HUD ROUE", st.hudEditorActive)
+            pageLabel.Text = "Page " .. tostring(st.page or 1) .. " / " .. tostring(st.totalPages or 1) .. (isAnim and " · ANIMATIONS" or " · EMOTES")
+            themeLabel.Text = "Theme : " .. tostring(ecfg.SelectedTheme or "Default")
+            local speedVal = tonumber(ecfg.EmoteSpeed) or 1
+            speedLabel.Text = "Vitesse emote : " .. tostring(speedVal)
+            local pct = math.clamp((speedVal - 0.1) / 4.9, 0, 1)
+            if speedSliderFill then speedSliderFill.Size = UDim2.new(pct, 0, 1, 0) end
+            if speedSliderKnob then speedSliderKnob.Position = UDim2.new(pct, 0, 0.5, 0) end
+            randomAllBtn.BackgroundColor3 = (ecfg.RandomMode ~= "Favorites") and C.DEEP_VIOLET or C.BUTTON
+            randomAllBtn:SetAttribute("BaseColor", randomAllBtn.BackgroundColor3)
+            randomFavBtn.BackgroundColor3 = (ecfg.RandomMode == "Favorites") and C.DEEP_VIOLET or C.BUTTON
+            randomFavBtn:SetAttribute("BaseColor", randomFavBtn.BackgroundColor3)
+            for key, entry in pairs(advToggles) do
+                setToggle(entry.button, entry.label, ecfg[key] == true)
+            end
+
+            local items, category = {}, nil
+            if mod.GetCurrentPageItems then
+                items, category = mod.GetCurrentPageItems()
+            end
+            local parts = { tostring(st.mode), tostring(st.page), tostring(st.totalPages), tostring(st.searchTerm or ""), tostring(st.favoritesEnabled), tostring(st.emotePage) }
+            for _, it in ipairs(items) do
+                table.insert(parts, tostring(it.id))
+            end
+            local sig = table.concat(parts, "|")
+            if force or sig ~= lastSignature then
+                lastSignature = sig
+                rebuildItems(items, category)
+            end
+            if st.isLoading then
+                catStatus.Text = "Chargement du catalogue…"
+                catStatus.TextColor3 = C.MUTED_DIM
+            elseif st.playing then
+                catStatus.Text = "Lecture en cours (roue synchronisee) · " .. tostring(st.totalEmotesLoaded or 0) .. " emotes charges"
+                catStatus.TextColor3 = C.ELECTRIC_VIOLET_SOFT
+            end
+        end
+
+        Core.Diagnostics.SafeConnect(maid, modeEmoteBtn.MouseButton1Click, "UI.MainMenu", "EmotesModeEmote", function()
+            local st = emotesMod() and emotesMod().GetState and emotesMod().GetState()
+            if st and st.mode ~= "emote" then
+                callMod("MODE", "ToggleEmoteMode")
+            end
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, modeAnimBtn.MouseButton1Click, "UI.MainMenu", "EmotesModeAnim", function()
+            local st = emotesMod() and emotesMod().GetState and emotesMod().GetState()
+            if st and st.mode ~= "animation" then
+                callMod("MODE", "ToggleEmoteMode")
+            end
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, randomBtn.MouseButton1Click, "UI.MainMenu", "EmotesRandom", function()
+            callMod("RANDOM", "PlayRandom")
+        end)
+        Core.Diagnostics.SafeConnect(maid, stopBtn.MouseButton1Click, "UI.MainMenu", "EmotesStop", function()
+            callMod("STOP", "StopEmote")
+        end)
+        Core.Diagnostics.SafeConnect(maid, refreshBtn.MouseButton1Click, "UI.MainMenu", "EmotesRefreshCatalog", function()
+            callMod("REFRESH_CATALOG", "RefreshCatalog")
+            task.delay(0.6, function() refreshEmotesUI(true) end)
+        end)
+        Core.Diagnostics.SafeConnect(maid, freezeBtn.MouseButton1Click, "UI.MainMenu", "EmotesFreeze", function()
+            callMod("FREEZE", "ToggleFreeze")
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, speedToggleBtn.MouseButton1Click, "UI.MainMenu", "EmotesSpeedToggle", function()
+            callMod("SPEED_TOGGLE", "ToggleSpeed")
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, favModeBtn.MouseButton1Click, "UI.MainMenu", "EmotesFavMode", function()
+            callMod("FAV_MODE", "ToggleFavoritesMode")
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, reloadBtn.MouseButton1Click, "UI.MainMenu", "EmotesAutoReload", function()
+            callMod("AUTO_RELOAD", "ToggleAutoReload")
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, hudBtn.MouseButton1Click, "UI.MainMenu", "EmotesHudEditor", function()
+            local st = emotesMod() and emotesMod().GetState and emotesMod().GetState()
+            callMod("HUD_EDITOR", "SetHudEditor", not (st and st.hudEditorActive))
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, cleanBtn.MouseButton1Click, "UI.MainMenu", "EmotesCleanFavorites", function()
+            callMod("CLEAN_FAVORITES", "CleanDeletedFavorites")
+            task.delay(0.6, function() refreshEmotesUI(true) end)
+        end)
+        Core.Diagnostics.SafeConnect(maid, prevBtn.MouseButton1Click, "UI.MainMenu", "EmotesPrevPage", function()
+            callMod("PREV_PAGE", "PreviousPage")
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, nextBtn.MouseButton1Click, "UI.MainMenu", "EmotesNextPage", function()
+            callMod("NEXT_PAGE", "NextPage")
+            refreshEmotesUI(true)
+        end)
+        Core.Diagnostics.SafeConnect(maid, searchBox.FocusLost, "UI.MainMenu", "EmotesSearchFocusLost", function(enterPressed)
+            if enterPressed then
+                callMod("SEARCH", "Search", searchBox.Text)
+                refreshEmotesUI(true)
+            end
+        end)
+        Core.Diagnostics.SafeConnect(maid, gotoBox.FocusLost, "UI.MainMenu", "EmotesGotoFocusLost", function(enterPressed)
+            if enterPressed then
+                local n = tonumber(gotoBox.Text)
+                if n then
+                    callMod("GOTO_PAGE", "GoToPage", n)
+                else
+                    catStatus.Text = "Numero de page invalide."
+                end
+                refreshEmotesUI(true)
+            end
+        end)
+
+        local function cycleTheme(step)
+            local mod = emotesMod()
+            if not mod or not mod.GetThemeNames then
+                fail("THEME", "themes indisponibles")
+                return
+            end
+            local names = mod.GetThemeNames()
+            if type(names) ~= "table" or #names == 0 then
+                fail("THEME", "aucun theme")
+                return
+            end
+            local st = mod.GetState and mod.GetState()
+            local cur = st and st.config and st.config.SelectedTheme or names[1]
+            local idx = 1
+            for i, n in ipairs(names) do
+                if n == cur then idx = i break end
+            end
+            idx = ((idx - 1 + step) % #names) + 1
+            callMod("THEME", "ApplyThemeByName", names[idx])
+            refreshEmotesUI(true)
+        end
+        Core.Diagnostics.SafeConnect(maid, themePrevBtn.MouseButton1Click, "UI.MainMenu", "EmotesThemePrev", function() cycleTheme(-1) end)
+        Core.Diagnostics.SafeConnect(maid, themeNextBtn.MouseButton1Click, "UI.MainMenu", "EmotesThemeNext", function() cycleTheme(1) end)
+
+        local function cycleFavPage(step)
+            local mod = emotesMod()
+            if not mod or not mod.GetEmotePages then
+                fail("FAV_PAGE", "pages de favoris indisponibles")
+                return
+            end
+            local pages = mod.GetEmotePages()
+            if type(pages) ~= "table" or #pages == 0 then
+                fail("FAV_PAGE", "aucune page")
+                return
+            end
+            local st = mod.GetState and mod.GetState()
+            local cur = st and st.emotePage or pages[1]
+            local idx = 1
+            for i, n in ipairs(pages) do
+                if n == cur then idx = i break end
+            end
+            idx = ((idx - 1 + step) % #pages) + 1
+            callMod("FAV_PAGE", "SwitchEmotePage", pages[idx])
+            refreshEmotesUI(true)
+        end
+        Core.Diagnostics.SafeConnect(maid, favPagePrevBtn.MouseButton1Click, "UI.MainMenu", "EmotesFavPagePrev", function() cycleFavPage(-1) end)
+        Core.Diagnostics.SafeConnect(maid, favPageNextBtn.MouseButton1Click, "UI.MainMenu", "EmotesFavPageNext", function() cycleFavPage(1) end)
+
+        Core.Diagnostics.SafeConnect(maid, randomAllBtn.MouseButton1Click, "UI.MainMenu", "EmotesRandomAll", function()
+            callMod("RANDOM_MODE", "SetRandomMode", "All")
+        end)
+        Core.Diagnostics.SafeConnect(maid, randomFavBtn.MouseButton1Click, "UI.MainMenu", "EmotesRandomFav", function()
+            callMod("RANDOM_MODE", "SetRandomMode", "Favorites")
+            refreshEmotesUI(true)
+        end)
+
+        -- Slider vitesse (0.1 .. 5.0)
+        local UIS = (Core.Environment and Core.Environment.Services and Core.Environment.Services.UserInputService) or game:GetService("UserInputService")
+        local draggingSpeed = false
+        local function speedFromPosition(inputPosition)
+            if not speedSlider then return end
+            local pos = speedSlider.AbsolutePosition
+            local size = speedSlider.AbsoluteSize
+            if size.X <= 0 then return end
+            local pct = math.clamp((inputPosition.X - pos.X) / size.X, 0, 1)
+            local value = 0.1 + pct * 4.9
+            value = math.floor(value * 100 + 0.5) / 100
+            local mod = emotesMod()
+            if mod and mod.SetEmoteSpeed then
+                local ok, err = mod.SetEmoteSpeed(value)
+                if not ok then
+                    fail("SPEED_SET", err)
+                end
+            end
+            speedLabel.Text = "Vitesse emote : " .. tostring(value)
+            if speedSliderFill then speedSliderFill.Size = UDim2.new(pct, 0, 1, 0) end
+            if speedSliderKnob then speedSliderKnob.Position = UDim2.new(pct, 0, 0.5, 0) end
+        end
+        Core.Diagnostics.SafeConnect(maid, speedSliderKnob.MouseButton1Down, "UI.MainMenu", "EmotesSpeedDown", function(input)
+            draggingSpeed = true
+            speedFromPosition(input.Position)
+        end)
+        Core.Diagnostics.SafeConnect(maid, UIS.InputChanged, "UI.MainMenu", "EmotesSpeedDrag", function(input)
+            if draggingSpeed and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                speedFromPosition(input.Position)
+            end
+        end)
+        Core.Diagnostics.SafeConnect(maid, UIS.InputEnded, "UI.MainMenu", "EmotesSpeedUp", function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                draggingSpeed = false
+            end
+        end)
+
+        elements.emotesModeEmoteButton = modeEmoteBtn
+        elements.emotesModeAnimButton = modeAnimBtn
+        elements.emotesRandomButton = randomBtn
+        elements.emotesStopButton = stopBtn
+        elements.emotesRefreshButton = refreshBtn
+        elements.emotesFreezeButton = freezeBtn
+        elements.emotesSpeedToggleButton = speedToggleBtn
+        elements.emotesFavModeButton = favModeBtn
+        elements.emotesAutoReloadButton = reloadBtn
+        elements.emotesSearchInput = searchBox
+        elements.emotesPrevPageButton = prevBtn
+        elements.emotesNextPageButton = nextBtn
+        elements.emotesGotoPageInput = gotoBox
+        elements.emotesPageLabel = pageLabel
+        elements.emotesCatalogStatusLabel = catStatus
+        elements.emotesItemsGrid = grid
+        elements.emotesSpeedSlider = speedSlider
+        elements.emotesSpeedSliderFill = speedSliderFill
+        elements.emotesSpeedSliderKnob = speedSliderKnob
+        elements.emotesSpeedLabel = speedLabel
+        elements.emotesHudEditorButton = hudBtn
+        elements.emotesCleanFavoritesButton = cleanBtn
+        elements.emotesThemeLabel = themeLabel
+        elements.emotesThemePrevButton = themePrevBtn
+        elements.emotesThemeNextButton = themeNextBtn
+        elements.emotesFavPagePrevButton = favPagePrevBtn
+        elements.emotesFavPageNextButton = favPageNextBtn
+        elements.emotesRandomAllButton = randomAllBtn
+        elements.emotesRandomFavButton = randomFavBtn
+        elements.emotesAdvancedToggles = advToggles
+
+        refreshEmotesUI(true)
+
+        task.spawn(function()
+            while container and container.Parent do
+                refreshEmotesUI(false)
+                task.wait(0.4)
+            end
+        end)
+    end
+
+
     local function buildServerScanSection(container)
         local cfg = Core.Config.UI
         local C = cfg.Colors
@@ -8137,6 +8695,16 @@ UI.MainMenu = (function()
             order = 6,
             buildContent = function(container)
                 buildChatSection(container)
+            end,
+        })
+
+        Menu.RegisterSection({
+            id = "emotes",
+            label = "Emotes",
+            subtitle = "EMOTES, ANIMATIONS & ROUE",
+            order = 7,
+            buildContent = function(container)
+                buildEmotesSection(container)
             end,
         })
 
@@ -23055,6 +23623,83 @@ Modules.EmotesSystem = (function()
         emotesEnv = nil
     end
 
+    -- PONTS NEXUM 3.8.0 : exposition propre, vers la section Emotes du menu
+    -- principal, des fonctionnalites du moteur isole (wrappeur + wheel).
+    -- Les fonctions restent definies dans l'env isole (identifiants historiques
+    -- inchanges, persistance 7yd7/ conservee) ; seuls des alias stables sont
+    -- publies sur Mod. Aucun appel n'est emetteur vers le serveur : playEmote
+    -- et applyAnimation ne font que piloter le Humanoid local.
+    local emotesApiReady = false
+    local emotesApiCallbacks = {}
+    local function publishEmotesApi(env)
+        if type(env) ~= "table" then return false end
+        -- References stables : materialisees maintenant contre _ENV,
+        -- donc insensibles aux reassignations ulterieures de l'env isole.
+        local api = {
+            playEmote = env.playEmote,
+            playRandomEmote = env.playRandomEmote,
+            stopEmotes = env.stopEmotes,
+            stopCurrentEmote = env.stopCurrentEmote,
+            applyAnimation = env.applyAnimation,
+            toggleEmoteWalk = env.toggleEmoteWalk,
+            toggleSpeedEmote = env.toggleSpeedEmote,
+            toggleFavoriteMode = env.toggleFavoriteMode,
+            toggleAutoReload = env.toggleAutoReload,
+            toggleMode = env.toggleModeNexum,
+            toggleFavorite = env.toggleFavorite,
+            toggleFavoriteAnimation = env.toggleFavoriteAnimation,
+            searchEmotes = env.searchEmotes,
+            searchAnimations = env.searchAnimations,
+            previousPage = env.previousPage,
+            nextPage = env.nextPage,
+            goToPage = env.goToPage,
+            calculateTotalPages = env.calculateTotalPages,
+            updateEmotes = env.updateEmotes,
+            fetchAllEmotes = env.fetchAllEmotes,
+            fetchAllAnimations = env.fetchAllAnimations,
+            enterHUDEditor = env.enterHUDEditor,
+            exitHUDEditor = env.exitHUDEditor,
+            cleanDeletedFavorites = env.cleanDeletedFavorites,
+            ApplyTheme = env.ApplyTheme,
+            GetNames = env.GetNames,
+            SaveConfig = env.SaveConfig,
+            ApplyUIVisibility = env.ApplyUIVisibility,
+            getCharacterAndHumanoid = env.getCharacterAndHumanoid,
+            SwitchEmotePage = env.SwitchEmotePage,
+            EmotesThemesRef = env.EmotesThemesRef,
+            EmotesCurrentThemeNameRef = env.EmotesCurrentThemeNameRef,
+            getCurrentPageItemsNexum = env.getCurrentPageItemsNexum,
+            pickRandomItemForMode = env.pickRandomItemForMode,
+        }
+        local hasAny = false
+        for _, fn in pairs(api) do
+            if type(fn) == "function" then
+                hasAny = true
+                break
+            end
+        end
+        if not hasAny then return false end
+        for name, fn in pairs(api) do
+            if type(fn) == "function" then
+                Mod[name] = fn
+            end
+        end
+        emotesApiReady = true
+        return true
+    end
+
+    -- Acces aux tables internes (State/Config/UI/themes) pour la lecture
+    -- d'etat et les reglages simples de la section. Lecture seule par defaut :
+    -- les ecritures passent par les fonctions publiees ci-dessus, sauf
+    -- SetConfigValue qui n'ecrit que des cles scalaires connues puis SaveConfig.
+    local EMOTES_CONFIG_KEYS = {
+        NotifyEnabled = true, AuthenticFirstPage = true, RandomEnabled = true,
+        RandomMode = true, SearchVisible = true, FavVisible = true,
+        ModeVisible = true, FreezeVisible = true, SpeedVisible = true,
+        NavVisible = true, DiscordVisible = true, SelectedTheme = true,
+        AutoReloadEnabled = true, EmoteSpeedEnabled = true,
+    }
+
     local function runEmotesIsolated()
         local baseEnv = (type(getfenv) == "function" and getfenv(0)) or _G
         emotesEnv = setmetatable({
@@ -24891,6 +25536,12 @@ Modules.EmotesSystem = (function()
 
             local themes = LoadThemes()
             local currentThemeName = Config.SelectedTheme or themes.Selected or "Default"
+
+            -- PONTS NEXUM (3.8.0) : exposition dans l'env isole pour la
+            -- section Emotes (noms + application de theme). L'import de
+            -- backup reassignant `themes` met a jour cette reference.
+            EmotesThemesRef = themes
+            EmotesCurrentThemeNameRef = currentThemeName
             if not themes[currentThemeName] then currentThemeName = "Default" end
 
             local themeDropdown
@@ -25261,6 +25912,7 @@ Modules.EmotesSystem = (function()
 
             themeDropdown = SettingsLib.AddDropdown(ThemeTab, "Select Theme", GetNames(), currentThemeName, function(v)
                 currentThemeName = v
+                EmotesCurrentThemeNameRef = v
                 Config.SelectedTheme = v
                 SaveConfig()
                 if themes[v] then
@@ -27003,6 +27655,23 @@ Modules.EmotesSystem = (function()
                     if list[i] then table.insert(items, list[i]) end
                 end
                 return items
+            end
+
+            -- PONTS NEXUM (3.8.0) : items de la page courante, meme
+            -- decoupage que updateEmotes/updateAnimations (categories,
+            -- random en tete de 1re page portant le random). Lecture seule :
+            -- ne modifie ni State ni la roue.
+            function getCurrentPageItemsNexum()
+                local categories = getCategoryStats()
+                local accumulated = 0
+                for _, cat in ipairs(categories) do
+                    if State.currentPage <= accumulated + cat.pages then
+                        local adjusted = State.currentPage - accumulated
+                        return getListSlice(cat.list, adjusted, cat.hasRandom), cat.name
+                    end
+                    accumulated = accumulated + cat.pages
+                end
+                return {}, nil
             end
 
             function getRandomSourceList()
@@ -29462,6 +30131,70 @@ Modules.EmotesSystem = (function()
                 end
             end
 
+            -- PONTS NEXUM (3.8.0) : bascule emote<->animation reutilisant
+            -- EXACTEMENT la logique du bouton Changepage de la roue
+            -- (meme sequence, memes monitors), exposee pour la section.
+            function toggleModeNexum()
+                stopEmoteClickDetection()
+                if State.animImageSpamConn then
+                    State.animImageSpamConn:Disconnect()
+                    State.animImageSpamConn = nil
+                    State.animImageSpamMap = nil
+                    State.animImageSpamTicks = nil
+                    State.animImageSpamToken = State.animImageSpamToken + 1
+                end
+                if State.currentMode == "emote" then
+                    State.savedEmotePage = State.currentPage
+                    State.currentMode = "animation"
+                    local function applyAnimationModeUI()
+                        State.suppressSearch = true
+                        if UI.Search then UI.Search.Text = State.animationSearchTerm end
+                        State.suppressSearch = false
+                        if State.animationSearchTerm ~= "" then
+                            searchAnimations(State.animationSearchTerm)
+                        end
+                        State.currentPage = State.savedAnimPage
+                        State.totalPages = calculateTotalPages()
+                        updatePageDisplay()
+                        updateEmotes()
+                        updateScriptPriorityOverlay()
+                        State.animationMonitorToken = State.animationMonitorToken + 1
+                        local token = State.animationMonitorToken
+                        State.isMonitoringClicks = true
+                        task.spawn(function()
+                            monitorAnimations(token)
+                        end)
+                    end
+                    applyAnimationModeUI()
+                    local beforeVersion = State.animationCacheVersion
+                    task.spawn(function()
+                        fetchAllAnimations()
+                        if State.currentMode ~= "animation" then return end
+                        if State.animationCacheVersion ~= beforeVersion then
+                            applyAnimationModeUI()
+                        end
+                    end)
+                else
+                    State.savedAnimPage = State.currentPage
+                    State.currentMode = "emote"
+                    clearCustomHitboxes()
+                    State.suppressSearch = true
+                    if UI.Search then UI.Search.Text = State.emoteSearchTerm end
+                    State.suppressSearch = false
+                    if State.emoteSearchTerm ~= "" and searchEmotes then
+                        searchEmotes(State.emoteSearchTerm)
+                    end
+                    State.currentPage = State.savedEmotePage
+                    State.totalPages = calculateTotalPages()
+                    updatePageDisplay()
+                    updateEmotes()
+                    updateScriptPriorityOverlay()
+                    if State.favoriteEnabled then
+                        setupEmoteClickDetection()
+                    end
+                end
+            end
+
             function toggleAutoReload()
                 sharedCache.autoReloadEnabled = not sharedCache.autoReloadEnabled
                 Config.AutoReloadEnabled = sharedCache.autoReloadEnabled
@@ -31543,6 +32276,11 @@ Modules.EmotesSystem = (function()
             setfenv(bootEmotesBody, emotesEnv)
         end
         bootEmotesBody()
+
+        -- PONTS NEXUM (3.8.0) : les references de l'environnement isole sont
+        -- publiees ICI seulement : toute reference ulterieure via l'env est
+        -- matérialisee contre la table _ENV a ce moment-la, donc stable.
+        publishEmotesApi(emotesEnv)
     end
 
     function Mod.Init(context)
@@ -31596,11 +32334,398 @@ Modules.EmotesSystem = (function()
         end
     end
 
+    -- ========================================================================
+    -- API PUBLIQUE NEXUM (3.8.0) — consommee par la section Emotes du menu.
+    -- Chaque fonction delegue a la reference publiee par publishEmotesApi
+    -- (env isole) ; si le moteur n'a pas encore demarre ou a echoue, elle
+    -- refuse proprement (false + raison) au lieu d'echouer silencieusement.
+    -- ========================================================================
+
+    local function emotesCall(name, ...)
+        if not isAlive() then
+            return false, "module Emotes arrete"
+        end
+        local fn = Mod[name]
+        if type(fn) ~= "function" then
+            return false, "fonction Emotes indisponible : " .. tostring(name)
+        end
+        return true, fn(...)
+    end
+
+    function Mod.IsReady()
+        return isAlive() and emotesApiReady
+    end
+
+    function Mod.PlayEmoteById(emoteId)
+        local id = tonumber(emoteId)
+        if not id or id <= 0 then
+            return false, "ID d'emote invalide"
+        end
+        if not isAlive() then
+            return false, "module Emotes arrete"
+        end
+        local fn = Mod.getCharacterAndHumanoid
+        if type(fn) ~= "function" then
+            return false, "personnage indisponible"
+        end
+        local _, humanoid = fn()
+        if not humanoid then
+            return false, "personnage / Humanoid introuvable"
+        end
+        local okPlay, _ = emotesCall("playEmote", humanoid, id)
+        return okPlay, okPlay and nil or "lecture de l'emote impossible"
+    end
+
+    function Mod.PlayRandom()
+        if not isAlive() then
+            return false, "module Emotes arrete"
+        end
+        local fn = Mod.getCharacterAndHumanoid
+        local humanoid = nil
+        if type(fn) == "function" then
+            local _, hum = fn()
+            humanoid = hum
+        end
+        if not humanoid then
+            return false, "personnage / Humanoid introuvable"
+        end
+        local pick = Mod.pickRandomItemForMode
+        if type(pick) ~= "function" then
+            return false, "source aleatoire indisponible"
+        end
+        local item = pick()
+        if not item or not item.id then
+            return false, "aucun emote/animation dans la source aleatoire"
+        end
+        local envRef = emotesEnv
+        local mode = envRef and envRef.State and envRef.State.currentMode
+        if mode == "animation" then
+            if type(Mod.applyAnimation) == "function" then
+                Mod.applyAnimation(item)
+                return true, nil
+            end
+            return false, "applyAnimation indisponible"
+        end
+        local okPlay, _ = emotesCall("playRandomEmote", humanoid, item.id)
+        return okPlay, okPlay and nil or "lecture aleatoire impossible"
+    end
+
+    function Mod.StopEmote()
+        local ok, _ = emotesCall("stopCurrentEmote")
+        if not ok then
+            return false, "arret impossible (moteur arrete)"
+        end
+        pcall(function()
+            Mod.stopEmotes()
+        end)
+        return true, nil
+    end
+
+    function Mod.ToggleFreeze()
+        local ok, _ = emotesCall("toggleEmoteWalk")
+        return ok, ok and nil or "gel indisponible"
+    end
+
+    function Mod.ToggleSpeed()
+        local ok, _ = emotesCall("toggleSpeedEmote")
+        return ok, ok and nil or "vitesse indisponible"
+    end
+
+    function Mod.ToggleFavoritesMode()
+        local ok, _ = emotesCall("toggleFavoriteMode")
+        return ok, ok and nil or "mode favoris indisponible"
+    end
+
+    function Mod.ToggleEmoteMode()
+        local ok, _ = emotesCall("toggleMode")
+        return ok, ok and nil or "bascule emote/animation indisponible"
+    end
+
+    function Mod.ToggleAutoReload()
+        local ok, _ = emotesCall("toggleAutoReload")
+        return ok, ok and nil or "auto-reload indisponible"
+    end
+
+    function Mod.Search(term)
+        local raw = tostring(term or "")
+        local envRef = emotesEnv
+        local mode = envRef and envRef.State and envRef.State.currentMode
+        if mode == "animation" then
+            return (emotesCall("searchAnimations", raw))
+        end
+        return (emotesCall("searchEmotes", raw))
+    end
+
+    function Mod.NextPage()
+        return (emotesCall("nextPage"))
+    end
+
+    function Mod.PreviousPage()
+        return (emotesCall("previousPage"))
+    end
+
+    function Mod.GoToPage(page)
+        local n = tonumber(page)
+        if not n then
+            return false, "page invalide"
+        end
+        return (emotesCall("goToPage", n))
+    end
+
+    function Mod.RefreshCatalog()
+        local okA, _ = emotesCall("fetchAllEmotes")
+        local okB, _ = emotesCall("fetchAllAnimations")
+        if not (okA or okB) then
+            return false, "rechargement impossible"
+        end
+        return true, nil
+    end
+
+    function Mod.SetHudEditor(enabled)
+        if enabled then
+            return (emotesCall("enterHUDEditor"))
+        end
+        return (emotesCall("exitHUDEditor"))
+    end
+
+    function Mod.CleanDeletedFavorites()
+        local fn = Mod.cleanDeletedFavorites
+        if type(fn) ~= "function" then
+            return false, "nettoyage indisponible dans ce build du moteur"
+        end
+        local ok, _ = emotesCall("cleanDeletedFavorites")
+        return ok, ok and nil or "nettoyage impossible"
+    end
+
+    function Mod.GetThemeNames()
+        local envRef = emotesEnv
+        local names = {}
+        if envRef and type(envRef.GetNames) == "function" then
+            local ok, list = pcall(envRef.GetNames)
+            if ok and type(list) == "table" then
+                names = list
+            end
+        end
+        return names
+    end
+
+    function Mod.ApplyThemeByName(name)
+        local envRef = emotesEnv
+        if not envRef or type(envRef.ApplyTheme) ~= "function" then
+            return false, "themes indisponibles"
+        end
+        local themesRef = envRef.EmotesThemesRef or Mod.EmotesThemesRef
+        if type(themesRef) ~= "table" then
+            return false, "application de theme indisponible"
+        end
+        local data = themesRef[tostring(name or "")]
+        if not data then
+            return false, "theme introuvable : " .. tostring(name)
+        end
+        local ok, err = pcall(envRef.ApplyTheme, data)
+        if not ok then
+            return false, tostring(err)
+        end
+        if envRef.Config then
+            envRef.Config.SelectedTheme = tostring(name)
+        end
+        envRef.EmotesCurrentThemeNameRef = tostring(name)
+        if type(envRef.SaveConfig) == "function" then pcall(envRef.SaveConfig) end
+        return true, nil
+    end
+
+    function Mod.SetConfigValue(key, value)
+        if not EMOTES_CONFIG_KEYS[key] then
+            return false, "cle de configuration non exposee : " .. tostring(key)
+        end
+        local envRef = emotesEnv
+        if not envRef or type(envRef.Config) ~= "table" then
+            return false, "configuration Emotes indisponible"
+        end
+        envRef.Config[key] = value
+        if type(envRef.SaveConfig) == "function" then
+            pcall(envRef.SaveConfig)
+        end
+        return true, nil
+    end
+
+    function Mod.SetEmoteSpeed(value)
+        local num = tonumber(value)
+        if not num then
+            return false, "vitesse invalide"
+        end
+        num = math.clamp(num, 0.1, 5)
+        local envRef = emotesEnv
+        if not envRef or type(envRef.Config) ~= "table" then
+            return false, "configuration Emotes indisponible"
+        end
+        envRef.Config.EmoteSpeed = num
+        local uiRef = envRef.UI
+        if uiRef and uiRef.SpeedBox then
+            pcall(function()
+                uiRef.SpeedBox.Text = tostring(num)
+            end)
+        end
+        if type(envRef.SaveConfig) == "function" then
+            pcall(envRef.SaveConfig)
+        end
+        return true, nil
+    end
+
+    function Mod.SetRandomMode(mode)
+        if mode ~= "All" and mode ~= "Favorites" then
+            return false, "mode aleatoire invalide"
+        end
+        return Mod.SetConfigValue("RandomMode", mode)
+    end
+
+    function Mod.GetEmotePages()
+        local envRef = emotesEnv
+        local pages = {}
+        if envRef and envRef.State and envRef.State.EmotePages
+            and type(envRef.State.EmotePages.Order) == "table" then
+            for _, name in ipairs(envRef.State.EmotePages.Order) do
+                table.insert(pages, tostring(name))
+            end
+        end
+        if #pages == 0 then
+            pages = { "Default" }
+        end
+        return pages
+    end
+
+    function Mod.SwitchEmotePage(pageName)
+        local envRef = emotesEnv
+        if envRef and type(envRef.SwitchEmotePage) == "function" then
+            local ok, err = pcall(envRef.SwitchEmotePage, tostring(pageName or "Default"))
+            if ok then
+                return true, nil
+            end
+            return false, tostring(err)
+        end
+        return false, "pages de favoris indisponibles"
+    end
+
+    function Mod.GetCurrentPageItems()
+        local envRef = emotesEnv
+        if not envRef or type(envRef.getCurrentPageItemsNexum) ~= "function" then
+            return {}, nil
+        end
+        local ok, items, category = pcall(envRef.getCurrentPageItemsNexum)
+        if not ok or type(items) ~= "table" then
+            return {}, nil
+        end
+        local out = {}
+        for _, item in ipairs(items) do
+            if item and item.id ~= nil then
+                table.insert(out, {
+                    id = item.id,
+                    name = tostring(item.name or ("#" .. tostring(item.id))),
+                    bundledItems = item.bundledItems,
+                })
+            end
+        end
+        return out, category
+    end
+
+    function Mod.PlayItem(item)
+        if type(item) ~= "table" or item.id == nil then
+            return false, "item invalide"
+        end
+        local envRef = emotesEnv
+        local mode = envRef and envRef.State and envRef.State.currentMode
+        if mode == "animation" then
+            if type(Mod.applyAnimation) == "function" then
+                local ok, err = pcall(Mod.applyAnimation, item)
+                return ok, ok and nil or tostring(err)
+            end
+            return false, "applyAnimation indisponible"
+        end
+        return Mod.PlayEmoteById(item.id)
+    end
+
+    function Mod.ToggleFavoriteItem(item)
+        if type(item) ~= "table" or item.id == nil then
+            return false, "item invalide"
+        end
+        local envRef = emotesEnv
+        local mode = envRef and envRef.State and envRef.State.currentMode
+        if mode == "animation" then
+            if type(Mod.toggleFavoriteAnimation) == "function" then
+                local ok, err = pcall(Mod.toggleFavoriteAnimation, item)
+                return ok, ok and nil or tostring(err)
+            end
+            return false, "favoris animation indisponibles"
+        end
+        if type(Mod.toggleFavorite) == "function" then
+            local ok, err = pcall(Mod.toggleFavorite, item.id, tostring(item.name or item.id))
+            return ok, ok and nil or tostring(err)
+        end
+        return false, "favoris indisponibles"
+    end
+
+    function Mod.IsFavoriteItem(item)
+        if type(item) ~= "table" or item.id == nil then
+            return false
+        end
+        local envRef = emotesEnv
+        local st = envRef and envRef.State
+        if type(st) ~= "table" then
+            return false
+        end
+        local set = (st.currentMode == "animation") and st.favoriteAnimationSet or st.favoriteEmoteSet
+        if type(set) ~= "table" then
+            return false
+        end
+        return set[tostring(item.id)] == true
+    end
+
+    function Mod.GetState()
+        local envRef = emotesEnv
+        local st = envRef and envRef.State
+        local cfg = envRef and envRef.Config
+        if type(st) ~= "table" then
+            return nil
+        end
+        return {
+            mode = st.currentMode,
+            page = st.currentPage,
+            totalPages = st.totalPages,
+            searchTerm = (st.currentMode == "animation") and st.animationSearchTerm or st.emoteSearchTerm,
+            freezeEnabled = st.emotesWalkEnabled == true,
+            speedEnabled = st.speedEmoteEnabled == true,
+            favoritesEnabled = st.favoriteEnabled == true,
+            hudEditorActive = st.hudEditorActive == true,
+            isLoading = st.isLoading == true,
+            totalEmotesLoaded = st.totalEmotesLoaded or 0,
+            playing = st.currentEmoteTrack ~= nil,
+            emotePage = st.currentEmotePageName,
+            config = cfg and {
+                NotifyEnabled = cfg.NotifyEnabled,
+                AuthenticFirstPage = cfg.AuthenticFirstPage,
+                RandomEnabled = cfg.RandomEnabled,
+                RandomMode = cfg.RandomMode,
+                SearchVisible = cfg.SearchVisible,
+                FavVisible = cfg.FavVisible,
+                ModeVisible = cfg.ModeVisible,
+                FreezeVisible = cfg.FreezeVisible,
+                SpeedVisible = cfg.SpeedVisible,
+                NavVisible = cfg.NavVisible,
+                DiscordVisible = cfg.DiscordVisible,
+                SelectedTheme = cfg.SelectedTheme,
+                AutoReloadEnabled = cfg.AutoReloadEnabled,
+                EmoteSpeedEnabled = cfg.EmoteSpeedEnabled,
+                EmoteSpeed = cfg.EmoteSpeed,
+            } or nil,
+        }
+    end
+
     function Mod.GetStatus()
         return {
             running = running,
             started = started,
             hasEnv = emotesEnv ~= nil,
+            ready = emotesApiReady,
         }
     end
 
