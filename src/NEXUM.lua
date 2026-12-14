@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.7.3",
+    Version = "3.7.4",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_7_3_SURVEILLANCE_V17",
+    BuildSignature = "NEXUM_3_7_4_SURVEILLANCE_V18",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -4959,55 +4959,6 @@ UI.MainMenu = (function()
             UDim2.fromOffset(16, 338), UDim2.fromOffset(btnW, 52), "F7"
         )
 
-        -- Sélecteur de mode KILL : CONTINU (salve jusqu'à envol ou re-appui)
-        -- ou SNIPER (une frappe d'une frame, retour immédiat).
-        local flingModeCaption = Instance.new("TextLabel")
-        flingModeCaption.Name = "FlingModeCaption"
-        flingModeCaption.Position = UDim2.fromOffset(16, 398)
-        flingModeCaption.Size = UDim2.fromOffset(rightW - 32, 14)
-        flingModeCaption.BackgroundTransparency = 1
-        flingModeCaption.Text = "MODE KILL : FLING"
-        flingModeCaption.TextColor3 = C.MUTED_DIM
-        flingModeCaption.Font = Enum.Font.GothamBold
-        flingModeCaption.TextSize = 11
-        flingModeCaption.TextXAlignment = Enum.TextXAlignment.Left
-        flingModeCaption.ZIndex = 7
-        flingModeCaption.Parent = systemsCard
-
-        local flingModeBtnW = math.floor((btnW - 6) / 2)
-        local flingContinuousButton, flingContinuousStroke = createButton(
-            systemsCard,
-            "FlingModeContinuousBtn",
-            "CONTINU",
-            UDim2.fromOffset(16, 416),
-            UDim2.fromOffset(flingModeBtnW, 32),
-            C.DEEP_VIOLET,
-            5
-        )
-        local flingSniperButton, flingSniperStroke = createButton(
-            systemsCard,
-            "FlingModeSniperBtn",
-            "SNIPER",
-            UDim2.fromOffset(16 + flingModeBtnW + 6, 416),
-            UDim2.fromOffset(flingModeBtnW, 32),
-            C.BUTTON,
-            5
-        )
-        for _, modeButton in ipairs({ flingContinuousButton, flingSniperButton }) do
-            modeButton.TextSize = 12
-            modeButton.Font = Enum.Font.GothamBold
-        end
-        flingSniperStroke:SetAttribute("HoverPrevTrans", 0.30)
-        flingSniperStroke.Transparency = 0.30
-        flingContinuousStroke:SetAttribute("HoverPrevTrans", 0.10)
-        flingContinuousStroke.Transparency = 0.10
-
-        elements.flingModeCaption = flingModeCaption
-        elements.flingContinuousButton = flingContinuousButton
-        elements.flingContinuousStroke = flingContinuousStroke
-        elements.flingSniperButton = flingSniperButton
-        elements.flingSniperStroke = flingSniperStroke
-
         elements.fovValueLabel = fovValueLabel
         elements.fovSlider = fovSlider
         elements.fovSliderFill = fovSliderFill
@@ -5170,7 +5121,7 @@ UI.MainMenu = (function()
         legend.Position = UDim2.fromOffset(18, 64)
         legend.Size = UDim2.fromOffset(767, 16)
         legend.BackgroundTransparency = 1
-        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = fling continu (re-appui = arrêt) ou sniper  ·  Miniatures toujours en 1re pers."
+        legend.Text = "1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = fling (re-appui = arrêt + retour position)  ·  Miniatures toujours en 1re pers."
         legend.TextColor3 = C.MUTED_DIM
         legend.Font = Enum.Font.Gotham
         legend.TextSize = 11
@@ -15257,7 +15208,6 @@ Modules.PhysicsDiagnostics = (function()
     return Mod
 end)()
 
--- ============================================================================
 -- 21 | MODULE : FLING (PROJECTION DE CIBLE / SKIDFLING)
 -- ============================================================================
 
@@ -15295,12 +15245,9 @@ Modules.Fling = (function()
         end
         table.clear(savedCollisionState)
     end
-    -- MODE DE FLING.
-    -- "continuous" : une salve sans plafond, poursuivie jusqu'a l'envol de la
-    --                cible ou jusqu'au re-appui sur KILL.
-    -- "sniper"     : une seule frappe, une frame de contact, retour immediat
-    --                sur oldPos. Chaque appui refait un tir unique.
-    local flingMode = "continuous"
+    -- FLING UNIQUE (3.7.4) : un seul mode, mecanique d'origine restauree.
+    -- Une salve sans plafond, poursuivie jusqu'a l'envol de la cible ou
+    -- jusqu'au re-appui sur KILL (retour immediat a oldPos).
     -- FLING CONTINU : balayage multi-directionnel pilote par la PREDICTION.
     -- Chaque frappe vise la position FUTURE de la cible (latence mesuree +
     -- une frame + marge) et une avance differente par passe.
@@ -15323,54 +15270,6 @@ Modules.Fling = (function()
     -- INTERCEPTION : studs d'avance le long de la course pour poser le contact
     -- DEVANT la cible (elle vient a notre rencontre au lieu de fuir).
     local FLING_INTERCEPT_REACH = 1.2
-
-    -- [[[NEXUM-FLING-PREDICT-BEGIN]]]
-    -- Prediction 3D : position future = pos + vel*t + acc*t^2/2, vel et acc
-    -- COMPLETES (Y incluse : un saut est suivi, pas ignore). Aucune
-    -- reduction quand la cible tourne (l'ancien code flechissait l'avance
-    -- de 14-20% et la plafonnait : une cible qui fuit/tourne etait visee
-    -- DERRIERE). Bornes : horizon et acceleration seulement.
-    local Predict3D = {}
-    Predict3D.HORIZON_MAX = 0.30
-    Predict3D.ACCEL_MAX = 400
-
-    local function pnum(v, d) local n = tonumber(v); if n ~= n then return d end return n end
-
-    function Predict3D.clampHorizon(t)
-        return math.clamp(pnum(t, 0), 0, Predict3D.HORIZON_MAX)
-    end
-
-    local function clampVec(v, mx)
-        local x, y, z = pnum(v and v.X, 0), pnum(v and v.Y, 0), pnum(v and v.Z, 0)
-        local m = math.sqrt(x*x + y*y + z*z)
-        if m ~= m or m == 0 then return 0, 0, 0 end
-        if m > mx then local k = mx / m ; x, y, z = x*k, y*k, z*k end
-        return x, y, z
-    end
-
-    -- Predire la position a t secondes (etat = {pos, vel, acc} en tables).
-    function Predict3D.predict3d(state, t)
-        local h = Predict3D.clampHorizon(t)
-        local ax, ay, az = clampVec(state.acc, Predict3D.ACCEL_MAX)
-        return {
-            X = pnum(state.pos.X, 0) + pnum(state.vel.X, 0) * h + ax * 0.5 * h * h,
-            Y = pnum(state.pos.Y, 0) + pnum(state.vel.Y, 0) * h + ay * 0.5 * h * h,
-            Z = pnum(state.pos.Z, 0) + pnum(state.vel.Z, 0) * h + az * 0.5 * h * h,
-        }
-    end
-
-    -- Point d'interception : position predite avancee de `reach` studs le
-    -- long de la COURSE 3D complete (horizontale + verticale) : on se place
-    -- DEVANT la cible, elle vient a notre rencontre.
-    function Predict3D.interceptPoint(state, t, reach)
-        local pr = Predict3D.predict3d(state, t)
-        local vx, vy, vz = pnum(state.vel.X, 0), pnum(state.vel.Y, 0), pnum(state.vel.Z, 0)
-        local m = math.sqrt(vx*vx + vy*vy + vz*vz)
-        if m ~= m or m < 0.05 then return pr end
-        local r = math.max(0, pnum(reach, 0)) / m
-        return { X = pr.X + vx * r, Y = pr.Y + vy * r, Z = pr.Z + vz * r }
-    end
-    -- [[[NEXUM-FLING-PREDICT-END]]]
 
     local function restoreFPDH()
         if hasSavedFPDH and ctx and ctx.Services.Workspace then
@@ -15553,8 +15452,7 @@ Modules.Fling = (function()
         return false
     end
 
-    function Mod.StartFling(targetPlayer, modeOverride)
-        local runMode = (modeOverride == "sniper") and "sniper" or "continuous"
+    function Mod.StartFling(targetPlayer)
         local Players = ctx.Services.Players
         local Workspace = ctx.Services.Workspace
         local lp = ctx.Env.LocalPlayer
@@ -15922,30 +15820,99 @@ Modules.Fling = (function()
             sampleTargetMotion()
 
             local extra = tonumber(extraLead) or flingLeadSeconds
-            local horizon = Predict3D.clampHorizon(latencyOneWay + FLING_FRAME_TIME + extra)
+            local horizon = latencyOneWay + FLING_FRAME_TIME + extra
+            horizon = math.clamp(horizon, 0, FLING_HORIZON_MAX)
+            horizon *= targetTurnFactor()
 
             local vel = estimateTargetVelocity()
             local acc = estimateTargetAccel()
-            local okPos, pos = pcall(function() return targetRoot.Position end)
-            if not okPos or not pos then return nil end
+            local lead = vel * horizon + acc * (0.5 * horizon * horizon)
 
-            local state = {
-                pos = { X = pos.X, Y = pos.Y, Z = pos.Z },
-                vel = { X = vel.X, Y = vel.Y, Z = vel.Z },
-                acc = { X = acc.X, Y = acc.Y, Z = acc.Z },
-            }
+            local orient = estimateTargetOrientation()
 
-            -- Cible immobile ou a peine amorcee : avance minimale nulle
-            -- (on vise sa position actuelle, le contact est direct).
+            -- 1) Repli ORIENTATION : la cible avance mais sa vitesse repliquee
+            -- ne le montre pas encore (strafe, correction serveur, animation).
+            -- On projette alors sa direction de marche a sa vitesse de marche.
+            if vel.Magnitude < 2 and orient then
+                local walkSpeed = 16
+                if targetHumanoid and targetHumanoid.Parent then
+                    pcall(function() walkSpeed = targetHumanoid.WalkSpeed end)
+                end
+                if type(walkSpeed) ~= "number" or walkSpeed <= 0 then walkSpeed = 16 end
+                lead = lead + orient * (walkSpeed * horizon)
+            end
+
+            -- 2) COURBE : si l'orientation s'ecarte nettement de la vitesse, la
+            -- trajectoire s'incurve. On ajoute une composante laterale dans le
+            -- sens du virage, plafonnee pour ne jamais depasser la cible.
+            if orient and vel.Magnitude >= 2 then
+                -- Calcul dans le plan XZ. Un produit vectoriel de deux vecteurs
+                -- horizontaux donne un vecteur VERTICAL : la visee partirait
+                -- vers le ciel. On prend donc la composante de l'orientation
+                -- perpendiculaire a la vitesse, qui est laterale par nature.
+                local flatVel = Vector3.new(vel.X, 0, vel.Z)
+                local flatOrient = Vector3.new(orient.X, 0, orient.Z)
+                if flatVel.Magnitude > 1e-3 and flatOrient.Magnitude > 1e-3 then
+                    local velDir = flatVel.Unit
+                    local orientDir = flatOrient.Unit
+                    local dot = math.clamp(velDir:Dot(orientDir), -1, 1)
+                    if dot < 0.92 then
+                        local side = orientDir - velDir * dot
+                        if side.Magnitude > 0.05 then
+                            local turnAmount = math.clamp(1 - dot, 0, 1)
+                            lead = lead + side.Unit * (vel.Magnitude * horizon * 0.30 * turnAmount)
+                        end
+                    end
+                end
+            end
+
+            -- COURBE D'ARC. Pendant l'horizon la cible tourne de theta. La
+            -- corde d'un arc est tournee de theta/2 et raccourcie de
+            -- sin(theta/2)/(theta/2) par rapport a v*h. Sans cette correction
+            -- on vise a l'interieur du virage (erreur mesuree : 2,8 studs sur
+            -- une cible a 100 studs/s qui tourne a 90 deg/s).
+            local omega = estimateTargetTurnRate()
+            local theta = omega * horizon
+            if math.abs(theta) > 0.05 then
+                local half = theta * 0.5
+                local c, s2 = math.cos(half), math.sin(half)
+                local lx = lead.X * c + lead.Z * s2
+                local lz = -lead.X * s2 + lead.Z * c
+                local chord = (math.abs(half) > 1e-4) and (math.sin(half) / half) or 1
+                lead = Vector3.new(lx * chord, lead.Y, lz * chord)
+            end
+
+            -- Plafond ADAPTATIF. Une cible fixe n'a pas besoin d'avance ; une
+            -- cible a 100 studs/s parcourt 30 studs pendant l'horizon. Avec un
+            -- plafond fixe on visait 18 studs derriere elle et le fling
+            -- manquait. On autorise donc une avance proportionnelle a la
+            -- vitesse, bornee entre FLING_LEAD_MAX et FLING_LEAD_CAP_MAX.
             local speedNow = vel.Magnitude
             if speedNow ~= speedNow then speedNow = 0 end
-
-            local reach = 0
-            if speedNow >= 2 then
-                reach = FLING_INTERCEPT_REACH * math.clamp(speedNow / 16, 0.5, 1)
+            local leadCap = math.clamp(speedNow * horizon * 1.25 + 4, FLING_LEAD_MAX, FLING_LEAD_CAP_MAX)
+            local mag = lead.Magnitude
+            if mag ~= mag then
+                lead = Vector3.zero
+                mag = 0
             end
-            local pr = Predict3D.interceptPoint(state, horizon, reach)
-            local aim = Vector3.new(pr.X, pr.Y, pr.Z)
+            if mag > leadCap then
+                lead = lead.Unit * leadCap
+            end
+
+            local aim = targetRoot.Position + lead
+
+            -- 3) INTERCEPTION : la cible bouge, on ne la poursuit pas. On pose
+            -- le contact DEVANT elle, a contre-sens de sa course, pour qu'elle
+            -- vienne a notre rencontre pendant la frappe. Sans ce biais, on
+            -- vise son point d'arrivee exact et on a l'impression de courir
+            -- derriere elle.
+            if vel.Magnitude >= 2 then
+                local course = Vector3.new(vel.X, 0, vel.Z)
+                if course.Magnitude > 0.05 then
+                    local reach = FLING_INTERCEPT_REACH * math.clamp(vel.Magnitude / 16, 0.5, 1)
+                    aim = aim + course.Unit * reach
+                end
+            end
 
             if basePart and basePart ~= targetRoot and basePart.Parent then
                 -- decalage basePart<->root relu maintenant (la cible tourne).
@@ -15985,26 +15952,141 @@ Modules.Fling = (function()
         end
 
         -- ==================================================================
-        -- FLING PAR IMPACT (3.7.3) : on VOLE vers la cible a grande vitesse,
-        -- on la PERCUTE au point predit, burst a l'impact, retour immediat.
-        -- Meme mecanique pour les deux modes :
-        --   continuous : la sequence repete jusqu'a l'envol ou re-appui ;
-        --   sniper     : un seul impact par appui.
-        -- La visee est recalculee CHAQUE frame (cible mobile ou non,
-        -- horizontale ou verticale) : on intercepte, on ne poursuit pas.
+        -- FLING : balayage multi-directionnel pilote par la PREDICTION
+        -- Le corps est pose sur la position FUTURE de la cible (latence +
+        -- 1 frame + marge), pas sur sa position actuelle : une cible qui court
+        -- est frappee la ou elle sera. Six poses autour de ce point envoient
+        -- la cible dans six directions differentes ("n'importe ou"), et chaque
+        -- passe re-vise avec une avance differente pour couvrir une cible qui
+        -- accelere.
         -- ==================================================================
-        local IMPACT_SPEED = 200          -- studs/s visees en approche (plafond stable a 60 fps)
-        local IMPACT_TOUCH_RADIUS = 3.2   -- studs : contact considere atteint
-        local IMPACT_NEAR_MISS = 5.0      -- studs : contact accepte (latence)
-        local IMPACT_TRAVEL_MAX = 0.6     -- s : garde-fou anti-rate par passe
-        local IMPACT_CLOSE_TIME = 0.08    -- s : duree visee pour arriverr
-        local IMPACT_PRECISE_DIST = 8     -- studs : approche de precision
-        local IMPACT_BURST_COUNT = 2      -- rafales au contact (voir ci-dessous)
+        local FLING_STRIKE_FRAMES = 3      -- tenue du contact, pose+impulsion reaffirmees chaque frame
+        local FLING_REST_FRAMES = 1        -- retour oldPos entre deux frappes
+        local FLING_LEAD_STEPS = { 0, 0.04, 0.09 }        -- Boucle CONTINUE : pas de plafond de passes. La salve ne s'arrete que
+        -- sur envol de la cible ou sur re-appui du bouton (Mod.Stop).
+        local FLING_LOG_EVERY = 12         -- diagnostic periodique (passes)
+        local FLING_PAUSE_EVERY = 8        -- respiration entre deux passes
+        local FLING_PAUSE_SECONDS = 0.03
+
+        -- Decalage = direction dans laquelle la cible part. Spin = rotation
+        -- appliquee au corps au contact.
+        local FLING_POSES = {
+            { off = CFrame.new(0, 1.5, 0),         spin = 90 },
+            { off = CFrame.new(0, -1.5, 0),        spin = 0 },
+            { off = CFrame.new(2.25, 1.5, -2.25),  spin = 120 },
+            { off = CFrame.new(-2.25, -1.5, 2.25), spin = -60 },
+            { off = CFrame.new(0, 0.5, 2.5),       spin = 45 },
+            { off = CFrame.new(0, -0.5, -2.5),     spin = -135 },
+        }
+
+        -- Base de rotation alignee sur la COURSE de la cible. Les decalages de
+        -- FLING_POSES deviennent avant / arriere / gauche / droite PAR RAPPORT
+        -- A SA COURSE, et le corps regarde la cible qui arrive (LookVector a
+        -- contre-sens de sa vitesse). Le contact se fait donc de face.
+        local function targetCourseFrame()
+            local vel = estimateTargetVelocity()
+            local dir = Vector3.new(vel.X, 0, vel.Z)
+            if dir.Magnitude < 0.05 then
+                local orient = estimateTargetOrientation()
+                if orient then dir = Vector3.new(orient.X, 0, orient.Z) end
+            end
+            if dir.Magnitude < 0.05 then return nil end
+            dir = dir.Unit
+
+            if math.abs(dir.Y) > 0.999 then return nil end
+
+            local ok, basis = pcall(function()
+                return CFrame.lookAt(Vector3.zero, -dir)
+            end)
+            if not ok or not basis then return nil end
+            return basis
+        end
+
+        -- Une frappe : position PREDITE + decalage, impulsion, contact tenu
+        -- juste assez pour etre replique, puis retour oldPos. Renvoie la
+        -- distance entre la visee et la cible au moment de la frappe.
+        local function flingStrike(basePart, pose, extraLead)
+            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return nil end
+            if not root or not root.Parent or not basePart or not basePart.Parent then return nil end
+            if not oldPos then return nil end
+
+            sampleTargetMotion()
+            local aimPos = contactAimPosition(basePart, extraLead)
+            if not aimPos then return nil end
+
+            local dist = nil
+            if targetRoot and targetRoot.Parent then
+                local okD, d = pcall(function()
+                    return (aimPos - targetRoot.Position).Magnitude
+                end)
+                if okD then dist = d end
+            end
+
+            local basis = targetCourseFrame()
+            local strikeCf = CFrame.new(aimPos)
+            if basis then strikeCf = strikeCf * basis end
+            local poseOff = pose.off
+            local spinRad = math.rad(pose.spin)
+
+            -- Mecanique des scripts fling qui fonctionnent (orbit/touch
+            -- fling) : CHAQUE frame de contact, on REPOSE le corps sur le
+            -- point predit (re-vise sur la cible qui vient de bouger) ET on
+            -- REAFFIRME l'impulsion massive + la rotation. L'originale posait
+            -- une fois puis attendait : entre la pose et le traitement
+            -- serveur, la cible mobile sortait deja de la zone touchee.
+            -- L'impulsion est dirigee DEPUIS la cible vers l'exterieur le
+            -- long de la course + verticale dominante (sens de la pose).
+            local function applyStrike()
+                setCFrame(strikeCf * poseOff * CFrame.Angles(spinRad, 0, 0))
+                local impulse = Vector3.new(9e7, 9e8, 9e7)
+                if targetRoot and targetRoot.Parent and root and root.Parent then
+                    local delta = root.Position - targetRoot.Position
+                    delta = Vector3.new(delta.X, 0, delta.Z)
+                    if delta.Magnitude > 0.05 then
+                        impulse = delta.Unit * 9e7 + Vector3.new(0, 9e8, 0)
+                    end
+                end
+                pcall(function() root.AssemblyLinearVelocity = impulse end)
+                pcall(function() root.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8) end)
+                pcall(function() root.Velocity = impulse end)
+                pcall(function() root.RotVelocity = Vector3.new(9e8, 9e8, 9e8) end)
+            end
+
+            applyStrike()
+
+            local holdFrames = math.clamp(FLING_STRIKE_FRAMES, 1, 4)
+            for _ = 1, holdFrames do
+                task.wait()
+                if flingStopRequested then break end
+                -- Re-visee frame par frame : la pose et l'impulsion suivent la
+                -- cible (le contact ne se perd plus pendant la tenue).
+                local reAim = contactAimPosition(basePart, extraLead)
+                if reAim then
+                    local reBasis = targetCourseFrame()
+                    local reCf = CFrame.new(reAim)
+                    if reBasis then reCf = reCf * reBasis end
+                    strikeCf = reCf
+                end
+                applyStrike()
+            end
+
+            -- On quitte la cible : plus d'energie transmise, et le corps ne
+            -- reste pas plante sur elle entre deux frappes.
+            setCFrame(oldPos)
+            zeroRootMotion()
+            for _ = 1, FLING_REST_FRAMES do
+                task.wait()
+            end
+            return dist
+        end
 
         -- Envol CONFIRME : la cible doit etre en vol ET, si elle l'etait deja
-        -- avant notre appui, avoir gagne au moins FLING_LAUNCH_DELTA de
-        -- vitesse. Sinon on ne peut pas s'attribuer la projection.
+        -- avant notre appui, avoir gagne au moins FLING_LAUNCH_DELTA de vitesse.
+        -- Sinon on ne peut pas s'attribuer la projection (saut, explosion...).
         local FLING_LAUNCH_DELTA = 150
+        -- Vitesse minimale pour parler de "projection" quand la cible etait au
+        -- sol : un saut a 200 studs/s est un Freefall, pas un fling. Notre
+        -- impulsion est de l'ordre de 1e8, un vrai envol depasse largement 500.
         local FLING_PROJECTION_SPEED = 500
         local function launchConfirmed()
             local now = 0
@@ -16016,193 +16098,87 @@ Modules.Fling = (function()
             return now > baselineTargetSpeed + FLING_LAUNCH_DELTA
         end
 
-        -- Rafale de touch fling : gonfle la vitesse de NOTRE corps pendant une
-        -- frame (vel*10000 + 10000 en Y), restaure, puis petite composante
-        -- verticale alternee. Le contact avec la cible transfere l'energie.
-        local function burstAtContact(flipY)
-            if not root or not root.Parent then return false end
-            local RunService = ctx.Services and ctx.Services.RunService
-            local baseVel = Vector3.zero
-            pcall(function() baseVel = root.AssemblyLinearVelocity end)
-            local burst = baseVel * 10000 + Vector3.new(0, 10000, 0)
-            pcall(function() root.AssemblyLinearVelocity = burst end)
-            pcall(function() root.Velocity = burst end)
-            local okWait = false
-            if RunService then okWait = pcall(function() RunService.RenderStepped:Wait() end) end
-            if not okWait then task.wait() end
-            if not root or not root.Parent then return true end
-            pcall(function() root.AssemblyLinearVelocity = baseVel end)
-            pcall(function() root.Velocity = baseVel end)
-            okWait = false
-            if RunService then okWait = pcall(function() RunService.Stepped:Wait() end) end
-            if not okWait then task.wait() end
-            if root and root.Parent then
-                local lift = (flipY == true) and -0.1 or 0.1
-                pcall(function() root.AssemblyLinearVelocity = baseVel + Vector3.new(0, lift, 0) end)
-            end
-            return true
-        end
+        local function runFlingSequence(basePart)
 
-        -- Un impact : voler vers le point predit (re-vise chaque frame),
-        -- percuter, burst au contact, revenir immediatement a oldPos.
-        -- Renvoie le resultat du contact :
-        --   "hit"      : percute (Touched ou distance) et burst declenche
-        --   "miss"     : arrive a moins de NEAR_MISS sans contact franc
-        --   "timeout"  : garde-fou atteint sans approche
-        --   "aborted"  : arret demande / references invalides
-        local function flyToPredicted(basePart, extraLead)
-            if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return "aborted" end
-            if not root or not root.Parent or not basePart or not basePart.Parent then return "aborted" end
-            if not oldPos then return "aborted" end
-
+            local pass, strikes = 0, 0
+            local bestDist = math.huge
+            local launched = false
             local startedAt = os.clock()
-            local touched = false
-            local touchedConn = nil
-            pcall(function()
-                touchedConn = basePart.Touched:Connect(function(part)
-                    if touched or not part then return end
-                    local victim = part:FindFirstAncestorOfClass("Model")
-                    if victim and victim == targetCharacter then
-                        touched = true
-                    end
-                end)
-            end)
 
-            local closest = math.huge
-            local direct = nil
-            local impact = false
-
-            while os.clock() - startedAt < IMPACT_TRAVEL_MAX do
-                if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
-                if not root or not root.Parent then break end
-                if not targetRoot or not targetRoot.Parent then break end
-                if targetPlayer.Parent ~= Players then break end
-                -- NE PAS casser sur "targetLaunched" : une cible deja en vol
-                -- (saut, chute, fouettée) doit etre PERCUTEE dans les airs,
-                -- pas abandonnée à mi-chemin. Le vol continue jusqu'au contact.
-
-                -- Re-visee a chaque frame sur la position FUTURE de la cible.
-                local aim = contactAimPosition(basePart, extraLead)
-                if not aim then break end
-
-                local delta = aim - root.Position
-                local dist = delta.Magnitude
-                if dist < closest then closest = dist end
-
-                if touched or dist <= IMPACT_TOUCH_RADIUS then
-                    impact = true
-                    if dist > 0.05 then direct = delta.Unit end
-                    break
-                end
-
-                if dist > 0.05 then
-                    direct = delta.Unit
-                    local speed
-                    if dist <= IMPACT_PRECISE_DIST then
-                        -- Assez pres : arrive dans la frame sans traverser la
-                        -- cible (le corps doit rester au contact pour le burst).
-                        -- ~55 studs/s pour 1 stud/frame : contact franc sans
-                        -- depasser la cible.
-                        speed = math.max(45, dist * 55)
-                    else
-                        -- Loin : vitesse constante de croisiere, plafonnee bas
-                        -- pour rester reproductible a 60 fps (pas ~3.3 studs).
-                        speed = math.clamp(dist / IMPACT_CLOSE_TIME, 120, IMPACT_SPEED)
-                    end
-                    local v = direct * speed
-                    pcall(function() root.AssemblyLinearVelocity = v end)
-                    pcall(function() root.Velocity = v end)
-                end
-                task.wait()
-            end
-
-            if touchedConn then
-                pcall(function() touchedConn:Disconnect() end)
-                touchedConn = nil
-            end
-
-            if not impact and closest <= IMPACT_NEAR_MISS then impact = true end
-
-            local outcome
-            if impact and root and root.Parent then
-                -- Vitesse dirigee vers la cible au moment du burst, sinon le
-                -- x10000 part dans la mauvaise direction.
-                if direct then
-                    local cur = Vector3.zero
-                    pcall(function() cur = root.AssemblyLinearVelocity end)
-                    if cur.Magnitude < 90 then
-                        local v = direct * 90
-                        pcall(function() root.AssemblyLinearVelocity = v end)
-                        pcall(function() root.Velocity = v end)
-                    end
-                end
-                for i = 1, IMPACT_BURST_COUNT do
-                    if flingStopRequested then break end
-                    if not burstAtContact(i % 2 == 0) then break end
-                    sampleTargetMotion()
-                end
-                outcome = "hit"
-            elseif closest == math.huge then
-                outcome = "timeout"
-            else
-                outcome = "miss"
-            end
-
-            -- Retour immediat a la position de depart, vitesse coupee.
-            setCFrame(oldPos)
-            zeroRootMotion()
-            task.wait()
-
-            ctx.Diag.Info("Fling", "IMPACT", string.format(
-                "[FLING-IMPACT] %s · plus pres %.1f studs · cible a %.0f studs/s · arret=%s",
-                outcome, closest == math.huge and -1 or closest,
-                targetVelocityVector().Magnitude, tostring(flingStopRequested)))
-            return outcome
-        end
-
-        -- Une sequence complete : volume de passes selon le mode.
-        --   sniper=true  : EXACTEMENT un impact, puis retour oldPos (deja fait
-        --                  par flyToPredicted) et fin.
-        --   sniper=false : repete jusqu'a l'envol confirme de la cible ou
-        --                  jusqu'au re-appui (flingStopRequested).
-        local function runImpactSequence(basePart, sniper)
-            local startedAt = os.clock()
+            -- Pre-roll silencieux : la prediction est fiable des la 1re frappe.
             primeTargetMotion(3)
             local startSpeed = targetVelocityVector().Magnitude
-            local passes, hits = 0, 0
-            local launched = false
+            local leadText = 0
 
+            -- Tant que le bouton n'est pas re-appuye et que la cible tient
+            -- debout, on continue : 1, 2, 3... autant de passes qu'il faut.
             while not flingStopRequested do
-                passes += 1
-                if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
-                if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
-                if targetPlayer.Parent ~= Players then break end
-                if launchConfirmed() then launched = true break end
+                pass += 1
+                for _, pose in ipairs(FLING_POSES) do
+                    if flingStopRequested or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then break end
+                    if not basePart or not basePart.Parent or not targetRoot or not targetRoot.Parent then break end
+                    if not root or not root.Parent or not humanoid or not humanoid.Parent then break end
+                    if targetPlayer.Parent ~= Players then break end
 
-                -- Avances croissantes par passe : couvre une cible qui
-                -- accelere sous notre prediction de base.
-                local extraLead = ({ 0, 0.04, 0.09 })[((passes - 1) % 3) + 1]
-                local outcome = flyToPredicted(basePart, extraLead)
-                if outcome == "hit" then hits += 1 end
-                if flingStopRequested then break end
+                    if launchConfirmed() then
+                        launched = true
+                        break
+                    end
 
-                if sniper then break end
+                    local extraLead = FLING_LEAD_STEPS[((pass - 1) % #FLING_LEAD_STEPS) + 1]
+                    strikes += 1
+                    local d = flingStrike(basePart, pose, extraLead)
+                    if d and d < bestDist then bestDist = d end
+                    if flingStopRequested then break end
 
-                if awaitLaunch(2) and launchConfirmed() then
-                    launched = true
-                    break
+                    if awaitLaunch(2) and launchConfirmed() then
+                        launched = true
+                        break
+                    end
                 end
-                if passes % 8 == 0 then task.wait(0.03) end
+                if launched or flingStopRequested then break end
+
+                -- Diagnostic periodique : la salve dure tant qu'il faut, donc on
+                -- trace son avancement pour pouvoir regler la prediction.
+                if pass % FLING_LOG_EVERY == 0 then
+                    ctx.Diag.Info("Fling", "NORMAL_LONGRUN", string.format(
+                        "[FLING-NORMAL] toujours en cours · %d passe(s) · %d frappe(s) · %.1f s · cible %s",
+                        pass, strikes, os.clock() - startedAt, tostring(targetPlayer.Name)))
+                end
+
+                -- Petite respiration de temps en temps : laisse la reconciliation
+                -- serveur arriver sans relacher la pression.
+                if pass % FLING_PAUSE_EVERY == 0 then
+                    task.wait(FLING_PAUSE_SECONDS)
+                end
+            end
+
+            -- Log de prediction : ce qui a ete vise et avec quelle avance.
+            if targetRoot and targetRoot.Parent then
+                local velEst = estimateTargetVelocity()
+                local accEst = estimateTargetAccel()
+                local horizon = math.clamp(latencyOneWay + FLING_FRAME_TIME + flingLeadSeconds,
+                    0, FLING_HORIZON_MAX)
+                leadText = velEst.Magnitude * horizon * targetTurnFactor()
+                ctx.Diag.Info("Fling", "NORMAL_PREDICT", string.format(
+                    "[FLING-NORMAL] cible=%s vitesse=%.1f accel=%.1f latence=%.0fms avance=%.1f studs fenetre=%d ech.",
+                    tostring(targetPlayer.Name), velEst.Magnitude, accEst.Magnitude,
+                    latencyOneWay * 2000, leadText, #motionSamples))
             end
 
             flingSuccessSeen = launched or flingSuccessSeen
-            local velEst = targetVelocityVector()
-            ctx.Diag.Info("Fling", sniper and "SNIPER_DONE" or "IMPACT_DONE", string.format(
-                "[FLING-%s] %d passe(s) · %d impact(s) · %.2f s · cible %.0f studs/s · %s",
-                sniper and "SNIPER" or "IMPACT", passes, hits,
-                os.clock() - startedAt, velEst.Magnitude,
-                launched and "cible envoyee dans le vide" or "cible non confirmee projetee"))
-            return launched
+            local hitText = (bestDist ~= math.huge)
+                and string.format("visee a %.1f studs", bestDist)
+                or "aucune visee mesuree"
+            if bestDist ~= math.huge and bestDist > 6 then
+                ctx.Diag.Warn("Fling", "NORMAL_MISS", string.format(
+                    "[FLING-NORMAL] rate : %s (vitesse %.0f, %d frappes)", hitText, startSpeed, strikes))
+            end
+            ctx.Diag.Info("Fling", "NORMAL_SEQUENCE_DONE", string.format(
+                "[FLING-NORMAL] %d passe(s) · %d frappe(s) x %d frames · %.2f s · vitesse %.0f · avance %.1f · %s · %s",
+                pass, strikes, FLING_STRIKE_FRAMES, os.clock() - startedAt, startSpeed,
+                leadText, hitText,
+                launched and "cible envoyee dans le vide" or "cible non projetee"))
         end
 
         flingThread = Core.Runtime.Spawn(function()
@@ -16230,11 +16206,7 @@ Modules.Fling = (function()
                 ctx.Diag.Warn("Fling", "MOVEMENT_STARTED", string.format(
                     "[OBJECTIF1] séquence LANCÉE (aucune garantie de réussite) · basePart=%s · cible=%s · cible déjà en vol=%s",
                     tostring(basePart.Name), tostring(targetPlayer.Name), tostring(launchedAtStart)))
-                if runMode == "sniper" then
-                    ctx.Diag.SafeCall("Fling", "SNIPER", runImpactSequence, basePart, true)
-                else
-                    ctx.Diag.SafeCall("Fling", "IMPACT", runImpactSequence, basePart, false)
-                end
+                ctx.Diag.SafeCall("Fling", "SEQUENCE", runFlingSequence, basePart)
             else
                 ctx.Diag.Warn("Fling", "MOVEMENT_SKIPPED", "[OBJECTIF1] aucune basePart cible -> geste non lancé")
             end
@@ -16268,75 +16240,9 @@ Modules.Fling = (function()
         end)
     end
 
-    -- ==================================================================
-    -- MODE : CONTINU ou SNIPER
-    -- ==================================================================
-    local function styleFlingModeButton(button, stroke, active)
-        if not button then return end
-        local C = ctx and ctx.Config and ctx.Config.UI and ctx.Config.UI.Colors
-        if not C then return end
-        local baseColor = active and C.DEEP_VIOLET or C.BUTTON
-        button.BackgroundColor3 = baseColor
-        button:SetAttribute("BaseColor", baseColor)
-        button.TextColor3 = active and C.WHITE or C.MUTED
-        if stroke then
-            local baseTrans = active and 0.10 or 0.30
-            stroke.Color = active and C.ELECTRIC_VIOLET or C.BORDER
-            stroke.Transparency = baseTrans
-            stroke:SetAttribute("BaseStrokeTrans", baseTrans)
-            stroke:SetAttribute("HoverPrevTrans", baseTrans)
-        end
-    end
-
-    local function syncFlingModeButtons()
-        local el = UI and UI.MainMenu and UI.MainMenu.GetElements and UI.MainMenu.GetElements()
-        if not el then return end
-        local isSniper = flingMode == "sniper"
-        styleFlingModeButton(el.flingContinuousButton, el.flingContinuousStroke, not isSniper)
-        styleFlingModeButton(el.flingSniperButton, el.flingSniperStroke, isSniper)
-        if el.flingModeCaption then
-            el.flingModeCaption.Text = isSniper and "MODE KILL : FLING SNIPER" or "MODE KILL : FLING CONTINU"
-        end
-    end
-
-    function Mod.SetMode(mode)
-        flingMode = (mode == "sniper") and "sniper" or "continuous"
-        if ctx then ctx.State.Set("flingMode", flingMode) end
-        syncFlingModeButtons()
-        if UI and UI.Feedback and UI.Feedback.CyberFeedback then
-            if flingMode == "sniper" then
-                UI.Feedback.CyberFeedback("targetAction", "MODE SNIPER · 1 FRAPPE", Color3.fromRGB(120, 200, 255), 0.16)
-            else
-                UI.Feedback.CyberFeedback("targetAction", "MODE CONTINU · JUSQU'À ENVOL", Color3.fromRGB(255, 75, 100), 0.16)
-            end
-        end
-        return flingMode
-    end
-
-    function Mod.GetMode()
-        return flingMode
-    end
-
-    function Mod.ToggleMode()
-        return Mod.SetMode(flingMode == "sniper" and "continuous" or "sniper")
-    end
-
-    -- CONTINU : un appui lance la salve, un re-appui sur la MEME cible l'arrete
+    -- Un appui lance la salve, un re-appui sur la MEME cible l'arrete
     -- et ramene a oldPos. Elle s'arrete aussi d'elle-meme sur envol.
-    -- SNIPER : chaque appui est un tir unique (une frame de contact).
     function Mod.Toggle(targetPlayer)
-        if flingMode == "sniper" then
-            -- Une salve continue peut tourner : on la coupe avant le tir unique.
-            if ctx.State.Get("flingActiveTarget") ~= nil then
-                Mod.Stop()
-                task.wait(0.05)
-                if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
-            end
-            UI.Feedback.CyberFeedback("targetAction", "SNIPER : " .. targetPlayer.DisplayName, Color3.fromRGB(120, 200, 255), 0.18)
-            Mod.StartFling(targetPlayer, "sniper")
-            return
-        end
-
         local activeTarget = ctx.State.Get("flingActiveTarget")
         if activeTarget == targetPlayer then
             -- RE-APPUI sur la meme cible = ARRET IMMEDIAT + retour a oldPos.
@@ -16374,19 +16280,6 @@ Modules.Fling = (function()
             end
         end), "BusPlayerRemoving")
 
-        -- Sélecteur de mode KILL (carte MODULES SYSTÈME).
-        local el = UI.MainMenu.GetElements()
-        if el.flingContinuousButton then
-            ctx.Diag.SafeConnect(ctx.Maid, el.flingContinuousButton.MouseButton1Click, "Fling", "ModeContinuousClick", function()
-                Mod.SetMode("continuous")
-            end)
-        end
-        if el.flingSniperButton then
-            ctx.Diag.SafeConnect(ctx.Maid, el.flingSniperButton.MouseButton1Click, "Fling", "ModeSniperClick", function()
-                Mod.SetMode("sniper")
-            end)
-        end
-        syncFlingModeButtons()
         return true
     end
 
@@ -16407,7 +16300,6 @@ Modules.Fling = (function()
             active = t ~= nil,
             target = t and t.Name or nil,
             stopRequested = flingStopRequested,
-            mode = flingMode,
         }
     end
 
