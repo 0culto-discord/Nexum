@@ -2,6 +2,15 @@
 
 All notable project changes are recorded here.
 
+## 2026-12-15 — Construction 3.14.0 (Bip radar synchronisé au tour du scanner + Auto Gun Récup optimisé et fermeture du menu)
+
+- **Radar — logique sonore remplacée :** suppression intégrale de l’ancienne modulation (bip tous les 45°, pitch/volume et rythme variables selon la proximité, index de balayage). Le radar émet désormais un bip unique par tour complet, déclenché par le rebouclage réel de `sweepAngleDeg` (même référence temporelle que la barre rouge tournante, aucun second système temporel). `SweepSpeedDeg` reste à 85 et un changement futur de vitesse adapte automatiquement la cadence. Volume (`BeepVolume = 0.18`) et hauteur (`BeepPitch = 1.0`) sont fixés une seule fois à la création du son ; la distance des joueurs n’a plus aucune influence. Détection, affichage et bouton SON inchangés.
+- **Auto Gun Récup — séquence événementielle :** téléportation initiale effectuée immédiatement (avant le thread de suivi), confirmation de récupération par écoute des événements d’inventaire (`Backpack.ChildAdded`, `Character.ChildAdded`, `Humanoid.Died`) et vérification par l’inventaire local, retour immédiat à la position initiale dès confirmation, suppression du `task.wait(0.03)` et de l’attente avant le premier saut. Cooldown d’attente réduit à 0,15 s et contourné à l’activation manuelle ; délai maximal configurable (`AutoGunPickupTimeout = 0.45`).
+- **Fermeture automatique du menu :** le menu est fermé via `UI.MainMenu.Close()` uniquement après réussite confirmée (arme réellement présente dans l’inventaire local) et retour à la position initiale. Aucune fermeture en cas d’échec ou d’annulation.
+- **Robustesse :** cas Gun déjà équipé, GunDrop absent/retiré (grâce de 2 frames pour laisser les signaux d’inventaire confirmer), Gun déplacé (suivi de la position courante), personnage mort/remplacé, position initiale illisible, timeout et annulation traités avec statuts clairs (`ÉCHEC`, `DISPARU`, `INACTIF`) ; connexions temporaires déconnectées ; aucune téléportation résiduelle après confirmation, échec ou annulation.
+- Version 3.14.0 / `NEXUM_3_14_0_SURVEILLANCE_V33`. Bancs radar et MM2/Aimbot étendus. README FR/EN mis à jour.
+- Limites : aucun runtime Roblox ici ; la synchronisation audio réelle, la confirmation serveur de récupération, le retour de position et la fermeture du menu restent à confirmer en jeu.
+
 ## 2026-12-15 — Construction 3.13.0 (Auto Gun Récup & Clic-TP OFF par défaut + verrou Murderer local)
 
 - **Défauts au chargement :** Auto Gun Récup et Clic-TP sont explicitement OFF au chargement — valeurs par défaut de configuration, états initiaux (`InitialStates`), réinitialisation (`ResetToInitialStates`) et initialisation des modules (`MM2.Init`, `ClickTeleport.Init`) ; une garantie explicite est ajoutée dans `App.Bootstrap()` après `InitAll()` (états forcés à OFF, libellé/couleur du bouton Clic-TP remis sur OFF, libellé Auto Gun Récup remis sur OFF sans écraser le verrou Murderer s’il est déjà détecté).
