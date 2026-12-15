@@ -75,10 +75,10 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.10.1",
+    Version = "3.11.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_10_1_SURVEILLANCE_V28",
-    BuildDate = "2026-12-13",
+    BuildSignature = "NEXUM_3_11_0_SURVEILLANCE_V29",
+    BuildDate = "2026-12-15",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
     -- chargee ne serait plus retrouvee ni detruite au demarrage.
@@ -889,6 +889,8 @@ Core.Config = {
         DefaultAutoGunPickup = false,
         AutoGunCooldown = 0.6,
         AutoGunRemoteNames = { "NEXUMAutoGunSync", "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
+        GunFirstPersonZoom = 0.5,
+        GunFirstPersonRestoreDelay = 0.15,
         DefaultMurderColor = Color3.fromRGB(235, 78, 42),
         DefaultSheriffColor = Color3.fromRGB(45, 130, 245),
     },
@@ -927,6 +929,9 @@ Core.Config = {
     InitialStates = {
         espEnabled = false,
         aimbotEnabled = false,
+        aimbotAvailable = true,
+        aimbotLockedReason = "",
+        mm2LocalHasGun = false,
         aimbotTargetPart = "Head",
         noclipEnabled = false,
         invisibilityEnabled = false,
@@ -1791,6 +1796,9 @@ Core.StateStore = (function()
         menuOpen = false,
         espEnabled = false,
         aimbotEnabled = false,
+        aimbotAvailable = true,
+        aimbotLockedReason = "",
+        mm2LocalHasGun = false,
         aimbotTargetPart = Core.Config.Aimbot.DefaultTargetPart,
         aimbotLockedTarget = nil,
         noclipEnabled = false,
@@ -1893,6 +1901,9 @@ Core.StateStore = (function()
         state.inRound = false
         state.roundState = "UNKNOWN"
         state.aimbotLockedTarget = nil
+        state.aimbotAvailable = true
+        state.aimbotLockedReason = ""
+        state.mm2LocalHasGun = false
         state.invisibilityDisplacementActive = false
         state.invisibilityOriginalCFrame = nil
         state.followTarget = nil
@@ -10541,6 +10552,7 @@ Modules.Aimbot = (function()
     local lastLockFeedbackTarget = nil
     local lockCount = 0
     local renderStepBound = false
+    local unbindRenderLoop
 
     local function normalizeTargetPart(partName)
         if partName == "UpperTorso" then
@@ -10592,6 +10604,103 @@ Modules.Aimbot = (function()
 
         applyChoiceStyle(el.aimHeadButton, el.aimHeadStroke, activePart == "Head")
         applyChoiceStyle(el.aimTorsoButton, el.aimTorsoStroke, activePart == "UpperTorso")
+    end
+
+    -- ==== VERROUILLAGE MM2 SANS GUN (3.11.0) ============================
+    -- Source unique d'autorisation : l'etat centralise aimbotAvailable
+    -- (publie par Modules.MM2 a partir de la possession reelle du Gun local,
+    -- vrai par defaut hors MM2). Toute activation passe par isAvailable().
+    local function isAvailable()
+        if not ctx or not ctx.State then return false end
+        return ctx.State.Get("aimbotAvailable") ~= false
+    end
+
+    local function getLockedLabel()
+        local reason = ctx and ctx.State and ctx.State.Get("aimbotLockedReason") or ""
+        if reason == "MM2_SANS_GUN" then
+            return "AIMBOT : SANS GUN"
+        end
+        return "AIMBOT : VERROUILLÉ"
+    end
+
+    local function applyLockedVisual()
+        if not ctx then return end
+        local el = UI.MainMenu.GetElements()
+        local C = ctx.Config.UI.Colors
+        local reason = ctx.State.Get("aimbotLockedReason") or "MM2_SANS_GUN"
+        local btn = el.aimbotButton
+        if btn and btn.Parent then
+            btn.Active = false
+            btn:SetAttribute("Disabled", true)
+            btn:SetAttribute("Unavailable", true)
+            btn:SetAttribute("UnavailableReason", reason)
+            btn:SetAttribute("IsHovered", false)
+            btn:SetAttribute("BaseColor", C.DISABLED_BG)
+            btn.Text = getLockedLabel()
+            btn.BackgroundColor3 = C.DISABLED_BG
+            btn.TextColor3 = C.DISABLED_TEXT
+            local bar = btn:FindFirstChild("StatusIndicator")
+            if bar then
+                bar.BackgroundColor3 = Color3.fromRGB(70, 72, 82)
+            end
+            local hint = btn:FindFirstChild("KeyHint")
+            if hint then
+                hint.TextColor3 = C.DISABLED_TEXT
+            end
+            local stroke = btn:FindFirstChildOfClass("UIStroke")
+            if stroke then
+                stroke.Color = C.BORDER
+                stroke:SetAttribute("HoverPrevTrans", 0.55)
+                stroke:SetAttribute("BaseStrokeTrans", 0.55)
+                stroke.Transparency = 0.55
+            end
+        end
+        for _, optBtn in ipairs({ el.aimHeadButton, el.aimTorsoButton }) do
+            if optBtn and optBtn.Parent then
+                optBtn.Active = false
+                optBtn:SetAttribute("Disabled", true)
+                optBtn:SetAttribute("Unavailable", true)
+                optBtn:SetAttribute("UnavailableReason", reason)
+                optBtn:SetAttribute("IsHovered", false)
+                optBtn:SetAttribute("BaseColor", C.DISABLED_BG)
+                optBtn.BackgroundColor3 = C.DISABLED_BG
+                optBtn.TextColor3 = C.DISABLED_TEXT
+                local optStroke = optBtn:FindFirstChildOfClass("UIStroke")
+                if optStroke then
+                    optStroke.Color = C.BORDER
+                    optStroke:SetAttribute("HoverPrevTrans", 0.55)
+                    optStroke:SetAttribute("BaseStrokeTrans", 0.55)
+                    optStroke.Transparency = 0.55
+                end
+            end
+        end
+    end
+
+    local function clearLockedVisual()
+        if not ctx then return end
+        local el = UI.MainMenu.GetElements()
+        local C = ctx.Config.UI.Colors
+        local btn = el.aimbotButton
+        if btn and btn.Parent then
+            btn:SetAttribute("Disabled", false)
+            btn:SetAttribute("Unavailable", false)
+            btn:SetAttribute("UnavailableReason", "")
+            btn:SetAttribute("IsHovered", false)
+            btn.Active = true
+            local hint = btn:FindFirstChild("KeyHint")
+            if hint then
+                hint.TextColor3 = C.MUTED
+            end
+        end
+        for _, optBtn in ipairs({ el.aimHeadButton, el.aimTorsoButton }) do
+            if optBtn and optBtn.Parent then
+                optBtn:SetAttribute("Disabled", false)
+                optBtn:SetAttribute("Unavailable", false)
+                optBtn:SetAttribute("UnavailableReason", "")
+                optBtn:SetAttribute("IsHovered", false)
+                optBtn.Active = true
+            end
+        end
     end
 
     local function clearLock()
@@ -10676,6 +10785,18 @@ Modules.Aimbot = (function()
     local function stepAimbot(dt)
         if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
             Mod.Stop()
+            return
+        end
+
+        -- Verrou MM2 sans Gun : aucune logique Aimbot en arriere-plan, meme si
+        -- le render loop avait ete lie avant la perte de disponibilite.
+        if not isAvailable() then
+            if ctx.State.Get("aimbotEnabled") == true then
+                ctx.State.Set("aimbotEnabled", false)
+            end
+            holdingRightClick = false
+            clearLock()
+            unbindRenderLoop()
             return
         end
 
@@ -10775,7 +10896,7 @@ Modules.Aimbot = (function()
         end
     end
 
-    local function unbindRenderLoop()
+    unbindRenderLoop = function()
         if ctx and ctx.Services.RunService and ctx.Config and ctx.Config.Aimbot then
             pcall(function()
                 ctx.Services.RunService:UnbindFromRenderStep(ctx.Config.Aimbot.RenderStepName)
@@ -10787,6 +10908,37 @@ Modules.Aimbot = (function()
         end
     end
 
+    local function applyAvailabilityState()
+        if not ctx then return false end
+        if not isAvailable() then
+            if ctx.State.Get("aimbotEnabled") == true then
+                ctx.State.Set("aimbotEnabled", false)
+            end
+            holdingRightClick = false
+            clearLock()
+            unbindRenderLoop()
+            applyLockedVisual()
+            return false
+        end
+        clearLockedVisual()
+        syncButtonUI(ctx.State.Get("aimbotEnabled") == true)
+        syncTargetPartUI(getTargetPartName())
+        return true
+    end
+
+    function Mod.IsAvailable()
+        return isAvailable()
+    end
+
+    function Mod.GetAvailability()
+        return {
+            available = isAvailable(),
+            reason = ctx and ctx.State.Get("aimbotLockedReason") or "",
+            onMM2 = ctx and (ctx.State.Get("onMM2") == true) or false,
+            hasGun = ctx and (ctx.State.Get("mm2LocalHasGun") == true) or false,
+        }
+    end
+
     function Mod.GetTargetPart()
         return getTargetPartName()
     end
@@ -10794,6 +10946,9 @@ Modules.Aimbot = (function()
     function Mod.SetTargetPart(partName, silent)
         local normalized = normalizeTargetPart(partName)
         if not ctx then return normalized end
+        if not isAvailable() then
+            return getTargetPartName()
+        end
         local prev = getTargetPartName()
         ctx.State.Set("aimbotTargetPart", normalized)
         syncTargetPartUI(normalized)
@@ -10811,6 +10966,14 @@ Modules.Aimbot = (function()
     function Mod.SetEnabled(enabled, silent)
         if not ctx then return false end
         local targetState = (enabled == true)
+        if targetState and not isAvailable() then
+            holdingRightClick = false
+            clearLock()
+            ctx.State.Set("aimbotEnabled", false)
+            unbindRenderLoop()
+            applyLockedVisual()
+            return false
+        end
         local wasEnabled = ctx.State.Get("aimbotEnabled") == true
 
         ctx.State.Set("aimbotEnabled", targetState)
@@ -10834,14 +10997,19 @@ Modules.Aimbot = (function()
 
     function Mod.Toggle()
         if not ctx then return false end
+        if not isAvailable() then
+            holdingRightClick = false
+            clearLock()
+            return false
+        end
         local nextVal = not (ctx.State.Get("aimbotEnabled") == true)
         return Mod.SetEnabled(nextVal, false)
     end
 
     function Mod.SetHolding(isHolding)
-        holdingRightClick = (isHolding == true)
+        holdingRightClick = (isHolding == true) and isAvailable()
         if not ctx then return end
-        if not holdingRightClick or ctx.State.Get("aimbotEnabled") ~= true then
+        if not holdingRightClick or not isAvailable() or ctx.State.Get("aimbotEnabled") ~= true then
             clearLock()
         end
     end
@@ -10882,8 +11050,11 @@ Modules.Aimbot = (function()
             syncTargetPartUI(newPart)
         end), "StateTargetPart")
 
-        syncButtonUI(false)
-        syncTargetPartUI(defaultPart)
+        ctx.Maid:GiveTask(ctx.State.Subscribe("aimbotAvailable", "Aimbot", function()
+            applyAvailabilityState()
+        end), "StateAvailability")
+
+        applyAvailabilityState()
 
         local Players = ctx.Services.Players
         if Players then
@@ -10909,6 +11080,7 @@ Modules.Aimbot = (function()
     end
 
     function Mod.Start()
+        applyAvailabilityState()
         return true
     end
 
@@ -10927,6 +11099,8 @@ Modules.Aimbot = (function()
     function Mod.GetStatus()
         return {
             enabled = ctx and (ctx.State.Get("aimbotEnabled") == true) or false,
+            available = isAvailable(),
+            lockedReason = ctx and ctx.State.Get("aimbotLockedReason") or "",
             targetPart = getTargetPartName(),
             holding = holdingRightClick,
             lockedTarget = lockedTarget and lockedTarget.Name or nil,
@@ -10936,6 +11110,8 @@ Modules.Aimbot = (function()
     function Mod.GetDiagnostics()
         return {
             renderLoopActive = renderStepBound or (ctx and ctx.Maid:HasTask("Signal_AimbotRenderStepped") or false),
+            available = isAvailable(),
+            lockedReason = ctx and ctx.State.Get("aimbotLockedReason") or "",
             targetPart = getTargetPartName(),
             lockCount = lockCount,
         }
@@ -19030,7 +19206,8 @@ Modules.MM2 = (function()
     local autoGunStatusText = "INACTIF"
     local autoGunNoteText = "État : OFF · Aucune action automatique tant que le bouton reste sur OFF."
     local processedGunDrops = setmetatable({}, { __mode = "k" })
-    local sheriffAimbotArmedForRound = false
+    local aimbotCameraDoneForChar = nil
+    local cameraRestoreToken = 0
     local activeAutoGunRestore = nil
 
     local function runActiveAutoGunRestore()
@@ -19663,39 +19840,123 @@ Modules.MM2 = (function()
         end
     end
 
-    local function syncAimbotToMM2State(inRound, sheriff)
-        -- Aimbot entierement conditionnel (3.8.4), synchronise a chaque scan :
-        --   partie (IN_ROUND) + gun sheriff du joueur local -> ON ;
-        --   sinon (lobby UNKNOWN, en partie sans gun, gun perdu) -> OFF.
-        -- Reapplique a chaque scan : aucune activation residuelle, aucune
-        -- dependance a une action manuelle. La zone visee est forcee sur
-        -- UpperTorso a chaque activation (SetTargetPart silencieux).
-        -- Appele depuis scanRoles (sur MM2) et depuis stopRoundWatcher
-        -- (retour lobby / sortie de MM2 : inRound=false -> OFF immediat).
-        if not ctx then return end
+    -- Verifie qu'un element est un vrai Tool utilisable portant un nom d'arme.
+    local function isRealGunTool(inst, toolNames)
+        if not inst or typeof(inst) ~= "Instance" then return false end
+        if not inst:IsA("Tool") then return false end
+        local matched = false
+        for _, name in ipairs(toolNames or {}) do
+            if inst.Name == name then matched = true; break end
+        end
+        if not matched then return false end
+        if inst:GetAttribute("Disabled") == true then return false end
+        return true
+    end
+
+    -- Possession du Gun par le joueur LOCAL uniquement (Backpack + personnage).
+    local function hasLocalGun()
+        if not ctx then return false end
         local lp = ctx.Env and ctx.Env.LocalPlayer
-        local localHasGun = (sheriff ~= nil and lp ~= nil and sheriff == lp)
-        local shouldEnable = (inRound == true) and localHasGun
+        if not lp then return false end
+        local chr = lp.Character
+        if not chr or not chr.Parent then return false end
+        local hum = chr:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return false end
+        local names = (ctx.Config.MM2 and ctx.Config.MM2.SheriffTools) or {}
+        local bp = lp:FindFirstChild("Backpack")
+        if bp then
+            for _, child in ipairs(bp:GetChildren()) do
+                if isRealGunTool(child, names) then return true end
+            end
+        end
+        for _, desc in ipairs(chr:GetDescendants()) do
+            if isRealGunTool(desc, names) then return true end
+        end
+        return false
+    end
+
+    -- Bascule premiere personne evenementielle (nouvelle acquisition de Gun).
+    -- Les limites de zoom sont forcees vers le mode 1re personne pendant un
+    -- court instant puis restaurees : le joueur peut ensuite re-zoomer.
+    local function triggerGunFirstPerson(character)
+        if not ctx or ctx.State.Get("onMM2") ~= true then return end
+        local lp = ctx.Env and ctx.Env.LocalPlayer
+        if not lp then return end
+        local mm2Cfg = ctx.Config.MM2 or {}
+        local zoom = mm2Cfg.GunFirstPersonZoom or 0.5
+        local delay = mm2Cfg.GunFirstPersonRestoreDelay or 0.15
+        cameraRestoreToken += 1
+        local token = cameraRestoreToken
+        local prevMin, prevMax = 0.5, 400
+        pcall(function()
+            prevMin = lp.CameraMinZoomDistance
+            prevMax = lp.CameraMaxZoomDistance
+            lp.CameraMinZoomDistance = zoom
+            lp.CameraMaxZoomDistance = zoom
+        end)
+        local Workspace = ctx.Services.Workspace
+        pcall(function()
+            local cam = Workspace and Workspace.CurrentCamera
+            if cam then
+                if cam.CameraMinZoomDistance ~= nil then cam.CameraMinZoomDistance = zoom end
+                if cam.CameraMaxZoomDistance ~= nil then cam.CameraMaxZoomDistance = zoom end
+            end
+        end)
+        ctx.Diag.Info("MM2", "GUN_CAMERA_FIRST_PERSON", "Nouveau Gun : bascule 1re personne (evenement unique)")
+        Core.Runtime.Spawn(function()
+            task.wait(delay)
+            if token ~= cameraRestoreToken then return end
+            if not ctx or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return end
+            pcall(function()
+                lp.CameraMinZoomDistance = math.min(prevMin or 0.5, zoom)
+                lp.CameraMaxZoomDistance = math.max(prevMax or 12, 12)
+            end)
+            pcall(function()
+                local cam = Workspace and Workspace.CurrentCamera
+                if cam then
+                    if cam.CameraMinZoomDistance ~= nil then cam.CameraMinZoomDistance = math.min(prevMin or 0.5, zoom) end
+                    if cam.CameraMaxZoomDistance ~= nil then cam.CameraMaxZoomDistance = math.max(prevMax or 12, 12) end
+                end
+            end)
+        end)
+    end
+
+    -- Etat central d'autorisation Aimbot :
+    --   hors MM2 -> toujours disponible, aucune modification camera ;
+    --   sur MM2 sans Gun -> indisponible (verrou grise, Aimbot force OFF) ;
+    --   sur MM2 avec Gun -> disponible (libre a l'utilisateur), 1re personne
+    --   declenchee une seule fois par nouvelle acquisition / personnage.
+    local function syncAimbotToMM2State()
+        if not ctx then return end
+        local onMM2 = ctx.State.Get("onMM2") == true
         local aimbot = ctx.GetModule and ctx.GetModule("Aimbot")
-        if not aimbot then return end
-        if shouldEnable then
-            if aimbot.SetTargetPart then
+        if not onMM2 then
+            aimbotCameraDoneForChar = nil
+            ctx.State.Set("mm2LocalHasGun", false)
+            ctx.State.Set("aimbotLockedReason", "")
+            ctx.State.Set("aimbotAvailable", true)
+            return
+        end
+        local gun = hasLocalGun()
+        ctx.State.Set("mm2LocalHasGun", gun)
+        if gun then
+            ctx.State.Set("aimbotLockedReason", "")
+            ctx.State.Set("aimbotAvailable", true)
+            local chr = ctx.Env and ctx.Env.LocalPlayer and ctx.Env.LocalPlayer.Character
+            if chr and aimbotCameraDoneForChar ~= chr then
+                aimbotCameraDoneForChar = chr
+                triggerGunFirstPerson(chr)
+            end
+            if aimbot and aimbot.SetTargetPart then
                 pcall(function() aimbot.SetTargetPart("UpperTorso", true) end)
             end
-            if aimbot.SetEnabled then
-                pcall(function() aimbot.SetEnabled(true, true) end)
-            end
-            if not sheriffAimbotArmedForRound then
-                sheriffAimbotArmedForRound = true
-                ctx.Diag.Info("MM2", "AIMBOT_AUTO_ON", "Aimbot active : en partie avec le gun (UpperTorso)")
-            end
         else
-            if aimbot.SetEnabled then
+            aimbotCameraDoneForChar = nil
+            cameraRestoreToken += 1
+            ctx.State.Set("aimbotLockedReason", "MM2_SANS_GUN")
+            ctx.State.Set("aimbotAvailable", false)
+            if aimbot and aimbot.SetEnabled then
                 pcall(function() aimbot.SetEnabled(false, true) end)
-            end
-            if sheriffAimbotArmedForRound then
-                sheriffAimbotArmedForRound = false
-                ctx.Diag.Info("MM2", "AIMBOT_AUTO_OFF", "Aimbot desactive : lobby ou gun perdu")
             end
         end
     end
@@ -19725,7 +19986,7 @@ Modules.MM2 = (function()
         ctx.State.Set("roundState", nextRoundState)
         ctx.State.Set("inRound", inRound)
 
-        syncAimbotToMM2State(inRound, sheriff)
+        syncAimbotToMM2State()
 
         if nextRoundState ~= previousRoundState then
             previousRoundState = nextRoundState
@@ -19763,7 +20024,8 @@ Modules.MM2 = (function()
         previousRoundState = "UNKNOWN"
         lastMurderPlayer = nil
         lastSheriffPlayer = nil
-        sheriffAimbotArmedForRound = false
+        aimbotCameraDoneForChar = nil
+        cameraRestoreToken += 1
         activeGunDrop = nil
         table.clear(processedGunDrops)
         if ctx then
@@ -19775,7 +20037,7 @@ Modules.MM2 = (function()
             end
             ctx.State.Set("roundState", "UNKNOWN")
             ctx.State.Set("inRound", false)
-            syncAimbotToMM2State(false, nil)
+            syncAimbotToMM2State()
         end
         local el = UI.MainMenu.GetElements()
         if el.mm2Bottom then
@@ -19989,6 +20251,66 @@ Modules.MM2 = (function()
             end)
         end
 
+        local bindLocalGunCharacter
+        bindLocalGunCharacter = function()
+            if not ctx then return end
+            local lp = ctx.Env and ctx.Env.LocalPlayer
+            if not lp then return end
+            for _, key in ipairs({"MM2_LocalGunCharChildAdded","MM2_LocalGunCharChildRemoved","MM2_LocalGunDied"}) do
+                ctx.Maid:CleanTask(key)
+            end
+            local chr = lp.Character
+            if chr then
+                ctx.Diag.SafeConnect(ctx.Maid, chr.ChildAdded, "MM2", "MM2_LocalGunCharChildAdded", function(child)
+                    if child and child:IsA("Tool") then syncAimbotToMM2State() end
+                end)
+                ctx.Diag.SafeConnect(ctx.Maid, chr.ChildRemoved, "MM2", "MM2_LocalGunCharChildRemoved", function(child)
+                    if child and child:IsA("Tool") then syncAimbotToMM2State() end
+                end)
+                local hum = chr:FindFirstChildOfClass("Humanoid")
+                if hum then
+                    ctx.Diag.SafeConnect(ctx.Maid, hum.Died, "MM2", "MM2_LocalGunDied", function()
+                        aimbotCameraDoneForChar = nil
+                        task.defer(function() syncAimbotToMM2State() end)
+                    end)
+                end
+            end
+            for _, key in ipairs({"MM2_LocalGunBpAdded","MM2_LocalGunBpRemoved"}) do
+                ctx.Maid:CleanTask(key)
+            end
+            local bp = lp:FindFirstChild("Backpack")
+            if bp then
+                ctx.Diag.SafeConnect(ctx.Maid, bp.ChildAdded, "MM2", "MM2_LocalGunBpAdded", function(child)
+                    if child and child:IsA("Tool") then syncAimbotToMM2State() end
+                end)
+                ctx.Diag.SafeConnect(ctx.Maid, bp.ChildRemoved, "MM2", "MM2_LocalGunBpRemoved", function(child)
+                    if child and child:IsA("Tool") then syncAimbotToMM2State() end
+                end)
+            else
+                local lpTask = Core.Runtime.Spawn(function()
+                    local found = lp:WaitForChild("Backpack", 5)
+                    if found and ctx and running and ctx.State.Get("onMM2") == true then
+                        bindLocalGunSignals()
+                    end
+                end)
+                ctx.Maid:GiveTask(lpTask, "MM2_LocalGunBackpackWait")
+            end
+        end
+        local function bindLocalGunSignals()
+            if not ctx then return end
+            local lp = ctx.Env and ctx.Env.LocalPlayer
+            if lp then
+                ctx.Maid:CleanTask("MM2_LocalGunCharAdded")
+                ctx.Diag.SafeConnect(ctx.Maid, lp.CharacterAdded, "MM2", "MM2_LocalGunCharAdded", function()
+                    aimbotCameraDoneForChar = nil
+                    bindLocalGunCharacter()
+                    task.defer(function() syncAimbotToMM2State() end)
+                end)
+            end
+            bindLocalGunCharacter()
+        end
+        bindLocalGunSignals()
+
         for _, stateKey in ipairs({
             "mm2ShowMurderer",
             "mm2ShowSheriff",
@@ -20001,8 +20323,13 @@ Modules.MM2 = (function()
             local unsub = ctx.State.Subscribe(stateKey, "MM2", syncMM2UI)
             ctx.Maid:GiveTask(unsub, "MM2_StateSub_" .. stateKey)
         end
+        ctx.Maid:GiveTask(ctx.State.Subscribe("onMM2", "MM2", function()
+            bindLocalGunSignals()
+            syncAimbotToMM2State()
+        end), "MM2_StateSub_OnMM2Aimbot")
 
         ctx.Maid:GiveTask(ctx.Bus.On("Character:Added", "MM2", function()
+            aimbotCameraDoneForChar = nil
             cancelAutoGunPickupTask()
             table.clear(processedGunDrops)
             if ctx and ctx.State.Get("mm2AutoGunPickupEnabled") == true and ctx.State.Get("onMM2") == true then
@@ -20013,6 +20340,7 @@ Modules.MM2 = (function()
         end), "BusCharAdded")
 
         syncMM2UI()
+        syncAimbotToMM2State()
         return true
     end
 
@@ -20067,6 +20395,8 @@ Modules.MM2 = (function()
 
     function Mod.GetStatus()
         return {
+            localHasGun = ctx and (ctx.State.Get("mm2LocalHasGun") == true) or false,
+            aimbotAvailable = ctx and (ctx.State.Get("aimbotAvailable") ~= false) or true,
             roundState = ctx and (ctx.State.Get("roundState") or "UNKNOWN") or "UNKNOWN",
             onMM2 = ctx and (ctx.State.Get("onMM2") == true) or false,
             locked = ctx and (ctx.State.Get("onMM2") ~= true) or true,
@@ -20094,6 +20424,8 @@ Modules.MM2 = (function()
             autoGunPickup = ctx and (ctx.State.Get("mm2AutoGunPickupEnabled") == true) or false,
             autoGunStatus = autoGunStatusText,
             autoGunRemoteFound = findAuthorizedAutoGunRemote() ~= nil,
+            localHasGun = ctx and (ctx.State.Get("mm2LocalHasGun") == true) or false,
+            aimbotAvailable = ctx and (ctx.State.Get("aimbotAvailable") ~= false) or true,
             placeId = game.PlaceId,
             gameId = game.GameId,
         }
@@ -21901,9 +22233,12 @@ Modules.Hotkeys = (function()
                     return
                 end
 
-                -- F2 : AIMBOT (inactif si le module Aimbot est absent)
+                -- F2 : AIMBOT (verrouille en MM2 sans Gun : tentative ignoree)
                 if input.KeyCode == Enum.KeyCode.F2 then
                     local aimbotMod = ctx.GetModule("Aimbot")
+                    if aimbotMod and type(aimbotMod.IsAvailable) == "function" and not aimbotMod.IsAvailable() then
+                        return
+                    end
                     if aimbotMod and type(aimbotMod.Toggle) == "function" then
                         local state = aimbotMod.Toggle()
                         UI.Feedback.ShowRobloxNotification("AIMBOT", state)
