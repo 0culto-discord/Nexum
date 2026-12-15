@@ -5,8 +5,8 @@
 **A modular, single-file LuaU project for Roblox**
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=flat-square&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/VERSION-3.11.0-5141A8?style=flat-square" alt="Version 3.11.0">
-<img src="https://img.shields.io/badge/BUILD-NEXUM_3_11_0_SURVEILLANCE_V29-5141A8?style=flat-square" alt="Build NEXUM 3.11.0">
+<img src="https://img.shields.io/badge/VERSION-3.13.0-5141A8?style=flat-square" alt="Version 3.13.0">
+<img src="https://img.shields.io/badge/BUILD-NEXUM_3_13_0_SURVEILLANCE_V32-5141A8?style=flat-square" alt="Build NEXUM 3.13.0">
 
 </div>
 
@@ -45,8 +45,8 @@ NEXUM is a single-file LuaU application. Its entry point is `src/NEXUM.lua`. The
 |---|---|
 | Project | NEXUM |
 | Main source | `src/NEXUM.lua` |
-| Application version | `3.11.0` |
-| Build signature | `NEXUM_3_11_0_SURVEILLANCE_V29` |
+| Application version | `3.13.0` |
+| Build signature | `NEXUM_3_13_0_SURVEILLANCE_V32` |
 | Language | LuaU |
 | Registered modules | 23 |
 
@@ -160,8 +160,14 @@ Application startup is handled by `App.Bootstrap()`: it begins a runtime session
 
 - **Outside MM2:** the Aimbot is available and its behavior is unchanged; no camera setting is modified.
 - **MM2 without the Gun:** the Aimbot is locked and unavailable. Its toggle and target-part choices are greyed out (`Disabled`/`Unavailable`), the module is forced off with no background processing, and activation attempts (button, `F2`, right-mouse hold) are ignored.
-- **MM2 with the Gun:** the Aimbot is available and freely toggleable; the target part is set to `UpperTorso`. Each new Gun acquisition triggers a one-time switch to first person (zoom limits are adjusted once by event and then restored, never per frame), after which the player can zoom back out freely.
+- **MM2 with the Gun:** the Aimbot becomes available and is automatically enabled on `UpperTorso` on every new Gun acquisition; while the Gun is held, a manual toggle-off is respected (no automatic re-enable until the next acquisition). Each new Gun acquisition also triggers a one-time switch to first person (zoom limits are adjusted once by event and then restored, never per frame), after which the player can zoom back out freely. Losing the Gun disables, locks and greys the Aimbot again.
 - **Gun detection and resets:** the Gun is checked as a real `Tool` instance in the local player's Backpack or character, driven by inventory, death, respawn and round-change events; losing the Gun or leaving MM2 resets the state. These are local client-side effects only.
+
+### Auto Gun Récup and Click-TP defaults (MM2)
+
+- **Defaults at load:** Auto Gun Récup and Click-TP are always OFF when the script loads. This is enforced by configuration and initial states, module initialization, an explicit state reset, and a final guarantee in `App.Bootstrap()` after module initialization.
+- **Local Murderer:** when the local player is detected as the Murderer (a real `Tool` matching `MurderTools` in their own Backpack or character only), the Auto Gun Récup button is greyed out and unusable (`Disabled`/`Unavailable`, label `AUTO GUN RÉCUP : MURDERER`), any active pick-up is cancelled, and clicks, internal activation and pick-up attempts are refused — a Murderer cannot be Sheriff.
+- **Restoration:** as soon as the local player is no longer the Murderer (new round, respawn without the knife, leaving MM2), the state resets and the button returns to its normal ON/OFF behavior; a real Sheriff or innocent player keeps Auto Gun Récup usable. Role detection and effects remain local and client-side.
 
 ## Keyboard shortcuts
 
@@ -214,8 +220,8 @@ NEXUM est une application LuaU monofichier organisée autour d’un runtime cent
 |---|---|
 | Projet | NEXUM |
 | Source principale | `src/NEXUM.lua` |
-| Version de l’application | `3.11.0` |
-| Signature de build | `NEXUM_3_11_0_SURVEILLANCE_V29` |
+| Version de l’application | `3.13.0` |
+| Signature de build | `NEXUM_3_13_0_SURVEILLANCE_V32` |
 | Langage | LuaU |
 | Modules enregistrés | 23 |
 
@@ -329,8 +335,14 @@ Le démarrage de l’application est géré par `App.Bootstrap()` : la fonction 
 
 - **Hors MM2 :** l’Aimbot est disponible et son comportement est inchangé ; aucun réglage de caméra n’est modifié.
 - **MM2 sans Gun :** l’Aimbot est verrouillé et indisponible. Son bouton et ses choix de zone sont grisés (`Disabled`/`Unavailable`), le module est forcé sur OFF sans traitement en arrière-plan, et toute tentative d’activation (bouton, `F2`, maintien du clic droit) est ignorée.
-- **MM2 avec le Gun :** l’Aimbot est disponible et librement activable ; la zone visée est fixée sur `UpperTorso`. Chaque nouvelle acquisition du Gun déclenche une bascule unique en première personne (limites de zoom ajustées une fois par événement puis restaurées, jamais à chaque frame), après quoi le joueur peut re-zoomer librement.
+- **MM2 avec le Gun :** l’Aimbot devient disponible et est activé automatiquement sur `UpperTorso` à chaque nouvelle acquisition du Gun ; tant que le Gun est possédé, une désactivation manuelle est respectée (aucune réactivation automatique avant l’acquisition suivante). Chaque nouvelle acquisition déclenche aussi une bascule unique en première personne (limites de zoom ajustées une fois par événement puis restaurées, jamais à chaque frame), après quoi le joueur peut re-zoomer librement. La perte du Gun désactive, verrouille et grise à nouveau l’Aimbot.
 - **Détection du Gun et remises à zéro :** le Gun est vérifié comme une vraie instance `Tool` dans le Backpack ou le personnage du joueur local, pilotée par les événements d’inventaire, de mort, de réapparition et de changement de manche ; la perte du Gun ou la sortie de MM2 réinitialise l’état. Ces effets restent locaux côté client.
+
+### Auto Gun Récup et Clic-TP dans Murder Mystery 2
+
+- **Défauts au chargement :** Auto Gun Récup et Clic-TP sont toujours OFF au chargement du script. C’est garanti par la configuration et les états initiaux, l’initialisation des modules, une réinitialisation explicite et une garantie finale dans `App.Bootstrap()` après l’initialisation des modules.
+- **Murderer local :** quand le joueur local est détecté comme Murderer (vraie instance `Tool` correspondant à `MurderTools` dans son propre Backpack ou son personnage uniquement), le bouton Auto Gun Récup est grisé et inutilisable (`Disabled`/`Unavailable`, libellé `AUTO GUN RÉCUP : MURDERER`), toute récupération active est annulée, et les clics, l’activation interne et les tentatives de récupération sont refusés — un Murderer ne peut pas être Sheriff.
+- **Restauration :** dès que le joueur local n’est plus Murderer (nouvelle manche, réapparition sans le couteau, sortie de MM2), l’état est réinitialisé et le bouton retrouve son comportement normal ON/OFF ; un vrai Sheriff ou un innocent garde Auto Gun Récup utilisable. La détection du rôle et les effets restent locaux côté client.
 
 ## Raccourcis clavier
 
@@ -373,6 +385,6 @@ Une inspection côté client ne fait pas autorité sur le serveur. Toute décisi
 
 <div align="center">
 
-**NEXUM** · LuaU · Version 3.11.0
+**NEXUM** · LuaU · Version 3.13.0
 
 </div>
