@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.13.0",
+    Version = "3.14.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_13_0_SURVEILLANCE_V32",
+    BuildSignature = "NEXUM_3_14_0_SURVEILLANCE_V33",
     BuildDate = "2026-12-15",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -858,12 +858,11 @@ Core.Config = {
         AltitudeFar = 60,
         AltitudeMidColor = Color3.fromRGB(140, 146, 168),
         AltitudeFarColor = Color3.fromRGB(96, 102, 122),
-        -- Balayage + bip synchronise sur l'angle du faisceau
+        -- Balayage + bip synchronise sur le tour complet du faisceau (3.14.0)
+        -- Un bip par cycle de rotation, volume et pitch strictement constants.
         SweepSpeedDeg = 85,
-        BeepAngleStepDeg = 45,
-        BeepVolumeNear = 0.24,
-        BeepVolumeFar = 0.16,
-        BeepSpeedNear = 1.26,
+        BeepVolume = 0.18,
+        BeepPitch = 1.0,
     },
     MM2 = {
         KnownGameIds = {
@@ -887,7 +886,8 @@ Core.Config = {
         DefaultShowSheriff = true,
         DefaultGunDropESP = true,
         DefaultAutoGunPickup = false,
-        AutoGunCooldown = 0.6,
+        AutoGunCooldown = 0.15,
+        AutoGunPickupTimeout = 0.45,
         AutoGunRemoteNames = { "NEXUMAutoGunSync", "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
         GunFirstPersonZoom = 0.5,
         GunFirstPersonRestoreDelay = 0.15,
@@ -17682,7 +17682,6 @@ Modules.Radar = (function()
     local cachedEnvParts = {}
     local radarUpdateTimer = 0
     local sweepAngleDeg = 0
-    local lastBeepSweepIndex = -1
     local envScanTimer = 0
     local lastRenderOrigin = nil
     local lastFlatForward = nil
@@ -18801,7 +18800,6 @@ Modules.Radar = (function()
         ctx.State.Set("radarEnabled", true)
         radarUpdateTimer = 10
         sweepAngleDeg = 0
-        lastBeepSweepIndex = -1
         envScanTimer = 10
         local npcScanTimer = 10
         local cachedNPCs = {}
@@ -18837,7 +18835,9 @@ Modules.Radar = (function()
             radarSound = Instance.new("Sound")
             radarSound.Name = "RadarBeep"
             radarSound.SoundId = ctx.Config.Sounds.RadarBeepId
-            radarSound.Volume = 0.18
+            -- Volume et hauteur fixes : jamais modifies par la distance des joueurs.
+            radarSound.Volume = tonumber(cfg.BeepVolume) or 0.18
+            radarSound.PlaybackSpeed = tonumber(cfg.BeepPitch) or 1.0
             Core.Runtime.TagInstance(radarSound)
             radarSound.Parent = SoundService
         end
@@ -18855,8 +18855,6 @@ Modules.Radar = (function()
             end
             if not enabled and radarSound and radarSound.IsPlaying then
                 radarSound:Stop()
-                sweepAngleDeg = 0
-        lastBeepSweepIndex = -1
             end
         end
 
@@ -18960,8 +18958,23 @@ Modules.Radar = (function()
                 if not ctx.State.Get("radarEnabled") or not radarGui or not radarGui.Parent then return end
 
                 local activeRange = getActiveRange()
+                local previousSweepAngleDeg = sweepAngleDeg
                 sweepAngleDeg = (sweepAngleDeg + deltaTime * (tonumber(cfg.SweepSpeedDeg) or 85)) % 360
                 sweep.Rotation = sweepAngleDeg
+
+                -- Bip unique par tour complet du scanner (3.14.0) : declenche par
+                -- le rebouclage reel de l'angle de la barre rouge, donc sur la
+                -- meme reference temporelle que l'animation. Un changement de
+                -- SweepSpeedDeg adapte automatiquement le rythme. Volume, pitch
+                -- et intervalle sont constants ; la distance n'a aucune influence.
+                if sweepAngleDeg < previousSweepAngleDeg then
+                    if isSoundEnabled() and radarSound then
+                        if radarSound.IsPlaying then radarSound:Stop() end
+                        radarSound.TimePosition = 0.3
+                        radarSound:Play()
+                    end
+                end
+
                 radarUpdateTimer += deltaTime
                 envScanTimer += deltaTime
 
@@ -19124,39 +19137,6 @@ Modules.Radar = (function()
                     geoStatusLabel.Text = visibleGeo > 0 and string.format("GÉO : %d", visibleGeo) or "GÉO : 0"
                 end
                 updateRadarDots(radar, activeTargets, localRoot.Position, flatForward, flatRight, deltaTime, activeRange, false)
-
-                local nearestPlayerDist = nil
-                for _, t in ipairs(activeTargets) do
-                    if t.isPlayer and t.root and t.root.Parent then
-                        local d = (t.root.Position - localRoot.Position).Magnitude
-                        if d <= activeRange and (not nearestPlayerDist or d < nearestPlayerDist) then
-                            nearestPlayerDist = d
-                        end
-                    end
-                end
-
-                if isSoundEnabled() and nearestPlayerDist ~= nil and radarSound then
-                    local closeDist = cfg.CloseAlertDistance or 10
-                    local sweepIndex = math.floor(sweepAngleDeg / math.max(tonumber(cfg.BeepAngleStepDeg) or 45, 1))
-                    if sweepIndex ~= lastBeepSweepIndex then
-                        lastBeepSweepIndex = sweepIndex
-                        if nearestPlayerDist < closeDist then
-                            radarSound.PlaybackSpeed = tonumber(cfg.BeepSpeedNear) or 1.26
-                            radarSound.Volume = tonumber(cfg.BeepVolumeNear) or 0.24
-                        else
-                            radarSound.PlaybackSpeed = 1.0
-                            radarSound.Volume = tonumber(cfg.BeepVolumeFar) or 0.16
-                        end
-                        if radarSound.IsPlaying then radarSound:Stop() end
-                        radarSound.TimePosition = 0.3
-                        radarSound:Play()
-                    end
-                else
-                    lastBeepSweepIndex = -1
-                    if radarSound and radarSound.IsPlaying then
-                        radarSound:Stop()
-                    end
-                end
             end)
         end
     end
@@ -19929,7 +19909,13 @@ Modules.MM2 = (function()
         end
 
         local initialChar = chr
-        local savedInitialCFrame = rootPart.CFrame
+        local okSaved, savedInitialCFrame = pcall(function() return rootPart.CFrame end)
+        if not okSaved or not savedInitialCFrame then
+            autoGunStatusText = "ÉCHEC"
+            autoGunNoteText = "État : ON · Position initiale illisible ; récupération annulée."
+            syncMM2UI()
+            return false
+        end
 
         local restored = false
         local function restoreOriginAndVisibility()
@@ -19961,9 +19947,35 @@ Modules.MM2 = (function()
 
         activeAutoGunRestore = restoreOriginAndVisibility
 
+        local toolNames = (ctx.Config.MM2 and ctx.Config.MM2.SheriffTools) or {}
+
+        local function currentGunPart()
+            local part = resolveGunDropPart(gunInst)
+            if part and part.Parent then return part end
+            return nil
+        end
+
+        -- Teleportation immediate sur le GunDrop (aucune attente avant le premier saut).
+        local function teleportToGun()
+            local part = currentGunPart()
+            if not part then return false end
+            if lp.Character ~= initialChar or not rootPart.Parent or not hum.Parent or hum.Health <= 0 then
+                return false
+            end
+            pcall(function()
+                rootPart.AssemblyLinearVelocity = Vector3.zero
+                rootPart.AssemblyAngularVelocity = Vector3.zero
+                rootPart.CFrame = CFrame.new(part.Position + Vector3.new(0, 0.25, 0)) * savedInitialCFrame.Rotation
+            end)
+            return true
+        end
+
         autoGunStatusText = "RÉCUPÉRATION..."
         autoGunNoteText = "État : ON · Invisibilité active · téléportation sur GunDrop puis retour position."
         syncMM2UI()
+
+        -- Premier saut effectue immediatement, sans attendre le thread de suivi.
+        teleportToGun()
 
         local authRemote = findAuthorizedAutoGunRemote()
         if authRemote then
@@ -19977,42 +19989,104 @@ Modules.MM2 = (function()
         end
 
         local pickupThread = Core.Runtime.Spawn(function()
-            local pickedUp = false
-            local deadline = os.clock() + 0.45
+            local outcome = "timeout"
+            local done = false
+            local function finish(res)
+                if done then return end
+                done = true
+                outcome = res
+            end
 
-            while os.clock() <= deadline do
+            local function isWantedTool(inst)
+                if not inst or typeof(inst) ~= "Instance" or not inst:IsA("Tool") then return false end
+                for _, name in ipairs(toolNames) do
+                    if inst.Name == name then return true end
+                end
+                return false
+            end
+
+            -- Confirmations evenementielles (3.14.0) : l'arme apparaissant dans
+            -- le Backpack ou le personnage confirme la recuperation sans attente.
+            local connections = {}
+            local function listen(signal, handler)
+                if not signal then return end
+                local ok, conn = pcall(function() return signal:Connect(handler) end)
+                if ok and conn then table.insert(connections, conn) end
+            end
+            local bp = lp:FindFirstChild("Backpack")
+            if bp then
+                listen(bp.ChildAdded, function(child)
+                    if isWantedTool(child) then finish("picked") end
+                end)
+            end
+            listen(chr.ChildAdded, function(child)
+                if isWantedTool(child) then finish("picked") end
+            end)
+            listen(hum.Died, function() finish("died") end)
+
+            local deadline = os.clock() + ((ctx.Config.MM2 and ctx.Config.MM2.AutoGunPickupTimeout) or 0.45)
+            local gunGoneFrames = 0
+
+            if hasTool(lp, toolNames) then finish("picked") end
+
+            while not done do
                 if not ctx or not running or not watcherActive
                     or autoGunSessionToken ~= expectedSession
                     or ctx.State.Get("onMM2") ~= true
                     or ctx.State.Get("mm2AutoGunPickupEnabled") ~= true
                     or ctx.State.Get("mm2LocalIsMurderer") == true
                     or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
+                    finish("cancelled")
                     break
                 end
 
                 if lp.Character ~= initialChar or not hum.Parent or hum.Health <= 0 or not rootPart.Parent then
+                    finish("died")
                     break
                 end
 
-                if hasTool(lp, ctx.Config.MM2.SheriffTools) then
-                    pickedUp = true
+                if hasTool(lp, toolNames) then
+                    finish("picked")
                     break
                 end
 
-                if not gunInst.Parent or not gunPart.Parent then
-                    pickedUp = true
+                if not currentGunPart() then
+                    -- Cible retiree : laisser une frame aux signaux d'inventaire
+                    -- pour confirmer une eventuelle recuperation, sinon echouer proprement.
+                    gunGoneFrames += 1
+                    if gunGoneFrames > 2 then
+                        finish("gone")
+                        break
+                    end
+                elseif gunGoneFrames == 0 then
+                    -- Maintien sur la position courante du GunDrop (suit un
+                    -- deplacement eventuel) tant que rien n'est confirme.
+                    if not teleportToGun() then
+                        finish("gone")
+                        break
+                    end
+                end
+
+                if os.clock() >= deadline then
+                    finish("timeout")
                     break
                 end
 
-                pcall(function()
-                    rootPart.AssemblyLinearVelocity = Vector3.zero
-                    rootPart.AssemblyAngularVelocity = Vector3.zero
-                    rootPart.CFrame = CFrame.new(gunPart.Position + Vector3.new(0, 0.25, 0)) * savedInitialCFrame.Rotation
-                end)
-
-                task.wait(0.03)
+                task.wait()
             end
 
+            for _, conn in ipairs(connections) do
+                pcall(function() conn:Disconnect() end)
+            end
+            table.clear(connections)
+
+            if outcome == "cancelled" then
+                -- Annulation : cancelAutoGunPickupTask a deja restaure position/visibilite.
+                return
+            end
+
+            -- Retour immediat a la position d'origine des que la recuperation
+            -- est confirmee (ou l'essai termine), avant toute mise a jour UI.
             restoreOriginAndVisibility()
 
             if not ctx or autoGunSessionToken ~= expectedSession or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
@@ -20022,18 +20096,35 @@ Modules.MM2 = (function()
             if ctx.State.Get("mm2AutoGunPickupEnabled") ~= true then
                 autoGunStatusText = "INACTIF"
                 autoGunNoteText = "État : OFF · Récupération automatique arrêtée et position restaurée."
-            elseif pickedUp or hasTool(lp, ctx.Config.MM2.SheriffTools) then
+            elseif outcome == "picked" and hasTool(lp, toolNames) then
+                processedGunDrops[gunInst] = nil
                 autoGunStatusText = "RÉCUPÉRÉ"
                 autoGunNoteText = "État : ON · Gun récupéré, retour position initiale et invisibilité restaurée."
                 UI.Feedback.CyberFeedback("gunDrop", "AUTO GUN : ARME RÉCUPÉRÉE", ctx.Config.UI.Colors.SUCCESS_GREEN, 0.22)
                 ctx.Diag.Info("MM2", "AUTO_GUN_PICKUP_DONE", "GunDrop récupéré et position initiale restaurée")
-            elseif not gunInst.Parent then
+                syncMM2UI()
+                -- Fermeture automatique du menu uniquement apres reussite confirmee
+                -- (arme presente dans l'inventaire local) et retour a la position initiale.
+                if UI.MainMenu and type(UI.MainMenu.Close) == "function" then
+                    pcall(UI.MainMenu.Close)
+                end
+                return
+            elseif outcome == "gone" then
+                processedGunDrops[gunInst] = nil
                 autoGunStatusText = "DISPARU"
                 autoGunNoteText = "État : ON · GunDrop retiré ; position initiale et visibilité restaurées."
+            elseif outcome == "died" then
+                processedGunDrops[gunInst] = nil
+                autoGunStatusText = "ÉCHEC"
+                autoGunNoteText = "État : ON · Personnage mort ou remplacé pendant la récupération ; position restaurée."
+            elseif outcome == "picked" then
+                processedGunDrops[gunInst] = nil
+                autoGunStatusText = "ÉCHEC"
+                autoGunNoteText = "État : ON · Récupération non confirmée par l'inventaire ; position restaurée."
             else
                 processedGunDrops[gunInst] = nil
-                autoGunStatusText = "VEILLE (PRÊT)"
-                autoGunNoteText = "État : ON · Position restaurée · prêt pour la prochaine tentative."
+                autoGunStatusText = "ÉCHEC"
+                autoGunNoteText = "État : ON · Récupération non confirmée ; position initiale et visibilité restaurées."
             end
             syncMM2UI()
         end)
@@ -20443,6 +20534,9 @@ Modules.MM2 = (function()
 
         autoGunStatusText = "VEILLE (PRÊT)"
         autoGunNoteText = "État : ON · Surveillance GunDrop active (invisibilité + récupération + retour)."
+
+        -- Activation manuelle : aucune temporisation de cooldown ne doit retarder la tentative.
+        autoGunLastAttemptAt = 0
 
         local Workspace = ctx.Services.Workspace
         if Workspace and (not activeGunDrop or not activeGunDrop.Parent) then
