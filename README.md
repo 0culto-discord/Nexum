@@ -5,8 +5,8 @@
 **A modular, single-file LuaU project for Roblox**
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=flat-square&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/VERSION-3.14.0-5141A8?style=flat-square" alt="Version 3.14.0">
-<img src="https://img.shields.io/badge/BUILD-NEXUM_3_14_0_SURVEILLANCE_V33-5141A8?style=flat-square" alt="Build NEXUM 3.14.0">
+<img src="https://img.shields.io/badge/VERSION-3.15.0-5141A8?style=flat-square" alt="Version 3.15.0">
+<img src="https://img.shields.io/badge/BUILD-NEXUM_3_15_0_SURVEILLANCE_V34-5141A8?style=flat-square" alt="Build NEXUM 3.15.0">
 
 </div>
 
@@ -45,8 +45,8 @@ NEXUM is a single-file LuaU application. Its entry point is `src/NEXUM.lua`. The
 |---|---|
 | Project | NEXUM |
 | Main source | `src/NEXUM.lua` |
-| Application version | `3.14.0` |
-| Build signature | `NEXUM_3_14_0_SURVEILLANCE_V33` |
+| Application version | `3.15.0` |
+| Build signature | `NEXUM_3_15_0_SURVEILLANCE_V34` |
 | Language | LuaU |
 | Registered modules | 23 |
 
@@ -114,7 +114,7 @@ The UI layer consists of `UI.Feedback` for notifications/visual feedback and `UI
 | Follow | Player following |
 | Spectate | Camera-based observation |
 | PhysicsDiagnostics | Physics diagnostics |
-| Fling | Character physics interaction |
+| Fling | Targeted character fling: launches the target, keeps the local player pinned |
 | PlayerList | Player list and related controls |
 | Radar | Radar display |
 | MM2 | Murder Mystery 2-specific logic |
@@ -175,6 +175,14 @@ Application startup is handled by `App.Bootstrap()`: it begins a runtime session
 - The radar emits exactly one beep per complete rotation of the scanner, triggered by the actual wrap-around of the rotating sweep angle — the same time reference as the red sweep bar, with no independent timer. If the sweep speed changes, the beep cadence follows automatically.
 - Volume and pitch are fixed when the sound is created; player proximity no longer changes beep frequency, pitch or volume. Detection, display and the sound toggle are unchanged.
 
+### Fling (the target is launched, never the local player)
+
+- **Local body pinned, never propelled:** the local character receives no linear velocity at all. It is pinned by CFrame onto a cycling contact pose around the target (torso, legs, head, sides — always overlapping) and only carries an extreme rotation, which is what transfers energy to the target. This removes the previous cause of the local player being sent into the void.
+- **Independent safety watchdog:** a separate thread watches the local body throughout the sequence; any drift or abnormal linear speed (contact reaction) is immediately cancelled and the body is put back on the strike pose. Even if the main loop errors or stalls, the local character stays on the target and then returns to its saved origin (held stable for about 1.25 s).
+- **Moving targets:** the target's position is re-read every frame with velocity prediction (latency + one frame, capped); the pose cycle covers every direction. If this client actually owns the target assembly (rare; the server usually owns other players), direct velocity writes on the target provide an extra boost; otherwise the engine ignores them and the rotation/overlap contact remains the main mechanism.
+- **Confirmation and clean stop:** launch is confirmed only when speed, fall below the starting altitude, or a fast horizontal move (distance with high speed) is observed on two consecutive frames, so a local non-replicated write cannot trigger a false success. On success, stop button, target leaving or target disappearance, the sequence ends, collisions are restored and the local player returns to the saved origin. A local respawn cancels without teleporting the new character to the old position.
+- **Limits:** client-side only. The actual launch depends on the game server: network ownership, server authority, anchored targets, character collision groups or disabled player collisions can prevent it. No result is guaranteed and no remote is invented.
+
 ## Keyboard shortcuts
 
 The following bindings are declared in `Modules.Hotkeys`:
@@ -224,8 +232,8 @@ NEXUM est une application LuaU monofichier organisée autour d’un runtime cent
 |---|---|
 | Projet | NEXUM |
 | Source principale | `src/NEXUM.lua` |
-| Version de l’application | `3.14.0` |
-| Signature de build | `NEXUM_3_14_0_SURVEILLANCE_V33` |
+| Version de l’application | `3.15.0` |
+| Signature de build | `NEXUM_3_15_0_SURVEILLANCE_V34` |
 | Langage | LuaU |
 | Modules enregistrés | 23 |
 
@@ -293,7 +301,7 @@ La couche UI comprend `UI.Feedback` pour les notifications/retours visuels et `U
 | Follow | Suivi d’un joueur |
 | Spectate | Observation par caméra |
 | PhysicsDiagnostics | Diagnostics liés à la physique |
-| Fling | Interaction physique avec un personnage |
+| Fling | Fling ciblé : envoie la cible, garde le joueur local épinglé |
 | PlayerList | Liste des joueurs et commandes associées |
 | Radar | Affichage radar |
 | MM2 | Logique propre à Murder Mystery 2 |
@@ -354,6 +362,14 @@ Le démarrage de l’application est géré par `App.Bootstrap()` : la fonction 
 - Le radar émet exactement un bip par rotation complète du scanner, déclenché par le rebouclage réel de l’angle du faisceau rotatif — même référence temporelle que la barre rouge, sans minuterie indépendante. Si la vitesse de balayage change, la cadence des bips suit automatiquement.
 - Le volume et la hauteur du son sont fixes à la création du son ; la proximité des joueurs ne modifie plus la fréquence, la hauteur ni le volume des bips. La détection, l’affichage et le bouton de son sont inchangés.
 
+### Fling (la cible est envoyée, jamais le joueur local)
+
+- **Corps local épinglé, jamais propulsé :** le personnage local ne reçoit aucune vitesse linéaire. Il est épinglé par CFrame sur une pose de frappe cyclique autour de la cible (torse, jambes, tête, côtés — toujours en chevauchement) et ne porte qu’une rotation extrême, qui est ce qui transfère l’énergie à la cible. C’est ce qui supprime la cause précédente du joueur local envoyé dans le vide.
+- **Filet de sécurité indépendant :** un thread séparé surveille le corps local pendant toute la séquence ; toute dérive ou vitesse linéaire anormale (réaction de contact) est immédiatement annulée et le corps est replacé sur la pose de frappe. Même si la boucle principale rencontre une erreur ou un ralentissement, le personnage local reste sur la cible puis revient à son origine sauvegardée (maintenue stable environ 1,25 s).
+- **Cibles en mouvement :** la position de la cible est relue à chaque frame avec une avance prédictive (latence + une frame, plafonnée) ; le cycle de poses balaie toutes les directions. Si ce client possède réellement l’assemblage de la cible (rare ; le serveur possède en général les autres joueurs), des écritures directes de vitesse sur la cible apportent un bonus ; sinon le moteur les ignore et le contact rotation/chevauchement reste le mécanisme principal.
+- **Confirmation et arrêt propre :** l’envol n’est confirmé que si la vitesse, une chute sous l’altitude de départ ou un éloignement horizontal rapide (distance avec vitesse élevée) sont observés sur deux frames consécutives, afin qu’une écriture locale non répliquée ne déclenche pas un faux succès. Sur succès, nouvel appui, départ de la cible ou disparition de sa cible, la séquence s’arrête, les collisions sont restaurées et le joueur local revient à l’origine sauvegardée. Un respawn local annule sans téléporter le nouveau personnage vers l’ancienne position.
+- **Limites :** côté client uniquement. L’envoi réel dépend du serveur du jeu : propriété réseau, autorité serveur, cibles ancrées, groupes de collision des personnages ou collisions entre joueurs désactivées peuvent l’empêcher. Aucun résultat n’est garanti et aucun remote n’est inventé.
+
 ## Raccourcis clavier
 
 Les liaisons suivantes sont déclarées dans `Modules.Hotkeys` :
@@ -387,12 +403,12 @@ F3 est lié via `ContextActionService`. Les autres gestionnaires clavier et éta
 
 ## Sécurité et utilisation autorisée
 
-NEXUM est un projet indépendant et n'est pas un produit officiel de Roblox. Son utilisation se fait à vos propres risques.
+NEXUM est un projet indépendant et n’est pas un produit officiel de Roblox. Son utilisation se fait à vos propres risques.
 
 ---
 
 <div align="center">
 
-**NEXUM** · LuaU · Version 3.14.0
+**NEXUM** · LuaU · Version 3.15.0
 
 </div>
