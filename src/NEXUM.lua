@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.10.0",
+    Version = "3.10.1",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_10_0_SURVEILLANCE_V27",
+    BuildSignature = "NEXUM_3_10_1_SURVEILLANCE_V28",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -3023,18 +3023,26 @@ UI.Feedback = (function()
         end
     end
 
+    local buttonFeedbackSeq = 0
+
     function Feedback.AttachButtonFeedback(button, targetMaid)
         if not button or not button:IsA("GuiButton") then return end
         if button:GetAttribute("FeedbackAttached") then return end
         if button:GetAttribute("NoAutoSound") == true then return end
         button:SetAttribute("FeedbackAttached", true)
 
+        -- Cle unique par bouton : sans elle, le Maid remplacait la connexion
+        -- du bouton precedent (meme nom d'evenement) et seuls le son de survol
+        -- et de clic du dernier bouton cree restaient branches.
+        buttonFeedbackSeq += 1
+        local fbSeq = tostring(buttonFeedbackSeq)
+
         local m = targetMaid or maid
         local isHovered = false
         local lastBtnHover = 0
         local lastBtnClick = 0
 
-        Core.Diagnostics.SafeConnect(m, button.MouseEnter, "UI.Feedback", "Hover", function()
+        Core.Diagnostics.SafeConnect(m, button.MouseEnter, "UI.Feedback", "Hover_" .. fbSeq, function()
             if isHovered then return end
             isHovered = true
             if button:GetAttribute("Disabled") == true or button.Active == false then return end
@@ -3044,10 +3052,10 @@ UI.Feedback = (function()
             lastHoverSound = now
             Feedback.PlayCyberSound("uiHover", 0.075)
         end)
-        Core.Diagnostics.SafeConnect(m, button.MouseLeave, "UI.Feedback", "HoverLeave", function()
+        Core.Diagnostics.SafeConnect(m, button.MouseLeave, "UI.Feedback", "HoverLeave_" .. fbSeq, function()
             isHovered = false
         end)
-        Core.Diagnostics.SafeConnect(m, button.MouseButton1Click, "UI.Feedback", "Click", function()
+        Core.Diagnostics.SafeConnect(m, button.MouseButton1Click, "UI.Feedback", "Click_" .. fbSeq, function()
             if button:GetAttribute("Disabled") == true or button.Active == false then return end
             local now = os.clock()
             if (now - lastBtnClick) < 0.08 then return end
@@ -4099,19 +4107,67 @@ UI.MainMenu = (function()
         end
     end
 
+    -- Compteur de cle : SafeConnect enregistre chaque connexion dans le Maid
+    -- sous la cle "Signal_<eventName>". Deux boutons partageant le meme Maid
+    -- avec le meme eventName se remplacaient mutuellement (le survol du
+    -- dernier cree etait le seul conserve). Chaque element recoit donc sa
+    -- propre cle : tous les survols coexistent.
+    local hoverConnectSeq = 0
+
     local function addHoverGlow(button, targetMaid, liftAmount, activeStroke)
         local hoverOpts = { lift = liftAmount or HOVER_DEFAULT_LIFT }
-        Core.Diagnostics.SafeConnect(targetMaid, button.MouseEnter, "UI.MainMenu", "HoverGlowEnter", function()
+        hoverConnectSeq += 1
+        local seq = tostring(hoverConnectSeq)
+
+        -- GARDE GEOMETRIQUE (3.10.1) : le survol ne doit JAMAIS modifier la
+        -- taille, le point d'ancrage ni les proportions. Toute tentative de
+        -- redimensionnement pendant que l'element est survole (ancien code,
+        -- tween indirect, script distant) est immediatement annulee.
+        local lockedSize = button.Size
+        local lockedAnchor = button.AnchorPoint
+        local restoringGeometry = false
+        local function enforceHoverGeometry()
+            if button:GetAttribute("IsHovered") ~= true or restoringGeometry then return end
+            if button.Size ~= lockedSize then
+                restoringGeometry = true
+                button.Size = lockedSize
+                restoringGeometry = false
+            end
+            if button.AnchorPoint ~= lockedAnchor then
+                restoringGeometry = true
+                button.AnchorPoint = lockedAnchor
+                restoringGeometry = false
+            end
+        end
+        Core.Diagnostics.SafeConnect(
+            targetMaid,
+            button:GetPropertyChangedSignal("Size"),
+            "UI.MainMenu",
+            "HoverSizeLock_" .. seq,
+            enforceHoverGeometry
+        )
+        Core.Diagnostics.SafeConnect(
+            targetMaid,
+            button:GetPropertyChangedSignal("AnchorPoint"),
+            "UI.MainMenu",
+            "HoverAnchorLock_" .. seq,
+            enforceHoverGeometry
+        )
+
+        Core.Diagnostics.SafeConnect(targetMaid, button.MouseEnter, "UI.MainMenu", "HoverGlowEnter_" .. seq, function()
             if isHoverBlocked(button) then
                 return
             end
+            -- Reference geometrique figee a l'entree du survol.
+            lockedSize = button.Size
+            lockedAnchor = button.AnchorPoint
             if button:GetAttribute("BaseColor") == nil then
                 button:SetAttribute("BaseColor", button.BackgroundColor3)
             end
             button:SetAttribute("IsHovered", true)
             applyHoverVisual(button, activeStroke, hoverOpts, false)
         end)
-        Core.Diagnostics.SafeConnect(targetMaid, button.MouseLeave, "UI.MainMenu", "HoverGlowLeave", function()
+        Core.Diagnostics.SafeConnect(targetMaid, button.MouseLeave, "UI.MainMenu", "HoverGlowLeave_" .. seq, function()
             button:SetAttribute("IsHovered", false)
             applyHoverVisual(button, activeStroke, hoverOpts, false)
         end)
@@ -23218,6 +23274,56 @@ Modules.EmotesSystem = (function()
                         ctx.Diag.Warn("EmotesSystem", "SAFELOAD_FAIL", "Failed to download " .. tostring(name or "script"))
                     end
                     return function() end
+                end
+
+                -- ==========================================================
+                -- NEXUM 3.10.1 : neutralisation du zoom au survol.
+                -- Le script distant OpenEmote.lua (bouton flottant d'emotes
+                -- mobiles) agrandit son bouton de 10% au survol via un
+                -- TweenService sur Size (setupHoverEffect). On retire l'appel
+                -- fautif AVANT execution et on ajoute une garde de taille
+                -- permanente + une surbrillance douce (transparence seule,
+                -- jamais de dimensions). Si le script distant change, la
+                -- garde de taille ajoutee en fin de chunk reste protectrice.
+                -- ==========================================================
+                if type(content) == "string" and content:find("setupHoverEffect", 1, true) then
+                    content = content:gsub(
+                        "setupHoverEffect%(button%)",
+                        "-- setupHoverEffect neutralise par NEXUM : aucun changement de taille au survol"
+                    )
+                    content = content .. [==[
+
+-- NEXUM 3.10.1 : garde anti-redimensionnement + surbrillance au survol
+do
+    pcall(function()
+        local cgOpen = game:GetService("CoreGui")
+        local guiOpen = cgOpen:FindFirstChild("OpenEmote (Mobile)")
+        local btnOpen = guiOpen and guiOpen:FindFirstChild("button")
+        if not btnOpen then return end
+        local lockedSizeOpen = btnOpen.Size
+        local restoringOpen = false
+        btnOpen:GetPropertyChangedSignal("Size"):Connect(function()
+            if restoringOpen or btnOpen.Size == lockedSizeOpen then return end
+            restoringOpen = true
+            btnOpen.Size = lockedSizeOpen
+            restoringOpen = false
+        end)
+        local baseTransOpen = btnOpen.BackgroundTransparency
+        local tweenOpen = game:GetService("TweenService")
+        local infoOpen = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        btnOpen.MouseEnter:Connect(function()
+            if btnOpen.Parent then
+                tweenOpen:Create(btnOpen, infoOpen, { BackgroundTransparency = 0.15 }):Play()
+            end
+        end)
+        btnOpen.MouseLeave:Connect(function()
+            if btnOpen.Parent then
+                tweenOpen:Create(btnOpen, infoOpen, { BackgroundTransparency = baseTransOpen }):Play()
+            end
+        end)
+    end)
+end
+]==]
                 end
 
                 local func, err = loadstring(content)
