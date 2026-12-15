@@ -208,10 +208,7 @@ F3 is bound with `ContextActionService`. Other keyboard handlers and mouse hold 
 
 ## Security and authorized use
 
-NEXUM is an independent project and is not an official Roblox product. Test it only in experiences you own or environments where you have explicit authorization. Do not use it to disrupt, target or disadvantage players in public experiences.
-
-Client-side inspection is not server authority. Any security decision or permission that must be authoritative must be enforced and validated by the experience server.
-
+NEXUM is an independent project and is not an official Roblox product. Use it at your own risks.
 ---
 
 <a id="-français"></a>
@@ -389,9 +386,7 @@ F3 est lié via `ContextActionService`. Les autres gestionnaires clavier et éta
 
 ## Sécurité et utilisation autorisée
 
-NEXUM est un projet indépendant et n’est pas un produit officiel de Roblox. Teste-le uniquement dans des expériences que tu possèdes ou des environnements pour lesquels tu disposes d’une autorisation explicite. Ne l’utilise pas pour perturber, cibler ou désavantager des joueurs dans des expériences publiques.
-
-Une inspection côté client ne fait pas autorité sur le serveur. Toute décision de sécurité ou permission devant faire autorité doit être appliquée et validée par le serveur de l’expérience.
+NEXUM est un projet indépendant et n'est pas un produit officiel de Roblox. Son utilisation se fait à vos propres risques.
 
 ---
 
