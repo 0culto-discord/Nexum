@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.11.0",
+    Version = "3.13.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_11_0_SURVEILLANCE_V29",
+    BuildSignature = "NEXUM_3_13_0_SURVEILLANCE_V32",
     BuildDate = "2026-12-15",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -932,6 +932,7 @@ Core.Config = {
         aimbotAvailable = true,
         aimbotLockedReason = "",
         mm2LocalHasGun = false,
+        mm2AimbotAutoArmed = false,
         aimbotTargetPart = "Head",
         noclipEnabled = false,
         invisibilityEnabled = false,
@@ -1799,6 +1800,8 @@ Core.StateStore = (function()
         aimbotAvailable = true,
         aimbotLockedReason = "",
         mm2LocalHasGun = false,
+        mm2LocalIsMurderer = false,
+        mm2AimbotAutoArmed = false,
         aimbotTargetPart = Core.Config.Aimbot.DefaultTargetPart,
         aimbotLockedTarget = nil,
         noclipEnabled = false,
@@ -1904,6 +1907,11 @@ Core.StateStore = (function()
         state.aimbotAvailable = true
         state.aimbotLockedReason = ""
         state.mm2LocalHasGun = false
+        state.mm2LocalIsMurderer = false
+        state.mm2AimbotAutoArmed = false
+        -- Defauts explicites (3.13.0) : Auto Gun Recup et Clic-TP toujours OFF au chargement
+        state.clickTeleportEnabled = false
+        state.mm2AutoGunPickupEnabled = false
         state.invisibilityDisplacementActive = false
         state.invisibilityOriginalCFrame = nil
         state.followTarget = nil
@@ -4194,6 +4202,18 @@ UI.MainMenu = (function()
         applyHoverVisual(button, stroke, opts, true)
     end
 
+    -- Points d'entree publics (3.11.1) : Modules.Aimbot (et tout module)
+    -- doit passer par ces fonctions car setBaseStrokeTrans/applyHoverVisual
+    -- sont locales a l'IIFE UI.MainMenu et hors de portee ailleurs.
+    function Menu.SetStrokeBaseTransparency(stroke, baseVal)
+        if not stroke then return end
+        setBaseStrokeTrans(stroke, baseVal)
+    end
+
+    function Menu.ApplyHoverVisual(button, stroke, opts, instant)
+        applyHoverVisual(button, stroke, opts, instant)
+    end
+
     local function createCard(parent, name, position, size, bgColor)
         local cfg = Core.Config.UI
         local C = cfg.Colors
@@ -4886,7 +4906,7 @@ UI.MainMenu = (function()
         )
 
         -- Colonne gauche (3/3) : Mobilité terrestre / Vitesse de marche (Y: 362 -> 624)
-        local walkCard = createCard(container, "WalkSpeedCard", UDim2.fromOffset(leftX, 362), UDim2.fromOffset(leftW, 262), C.SURFACE)
+        local walkCard = createCard(container, "WalkSpeedCard", UDim2.fromOffset(leftX, 362), UDim2.fromOffset(leftW, 283), C.SURFACE)
 
         local walkTitle = Instance.new("TextLabel")
         walkTitle.Position = UDim2.fromOffset(16, 12)
@@ -5021,32 +5041,32 @@ UI.MainMenu = (function()
         walkHint.ZIndex = 7
         walkHint.Parent = walkCard
 
-        -- Colonne droite (1/2) : Modules système (Y: 22 -> 486)
-        local systemsCard = createCard(container, "SystemsCard", UDim2.fromOffset(rightX, 22), UDim2.fromOffset(rightW, 464), C.SURFACE)
+        -- Colonne droite (1/2) : Perception & ciblage (Y: 22 -> 348, aligne sur FlightCard)
+        local perceptionCard = createCard(container, "PerceptionCard", UDim2.fromOffset(rightX, 22), UDim2.fromOffset(rightW, 326), C.SURFACE)
 
         local sysTitle = Instance.new("TextLabel")
         sysTitle.Position = UDim2.fromOffset(16, 14)
         sysTitle.Size = UDim2.fromOffset(rightW - 32, 22)
         sysTitle.BackgroundTransparency = 1
-        sysTitle.Text = "MODULES SYSTÈME"
+        sysTitle.Text = "PERCEPTION & CIBLAGE"
         sysTitle.TextColor3 = C.WHITE
         sysTitle.Font = Enum.Font.GothamBold
         sysTitle.TextSize = 14
         sysTitle.TextXAlignment = Enum.TextXAlignment.Left
         sysTitle.ZIndex = 7
-        sysTitle.Parent = systemsCard
+        sysTitle.Parent = perceptionCard
 
         local sysSub = Instance.new("TextLabel")
         sysSub.Position = UDim2.fromOffset(16, 37)
         sysSub.Size = UDim2.fromOffset(rightW - 32, 20)
         sysSub.BackgroundTransparency = 1
-        sysSub.Text = "Activation directe & état en temps réel"
+        sysSub.Text = "Détection visuelle & verrouillage de cible"
         sysSub.TextColor3 = C.MUTED_DIM
         sysSub.Font = Enum.Font.Gotham
         sysSub.TextSize = 13
         sysSub.TextXAlignment = Enum.TextXAlignment.Left
         sysSub.ZIndex = 7
-        sysSub.Parent = systemsCard
+        sysSub.Parent = perceptionCard
 
         local sysDivider = Instance.new("Frame")
         sysDivider.Position = UDim2.fromOffset(16, 65)
@@ -5054,26 +5074,26 @@ UI.MainMenu = (function()
         sysDivider.BackgroundColor3 = C.BORDER
         sysDivider.BorderSizePixel = 0
         sysDivider.ZIndex = 7
-        sysDivider.Parent = systemsCard
+        sysDivider.Parent = perceptionCard
 
         local btnW = rightW - 32
         local espButton = createToggleButton(
-            systemsCard, "ESPToggle", "ESP : OFF",
-            UDim2.fromOffset(16, 82), UDim2.fromOffset(btnW, 52), "F1"
+            perceptionCard, "ESPToggle", "ESP : OFF",
+            UDim2.fromOffset(16, 84), UDim2.fromOffset(btnW, 52), "F1"
         )
         local aimHeadW = 54
         local aimTorsoW = 78
         local aimGap = 6
         local aimMainW = btnW - aimHeadW - aimTorsoW - (aimGap * 2) -- 199 px
         local aimbotButton = createToggleButton(
-            systemsCard, "AimbotToggle", "AIMBOT : OFF",
-            UDim2.fromOffset(16, 146), UDim2.fromOffset(aimMainW, 52), "F2"
+            perceptionCard, "AimbotToggle", "AIMBOT : OFF",
+            UDim2.fromOffset(16, 148), UDim2.fromOffset(aimMainW, 52), "F2"
         )
         local aimHeadButton, aimHeadStroke = createButton(
-            systemsCard,
+            perceptionCard,
             "AimTargetHeadBtn",
             "Head",
-            UDim2.fromOffset(16 + aimMainW + aimGap, 146),
+            UDim2.fromOffset(16 + aimMainW + aimGap, 148),
             UDim2.fromOffset(aimHeadW, 52),
             C.DEEP_VIOLET,
             5
@@ -5086,10 +5106,10 @@ UI.MainMenu = (function()
         setBaseStrokeTrans(aimHeadStroke, 0.08)
 
         local aimTorsoButton, aimTorsoStroke = createButton(
-            systemsCard,
+            perceptionCard,
             "AimTargetTorsoBtn",
             "UpperTorso",
-            UDim2.fromOffset(16 + aimMainW + aimGap + aimHeadW + aimGap, 146),
+            UDim2.fromOffset(16 + aimMainW + aimGap + aimHeadW + aimGap, 148),
             UDim2.fromOffset(aimTorsoW, 52),
             C.BUTTON,
             5
@@ -5101,17 +5121,90 @@ UI.MainMenu = (function()
         aimTorsoStroke:SetAttribute("HoverPrevTrans", 0.26)
         setBaseStrokeTrans(aimTorsoStroke, 0.26)
 
+        local aimCaption = Instance.new("TextLabel")
+        aimCaption.Name = "AimCaption"
+        aimCaption.Position = UDim2.fromOffset(16, 210)
+        aimCaption.Size = UDim2.fromOffset(btnW, 36)
+        aimCaption.BackgroundTransparency = 1
+        aimCaption.Text = "Clic droit maintenu pour verrouiller la cible · Zone : Head ou UpperTorso"
+        aimCaption.TextColor3 = C.MUTED_DIM
+        aimCaption.Font = Enum.Font.Code
+        aimCaption.TextSize = 12
+        aimCaption.LineHeight = 1.24
+        aimCaption.TextWrapped = true
+        aimCaption.TextXAlignment = Enum.TextXAlignment.Left
+        aimCaption.ZIndex = 7
+        aimCaption.Parent = perceptionCard
+
+        local perDivider = Instance.new("Frame")
+        perDivider.Position = UDim2.fromOffset(16, 256)
+        perDivider.Size = UDim2.fromOffset(btnW, 1)
+        perDivider.BackgroundColor3 = C.BORDER
+        perDivider.BorderSizePixel = 0
+        perDivider.ZIndex = 7
+        perDivider.Parent = perceptionCard
+
+        local aimNote = Instance.new("TextLabel")
+        aimNote.Name = "AimMM2Note"
+        aimNote.Position = UDim2.fromOffset(16, 268)
+        aimNote.Size = UDim2.fromOffset(btnW, 46)
+        aimNote.BackgroundTransparency = 1
+        aimNote.Text = "MM2 : activé et verrouillé sur UpperTorso dès l'acquisition du Gun ; désactivé et grisé sans Gun."
+        aimNote.TextColor3 = C.MUTED_DIM
+        aimNote.Font = Enum.Font.Gotham
+        aimNote.TextSize = 12
+        aimNote.LineHeight = 1.24
+        aimNote.TextWrapped = true
+        aimNote.TextXAlignment = Enum.TextXAlignment.Left
+        aimNote.ZIndex = 7
+        aimNote.Parent = perceptionCard
+
+        -- Colonne droite (2/2) : Déplacement & état (Y: 362 -> 645, aligne sur WalkSpeedCard)
+        local movementCard = createCard(container, "MovementCard", UDim2.fromOffset(rightX, 362), UDim2.fromOffset(rightW, 283), C.SURFACE)
+
+        local moveTitle = Instance.new("TextLabel")
+        moveTitle.Position = UDim2.fromOffset(16, 14)
+        moveTitle.Size = UDim2.fromOffset(rightW - 32, 22)
+        moveTitle.BackgroundTransparency = 1
+        moveTitle.Text = "DÉPLACEMENT & ÉTAT"
+        moveTitle.TextColor3 = C.WHITE
+        moveTitle.Font = Enum.Font.GothamBold
+        moveTitle.TextSize = 14
+        moveTitle.TextXAlignment = Enum.TextXAlignment.Left
+        moveTitle.ZIndex = 7
+        moveTitle.Parent = movementCard
+
+        local moveSub = Instance.new("TextLabel")
+        moveSub.Position = UDim2.fromOffset(16, 37)
+        moveSub.Size = UDim2.fromOffset(rightW - 32, 20)
+        moveSub.BackgroundTransparency = 1
+        moveSub.Text = "Actions instantanées & raccourcis"
+        moveSub.TextColor3 = C.MUTED_DIM
+        moveSub.Font = Enum.Font.Gotham
+        moveSub.TextSize = 13
+        moveSub.TextXAlignment = Enum.TextXAlignment.Left
+        moveSub.ZIndex = 7
+        moveSub.Parent = movementCard
+
+        local moveDivider = Instance.new("Frame")
+        moveDivider.Position = UDim2.fromOffset(16, 65)
+        moveDivider.Size = UDim2.fromOffset(btnW, 1)
+        moveDivider.BackgroundColor3 = C.BORDER
+        moveDivider.BorderSizePixel = 0
+        moveDivider.ZIndex = 7
+        moveDivider.Parent = movementCard
+
         local noclipButton = createToggleButton(
-            systemsCard, "NoclipToggle", "NOCLIP : OFF",
-            UDim2.fromOffset(16, 210), UDim2.fromOffset(btnW, 52), "F3"
+            movementCard, "NoclipToggle", "NOCLIP : OFF",
+            UDim2.fromOffset(16, 84), UDim2.fromOffset(btnW, 52), "F3"
         )
         local invisibilityButton = createToggleButton(
-            systemsCard, "InvisibilityToggle", "INVISIBLE : OFF",
-            UDim2.fromOffset(16, 274), UDim2.fromOffset(btnW, 52), "F4"
+            movementCard, "InvisibilityToggle", "INVISIBLE : OFF",
+            UDim2.fromOffset(16, 150), UDim2.fromOffset(btnW, 52), "F4"
         )
         local clickTeleportButton = createToggleButton(
-            systemsCard, "ClickTeleportToggle", "CLIC-TP : OFF",
-            UDim2.fromOffset(16, 338), UDim2.fromOffset(btnW, 52), "F7"
+            movementCard, "ClickTeleportToggle", "CLIC-TP : OFF",
+            UDim2.fromOffset(16, 216), UDim2.fromOffset(btnW, 52), "F7"
         )
 
         elements.fovValueLabel = fovValueLabel
@@ -10597,9 +10690,9 @@ Modules.Aimbot = (function()
                 stroke.Color = isSelected and C.ELECTRIC_VIOLET or C.BORDER
                 local tr = isSelected and 0.08 or 0.26
                 stroke:SetAttribute("HoverPrevTrans", tr)
-                setBaseStrokeTrans(stroke, tr)
+                UI.MainMenu.SetStrokeBaseTransparency(stroke, tr)
             end
-            applyHoverVisual(btn, stroke, { lift = 0.07 }, true)
+            UI.MainMenu.ApplyHoverVisual(btn, stroke, { lift = 0.07 }, true)
         end
 
         applyChoiceStyle(el.aimHeadButton, el.aimHeadStroke, activePart == "Head")
@@ -10715,14 +10808,13 @@ Modules.Aimbot = (function()
         if not character or not character.Parent then return nil end
         local pref = normalizeTargetPart(desiredPart)
         if pref == "UpperTorso" then
+            -- R15 : UpperTorso ; R6 : Torso (zone equivalente). Aucun repli
+            -- vers Head ou HumanoidRootPart : si la partie est temporairement
+            -- indisponible, la cible courante est simplement ignoree.
             local upper = character:FindFirstChild("UpperTorso")
             if upper and upper:IsA("BasePart") then return upper end
             local r6Torso = character:FindFirstChild("Torso")
             if r6Torso and r6Torso:IsA("BasePart") then return r6Torso end
-            local hrp = character:FindFirstChild("HumanoidRootPart")
-            if hrp and hrp:IsA("BasePart") then return hrp end
-            local head = character:FindFirstChild("Head")
-            if head and head:IsA("BasePart") then return head end
             return nil
         else
             local head = character:FindFirstChild("Head")
@@ -11097,22 +11189,28 @@ Modules.Aimbot = (function()
     end
 
     function Mod.GetStatus()
+        local available = isAvailable()
         return {
             enabled = ctx and (ctx.State.Get("aimbotEnabled") == true) or false,
-            available = isAvailable(),
+            available = available,
             lockedReason = ctx and ctx.State.Get("aimbotLockedReason") or "",
-            targetPart = getTargetPartName(),
+            autoArmed = ctx and (ctx.State.Get("mm2AimbotAutoArmed") == true) or false,
+            targetPart = available and getTargetPartName() or nil,
+            configuredTargetPart = getTargetPartName(),
             holding = holdingRightClick,
-            lockedTarget = lockedTarget and lockedTarget.Name or nil,
+            lockedTarget = available and lockedTarget and lockedTarget.Name or nil,
         }
     end
 
     function Mod.GetDiagnostics()
+        local available = isAvailable()
         return {
             renderLoopActive = renderStepBound or (ctx and ctx.Maid:HasTask("Signal_AimbotRenderStepped") or false),
-            available = isAvailable(),
+            available = available,
             lockedReason = ctx and ctx.State.Get("aimbotLockedReason") or "",
-            targetPart = getTargetPartName(),
+            autoArmed = ctx and (ctx.State.Get("mm2AimbotAutoArmed") == true) or false,
+            targetPart = available and getTargetPartName() or nil,
+            configuredTargetPart = getTargetPartName(),
             lockCount = lockCount,
         }
     end
@@ -19208,6 +19306,7 @@ Modules.MM2 = (function()
     local processedGunDrops = setmetatable({}, { __mode = "k" })
     local aimbotCameraDoneForChar = nil
     local cameraRestoreToken = 0
+    local gunAutoArmed = false
     local activeAutoGunRestore = nil
 
     local function runActiveAutoGunRestore()
@@ -19252,6 +19351,56 @@ Modules.MM2 = (function()
         return nil
     end
 
+    -- Verrou visuel Auto Gun Recup pour le Murderer local (3.13.0) : bouton
+    -- grise, desactive et inutilisable. Le verrou global hors MM2 reste gere
+    -- par SetMM2Locked ; ce helper ne s'applique que lorsque onMM2 est vrai.
+    local function applyAutoGunMurdererVisual(locked)
+        if not ctx then return end
+        local el = UI.MainMenu.GetElements()
+        local btn = el.mm2AutoGunButton
+        if not btn or not btn.Parent then return end
+        local C = ctx.Config.UI.Colors
+        local stroke = btn:FindFirstChildOfClass("UIStroke")
+        local bar = btn:FindFirstChild("StatusIndicator")
+        btn:SetAttribute("IsHovered", false)
+        if locked then
+            btn.Active = false
+            btn:SetAttribute("Disabled", true)
+            btn:SetAttribute("Unavailable", true)
+            btn:SetAttribute("BaseColor", C.DISABLED_BG)
+            btn.BackgroundColor3 = C.DISABLED_BG
+            btn.TextColor3 = C.DISABLED_TEXT
+            if bar then
+                bar.BackgroundColor3 = Color3.fromRGB(70, 72, 82)
+            end
+            if stroke then
+                stroke.Color = C.BORDER
+                stroke:SetAttribute("HoverPrevTrans", 0.55)
+                UI.MainMenu.SetStrokeBaseTransparency(stroke, 0.55)
+            end
+            UI.MainMenu.ApplyHoverVisual(btn, stroke, nil, true)
+        else
+            btn.Active = true
+            btn:SetAttribute("Disabled", false)
+            btn:SetAttribute("Unavailable", false)
+            local isOn = string.sub(btn.Text, -4) == ": ON"
+            local baseCol = isOn and C.DEEP_VIOLET or C.BUTTON
+            btn:SetAttribute("BaseColor", baseCol)
+            btn.BackgroundColor3 = baseCol
+            btn.TextColor3 = isOn and C.WHITE or C.MUTED
+            if stroke then
+                stroke.Color = isOn and C.ELECTRIC_VIOLET or C.BORDER
+                local targetTrans = isOn and 0.10 or 0.26
+                stroke:SetAttribute("HoverPrevTrans", targetTrans)
+                UI.MainMenu.SetStrokeBaseTransparency(stroke, targetTrans)
+            end
+            if bar then
+                bar.BackgroundColor3 = isOn and C.ELECTRIC_VIOLET or Color3.fromRGB(92, 96, 122)
+            end
+            UI.MainMenu.ApplyHoverVisual(btn, stroke, { lift = 0.07 }, true)
+        end
+    end
+
     local function syncMM2UI()
         if not ctx then return end
         local el = UI.MainMenu.GetElements()
@@ -19264,7 +19413,8 @@ Modules.MM2 = (function()
         local showMurder = ctx.State.Get("mm2ShowMurderer") ~= false
         local showSheriff = ctx.State.Get("mm2ShowSheriff") ~= false
         local showGunDrop = ctx.State.Get("mm2GunDropESPEnabled") ~= false
-        local autoGunOn = ctx.State.Get("mm2AutoGunPickupEnabled") == true
+        local localMurderer = onMM2 and ctx.State.Get("mm2LocalIsMurderer") == true
+        local autoGunOn = (not localMurderer) and ctx.State.Get("mm2AutoGunPickupEnabled") == true
         local murderColor = ctx.Config.MM2.DefaultMurderColor
         local sheriffColor = ctx.Config.MM2.DefaultSheriffColor
 
@@ -19290,12 +19440,20 @@ Modules.MM2 = (function()
             el.mm2GunDropButton.Text = showGunDrop and "GUN DROP ESP : ON" or "GUN DROP ESP : OFF"
         end
         if el.mm2AutoGunButton then
-            el.mm2AutoGunButton.Text = autoGunOn and "AUTO GUN RÉCUP : ON" or "AUTO GUN RÉCUP : OFF"
+            if localMurderer then
+                el.mm2AutoGunButton.Text = "AUTO GUN RÉCUP : MURDERER"
+            else
+                el.mm2AutoGunButton.Text = autoGunOn and "AUTO GUN RÉCUP : ON" or "AUTO GUN RÉCUP : OFF"
+            end
         end
         if el.mm2AutoGunStatusLabel then
-            el.mm2AutoGunStatusLabel.Text = autoGunOn and autoGunStatusText or "INACTIF"
+            if localMurderer then
+                el.mm2AutoGunStatusLabel.Text = "VERROUILLÉ"
+            else
+                el.mm2AutoGunStatusLabel.Text = autoGunOn and autoGunStatusText or "INACTIF"
+            end
             local C = ctx.Config.UI.Colors
-            if not onMM2 then
+            if not onMM2 or localMurderer then
                 el.mm2AutoGunStatusLabel.TextColor3 = C.DISABLED_TEXT
             elseif autoGunOn and (autoGunStatusText == "RÉCUPÉRÉ" or autoGunStatusText == "VEILLE (PRÊT)") then
                 el.mm2AutoGunStatusLabel.TextColor3 = C.SUCCESS_GREEN
@@ -19306,7 +19464,11 @@ Modules.MM2 = (function()
             end
         end
         if el.mm2AutoGunNoteLabel then
-            el.mm2AutoGunNoteLabel.Text = autoGunNoteText
+            if localMurderer then
+                el.mm2AutoGunNoteLabel.Text = "État : OFF · Rôle Murderer : auto-gun récup indisponible (réservé au Sheriff)."
+            else
+                el.mm2AutoGunNoteLabel.Text = autoGunNoteText
+            end
         end
 
         if el.mm2MurderTagLabel then
@@ -19343,6 +19505,21 @@ Modules.MM2 = (function()
 
         -- Verrouillage visuel + blocage réel d'interaction hors MM2 (sans effacer l'état logique)
         UI.MainMenu.SetMM2Locked(not onMM2)
+
+        -- Verrou Murderer local (3.13.0) applique APRES SetMM2Locked pour que
+        -- le deverrouillage global hors MM2 ne reactive pas le bouton.
+        if onMM2 then
+            applyAutoGunMurdererVisual(localMurderer)
+            if localMurderer then
+                local C = ctx.Config.UI.Colors
+                if el.mm2AutoGunStatusLabel then
+                    el.mm2AutoGunStatusLabel.TextColor3 = C.DISABLED_TEXT
+                end
+                if el.mm2AutoGunNoteLabel then
+                    el.mm2AutoGunNoteLabel.TextColor3 = C.DISABLED_TEXT
+                end
+            end
+        end
     end
 
     local mm2JoinInProgress = false
@@ -19631,6 +19808,48 @@ Modules.MM2 = (function()
         return nil
     end
 
+    -- Verifie qu'un element est un vrai Tool portant un nom d'outil de role.
+    local function isRealRoleTool(inst, toolNames)
+        if not inst or typeof(inst) ~= "Instance" then return false end
+        if not inst:IsA("Tool") then return false end
+        local matched = false
+        for _, name in ipairs(toolNames or {}) do
+            if inst.Name == name then matched = true; break end
+        end
+        if not matched then return false end
+        if inst:GetAttribute("Disabled") == true then return false end
+        return true
+    end
+
+    -- Possession d'outil(s) par le joueur LOCAL uniquement (Backpack + personnage).
+    local function hasLocalRoleTool(toolNames)
+        if not ctx then return false end
+        local lp = ctx.Env and ctx.Env.LocalPlayer
+        if not lp then return false end
+        local chr = lp.Character
+        if not chr or not chr.Parent then return false end
+        local hum = chr:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return false end
+        local bp = lp:FindFirstChild("Backpack")
+        if bp then
+            for _, child in ipairs(bp:GetChildren()) do
+                if isRealRoleTool(child, toolNames) then return true end
+            end
+        end
+        for _, desc in ipairs(chr:GetDescendants()) do
+            if isRealRoleTool(desc, toolNames) then return true end
+        end
+        return false
+    end
+
+    -- Murderer local (3.13.0) : un Murderer ne peut pas etre Sheriff, donc
+    -- Auto Gun Recup doit rester grise et inutilisable pour lui.
+    local function hasLocalMurdererRole()
+        if not ctx then return false end
+        local names = (ctx.Config.MM2 and ctx.Config.MM2.MurderTools) or {}
+        return hasLocalRoleTool(names)
+    end
+
     local function resolveGunDropPart(gunInst)
         if not gunInst or not gunInst.Parent then return nil end
         if gunInst:IsA("BasePart") then
@@ -19645,6 +19864,8 @@ Modules.MM2 = (function()
     local function attemptAutoGunPickup(gunInst)
         if not ctx or not running or not watcherActive then return false end
         if ctx.State.Get("onMM2") ~= true then return false end
+        -- Garde Murderer (3.13.0) : jamais de recuperation auto pour un Murderer local.
+        if ctx.State.Get("mm2LocalIsMurderer") == true or hasLocalMurdererRole() then return false end
         if ctx.State.Get("mm2AutoGunPickupEnabled") ~= true then return false end
         if not Core.Runtime.IsCurrentAlive(boundRuntimeId) then return false end
         if not gunInst or not gunInst.Parent or gunInst.Name ~= "GunDrop" then return false end
@@ -19764,6 +19985,7 @@ Modules.MM2 = (function()
                     or autoGunSessionToken ~= expectedSession
                     or ctx.State.Get("onMM2") ~= true
                     or ctx.State.Get("mm2AutoGunPickupEnabled") ~= true
+                    or ctx.State.Get("mm2LocalIsMurderer") == true
                     or not Core.Runtime.IsCurrentAlive(boundRuntimeId) then
                     break
                 end
@@ -19921,20 +20143,32 @@ Modules.MM2 = (function()
         end)
     end
 
-    -- Etat central d'autorisation Aimbot :
-    --   hors MM2 -> toujours disponible, aucune modification camera ;
-    --   sur MM2 sans Gun -> indisponible (verrou grise, Aimbot force OFF) ;
-    --   sur MM2 avec Gun -> disponible (libre a l'utilisateur), 1re personne
-    --   declenchee une seule fois par nouvelle acquisition / personnage.
+    -- Etat central Aimbot en MM2 (3.12.0) :
+    --   hors MM2 -> disponible, comportement et camera inchanges ;
+    --   sur MM2 sans Gun -> indisponible (verrou grise, Aimbot force OFF,
+    --   aucune cible de visee active) ;
+    --   sur MM2 avec Gun -> disponible, auto-activation sur UpperTorso a
+    --   chaque NOUVELLE acquisition (front montant), 1re personne une seule
+    --   fois par personnage. Tant que le Gun reste possede, l'etat choisi par
+    --   l'utilisateur (desactivation manuelle comprise) n'est jamais ecrase :
+    --   l'activation automatique n'a lieu qu'au front montant, ce qui evite
+    --   tout conflit avec une desactivation manuelle.
     local function syncAimbotToMM2State()
         if not ctx then return end
         local onMM2 = ctx.State.Get("onMM2") == true
         local aimbot = ctx.GetModule and ctx.GetModule("Aimbot")
         if not onMM2 then
+            local wasAutoArmed = gunAutoArmed
             aimbotCameraDoneForChar = nil
+            gunAutoArmed = false
+            ctx.State.Set("mm2AimbotAutoArmed", false)
             ctx.State.Set("mm2LocalHasGun", false)
             ctx.State.Set("aimbotLockedReason", "")
             ctx.State.Set("aimbotAvailable", true)
+            if wasAutoArmed and aimbot and aimbot.SetEnabled then
+                pcall(function() aimbot.SetEnabled(false, true) end)
+                ctx.Diag.Info("MM2", "AIMBOT_AUTO_OFF", "Aimbot desactive : sortie de MM2")
+            end
             return
         end
         local gun = hasLocalGun()
@@ -19947,18 +20181,75 @@ Modules.MM2 = (function()
                 aimbotCameraDoneForChar = chr
                 triggerGunFirstPerson(chr)
             end
-            if aimbot and aimbot.SetTargetPart then
+            -- Point de visee impose en MM2 : UpperTorso (repli R6 Torso gere
+            -- par resolveTargetPart, jamais Head/HumanoidRootPart).
+            if not gunAutoArmed then
+                gunAutoArmed = true
+                ctx.State.Set("mm2AimbotAutoArmed", true)
+                if aimbot and aimbot.SetTargetPart then
+                    pcall(function() aimbot.SetTargetPart("UpperTorso", true) end)
+                end
+                if aimbot and aimbot.SetEnabled then
+                    pcall(function() aimbot.SetEnabled(true, true) end)
+                end
+                ctx.Diag.Info("MM2", "AIMBOT_AUTO_ON", "Aimbot active automatiquement : Gun acquis (UpperTorso)")
+            elseif aimbot and aimbot.SetTargetPart then
+                -- Possession prolongee : la cible reste imposee sur UpperTorso.
                 pcall(function() aimbot.SetTargetPart("UpperTorso", true) end)
             end
         else
             aimbotCameraDoneForChar = nil
             cameraRestoreToken += 1
+            local wasAutoArmed = gunAutoArmed
+            gunAutoArmed = false
+            ctx.State.Set("mm2AimbotAutoArmed", false)
             ctx.State.Set("aimbotLockedReason", "MM2_SANS_GUN")
             ctx.State.Set("aimbotAvailable", false)
             if aimbot and aimbot.SetEnabled then
                 pcall(function() aimbot.SetEnabled(false, true) end)
             end
+            if wasAutoArmed then
+                ctx.Diag.Info("MM2", "AIMBOT_AUTO_OFF", "Aimbot desactive et verrouille : Gun perdu")
+            end
         end
+    end
+
+    -- Verrou Murderer local (3.13.0) : etat centralise + invalidation immediate
+    -- d'Auto Gun Recup (OFF, tache annulee) des que le joueur local est Murderer.
+    -- Restaure l'etat normal des qu'il ne l'est plus (nouvelle manche, respawn, sortie MM2).
+    local function syncLocalMurdererToMM2State()
+        if not ctx then return end
+        local onMM2 = ctx.State.Get("onMM2") == true
+        local isMurderer = onMM2 and hasLocalMurdererRole()
+        local wasMurderer = ctx.State.Get("mm2LocalIsMurderer") == true
+        ctx.State.Set("mm2LocalIsMurderer", isMurderer)
+        if isMurderer then
+            autoGunStatusText = "VERROUILLÉ"
+            autoGunNoteText = "État : OFF · Rôle Murderer : auto-gun récup indisponible (réservé au Sheriff)."
+            if ctx.State.Get("mm2AutoGunPickupEnabled") == true then
+                cancelAutoGunPickupTask()
+                table.clear(processedGunDrops)
+                ctx.State.Set("mm2AutoGunPickupEnabled", false)
+                ctx.Diag.Info("MM2", "AUTOGUN_MURDERER_LOCK", "Auto Gun Récup désactivé : rôle Murderer local détecté")
+            end
+        elseif wasMurderer then
+            autoGunStatusText = "INACTIF"
+            if onMM2 then
+                if ctx.State.Get("mm2AutoGunPickupEnabled") ~= true then
+                    autoGunNoteText = "État : OFF · Aucune action automatique tant que le bouton reste sur OFF."
+                end
+            else
+                autoGunNoteText = "État : OFF · Verrouillé automatiquement hors Murder Mystery 2."
+            end
+        end
+        if isMurderer ~= wasMurderer then
+            ctx.Diag.Info("MM2", "LOCAL_MURDERER_CHANGED", "Murderer local=" .. tostring(isMurderer))
+        end
+    end
+
+    local function refreshMM2LocalState()
+        syncLocalMurdererToMM2State()
+        syncAimbotToMM2State()
     end
 
     local function scanRoles()
@@ -19986,6 +20277,7 @@ Modules.MM2 = (function()
         ctx.State.Set("roundState", nextRoundState)
         ctx.State.Set("inRound", inRound)
 
+        syncLocalMurdererToMM2State()
         syncAimbotToMM2State()
 
         if nextRoundState ~= previousRoundState then
@@ -20026,6 +20318,8 @@ Modules.MM2 = (function()
         lastSheriffPlayer = nil
         aimbotCameraDoneForChar = nil
         cameraRestoreToken += 1
+        local wasAutoArmed = gunAutoArmed
+        gunAutoArmed = false
         activeGunDrop = nil
         table.clear(processedGunDrops)
         if ctx then
@@ -20037,7 +20331,17 @@ Modules.MM2 = (function()
             end
             ctx.State.Set("roundState", "UNKNOWN")
             ctx.State.Set("inRound", false)
-            syncAimbotToMM2State()
+            ctx.State.Set("mm2AimbotAutoArmed", false)
+            ctx.State.Set("mm2LocalHasGun", false)
+            ctx.State.Set("mm2LocalIsMurderer", false)
+            ctx.State.Set("aimbotLockedReason", "")
+            ctx.State.Set("aimbotAvailable", true)
+            if wasAutoArmed then
+                local aimbot = ctx.GetModule and ctx.GetModule("Aimbot")
+                if aimbot and aimbot.SetEnabled then
+                    pcall(function() aimbot.SetEnabled(false, true) end)
+                end
+            end
         end
         local el = UI.MainMenu.GetElements()
         if el.mm2Bottom then
@@ -20102,11 +20406,29 @@ Modules.MM2 = (function()
         local nextVal = (enabled == true)
         cancelAutoGunPickupTask()
         table.clear(processedGunDrops)
+
+        -- Garde Murderer (3.13.0) : activation refusee pour le Murderer local.
+        if nextVal and ctx.State.Get("onMM2") == true
+            and (ctx.State.Get("mm2LocalIsMurderer") == true or hasLocalMurdererRole()) then
+            ctx.State.Set("mm2LocalIsMurderer", true)
+            ctx.State.Set("mm2AutoGunPickupEnabled", false)
+            autoGunStatusText = "VERROUILLÉ"
+            autoGunNoteText = "État : OFF · Rôle Murderer : auto-gun récup indisponible (réservé au Sheriff)."
+            syncMM2UI()
+            ctx.Diag.Info("MM2", "AUTOGUN_MURDERER_BLOCKED", "Activation refusee : role Murderer local")
+            return false
+        end
+
         ctx.State.Set("mm2AutoGunPickupEnabled", nextVal)
 
         if not nextVal then
-            autoGunStatusText = "INACTIF"
-            autoGunNoteText = "État : OFF · Récupération automatique arrêtée et annulée."
+            if ctx.State.Get("onMM2") == true and ctx.State.Get("mm2LocalIsMurderer") == true then
+                autoGunStatusText = "VERROUILLÉ"
+                autoGunNoteText = "État : OFF · Rôle Murderer : auto-gun récup indisponible (réservé au Sheriff)."
+            else
+                autoGunStatusText = "INACTIF"
+                autoGunNoteText = "État : OFF · Récupération automatique arrêtée et annulée."
+            end
             syncMM2UI()
             return false
         end
@@ -20174,6 +20496,7 @@ Modules.MM2 = (function()
         ctx.State.Set("mm2ShowSheriff", ctx.Config.MM2.DefaultShowSheriff ~= false)
         ctx.State.Set("mm2GunDropESPEnabled", ctx.Config.MM2.DefaultGunDropESP ~= false)
         ctx.State.Set("mm2AutoGunPickupEnabled", false)
+        ctx.State.Set("mm2LocalIsMurderer", false)
         autoGunStatusText = "INACTIF"
         autoGunNoteText = "État : OFF · Aucune action automatique tant que le bouton reste sur OFF."
 
@@ -20240,6 +20563,18 @@ Modules.MM2 = (function()
         if el.mm2AutoGunButton then
             ctx.Diag.SafeConnect(ctx.Maid, el.mm2AutoGunButton.MouseButton1Click, "MM2", "ToggleAutoGunPickup", function()
                 if not ctx or ctx.State.Get("onMM2") ~= true then return end
+                -- Garde Murderer (3.13.0) : clic ignore et etat resynchronise.
+                if ctx.State.Get("mm2LocalIsMurderer") == true or hasLocalMurdererRole() then
+                    syncLocalMurdererToMM2State()
+                    syncMM2UI()
+                    UI.Feedback.CyberFeedback(
+                        "uiClick",
+                        "AUTO GUN RÉCUP : MURDERER",
+                        ctx.Config.MM2.DefaultMurderColor,
+                        0.14
+                    )
+                    return
+                end
                 local nextVal = not (ctx.State.Get("mm2AutoGunPickupEnabled") == true)
                 Mod.SetAutoGunPickupEnabled(nextVal)
                 UI.Feedback.CyberFeedback(
@@ -20262,16 +20597,25 @@ Modules.MM2 = (function()
             local chr = lp.Character
             if chr then
                 ctx.Diag.SafeConnect(ctx.Maid, chr.ChildAdded, "MM2", "MM2_LocalGunCharChildAdded", function(child)
-                    if child and child:IsA("Tool") then syncAimbotToMM2State() end
+                    if child and child:IsA("Tool") then
+                        refreshMM2LocalState()
+                        syncMM2UI()
+                    end
                 end)
                 ctx.Diag.SafeConnect(ctx.Maid, chr.ChildRemoved, "MM2", "MM2_LocalGunCharChildRemoved", function(child)
-                    if child and child:IsA("Tool") then syncAimbotToMM2State() end
+                    if child and child:IsA("Tool") then
+                        refreshMM2LocalState()
+                        syncMM2UI()
+                    end
                 end)
                 local hum = chr:FindFirstChildOfClass("Humanoid")
                 if hum then
                     ctx.Diag.SafeConnect(ctx.Maid, hum.Died, "MM2", "MM2_LocalGunDied", function()
                         aimbotCameraDoneForChar = nil
-                        task.defer(function() syncAimbotToMM2State() end)
+                        task.defer(function()
+                            refreshMM2LocalState()
+                            syncMM2UI()
+                        end)
                     end)
                 end
             end
@@ -20281,10 +20625,16 @@ Modules.MM2 = (function()
             local bp = lp:FindFirstChild("Backpack")
             if bp then
                 ctx.Diag.SafeConnect(ctx.Maid, bp.ChildAdded, "MM2", "MM2_LocalGunBpAdded", function(child)
-                    if child and child:IsA("Tool") then syncAimbotToMM2State() end
+                    if child and child:IsA("Tool") then
+                        refreshMM2LocalState()
+                        syncMM2UI()
+                    end
                 end)
                 ctx.Diag.SafeConnect(ctx.Maid, bp.ChildRemoved, "MM2", "MM2_LocalGunBpRemoved", function(child)
-                    if child and child:IsA("Tool") then syncAimbotToMM2State() end
+                    if child and child:IsA("Tool") then
+                        refreshMM2LocalState()
+                        syncMM2UI()
+                    end
                 end)
             else
                 local lpTask = Core.Runtime.Spawn(function()
@@ -20304,7 +20654,10 @@ Modules.MM2 = (function()
                 ctx.Diag.SafeConnect(ctx.Maid, lp.CharacterAdded, "MM2", "MM2_LocalGunCharAdded", function()
                     aimbotCameraDoneForChar = nil
                     bindLocalGunCharacter()
-                    task.defer(function() syncAimbotToMM2State() end)
+                    task.defer(function()
+                        refreshMM2LocalState()
+                        syncMM2UI()
+                    end)
                 end)
             end
             bindLocalGunCharacter()
@@ -20325,22 +20678,25 @@ Modules.MM2 = (function()
         end
         ctx.Maid:GiveTask(ctx.State.Subscribe("onMM2", "MM2", function()
             bindLocalGunSignals()
-            syncAimbotToMM2State()
+            refreshMM2LocalState()
+            syncMM2UI()
         end), "MM2_StateSub_OnMM2Aimbot")
 
         ctx.Maid:GiveTask(ctx.Bus.On("Character:Added", "MM2", function()
             aimbotCameraDoneForChar = nil
             cancelAutoGunPickupTask()
             table.clear(processedGunDrops)
-            if ctx and ctx.State.Get("mm2AutoGunPickupEnabled") == true and ctx.State.Get("onMM2") == true then
+            syncLocalMurdererToMM2State()
+            if ctx and ctx.State.Get("mm2AutoGunPickupEnabled") == true and ctx.State.Get("onMM2") == true
+                and ctx.State.Get("mm2LocalIsMurderer") ~= true then
                 autoGunStatusText = "VEILLE (PRÊT)"
                 autoGunNoteText = "État : ON · Réapparition détectée · prêt pour GunDrop."
-                syncMM2UI()
             end
+            syncMM2UI()
         end), "BusCharAdded")
 
+        refreshMM2LocalState()
         syncMM2UI()
-        syncAimbotToMM2State()
         return true
     end
 
@@ -20396,6 +20752,8 @@ Modules.MM2 = (function()
     function Mod.GetStatus()
         return {
             localHasGun = ctx and (ctx.State.Get("mm2LocalHasGun") == true) or false,
+            localIsMurderer = ctx and (ctx.State.Get("mm2LocalIsMurderer") == true) or false,
+            autoGunMurdererLocked = ctx and (ctx.State.Get("onMM2") == true and ctx.State.Get("mm2LocalIsMurderer") == true) or false,
             aimbotAvailable = ctx and (ctx.State.Get("aimbotAvailable") ~= false) or true,
             roundState = ctx and (ctx.State.Get("roundState") or "UNKNOWN") or "UNKNOWN",
             onMM2 = ctx and (ctx.State.Get("onMM2") == true) or false,
@@ -20425,6 +20783,8 @@ Modules.MM2 = (function()
             autoGunStatus = autoGunStatusText,
             autoGunRemoteFound = findAuthorizedAutoGunRemote() ~= nil,
             localHasGun = ctx and (ctx.State.Get("mm2LocalHasGun") == true) or false,
+            localIsMurderer = ctx and (ctx.State.Get("mm2LocalIsMurderer") == true) or false,
+            autoGunMurdererLocked = ctx and (ctx.State.Get("onMM2") == true and ctx.State.Get("mm2LocalIsMurderer") == true) or false,
             aimbotAvailable = ctx and (ctx.State.Get("aimbotAvailable") ~= false) or true,
             placeId = game.PlaceId,
             gameId = game.GameId,
@@ -32205,6 +32565,32 @@ function App.Bootstrap()
     for stateKey, expectedVal in pairs(Core.Config.InitialStates or {}) do
         if Core.StateStore.Get(stateKey) ~= expectedVal then
             Core.StateStore.Set(stateKey, expectedVal)
+        end
+    end
+
+    -- Garantie explicite (3.13.0) : Auto Gun Recup et Clic-TP restent OFF au chargement
+    do
+        local autoGunWasOn = Core.StateStore.Get("mm2AutoGunPickupEnabled") == true
+        Core.StateStore.Set("mm2AutoGunPickupEnabled", false)
+        if autoGunWasOn then
+            local mm2ModOff = M.GetModule("MM2")
+            if mm2ModOff and type(mm2ModOff.SetAutoGunPickupEnabled) == "function" then
+                pcall(function() mm2ModOff.SetAutoGunPickupEnabled(false) end)
+            end
+        end
+        Core.StateStore.Set("clickTeleportEnabled", false)
+        local elOff = UI.MainMenu.GetElements()
+        local COff = Core.Config.UI.Colors
+        if elOff.clickTeleportButton then
+            elOff.clickTeleportButton.Text = "CLIC-TP : OFF"
+            UI.MainMenu.SetButtonBaseColor(elOff.clickTeleportButton, COff.RED)
+        end
+        if elOff.mm2AutoGunButton then
+            local murdererLockedAtBoot = Core.StateStore.Get("onMM2") == true
+                and Core.StateStore.Get("mm2LocalIsMurderer") == true
+            if not murdererLockedAtBoot then
+                elOff.mm2AutoGunButton.Text = "AUTO GUN RÉCUP : OFF"
+            end
         end
     end
 
