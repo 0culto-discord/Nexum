@@ -5,8 +5,8 @@
 **A modular, single-file LuaU project for Roblox**
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=flat-square&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/VERSION-3.5.2-5141A8?style=flat-square" alt="Version 1.0.0">
-<img src="https://img.shields.io/badge/BUILD-NEXUM_3_5_2-5141A8?style=flat-square" alt="Build NEXUM 1.0.0">
+<img src="https://img.shields.io/badge/VERSION-3.11.0-5141A8?style=flat-square" alt="Version 3.11.0">
+<img src="https://img.shields.io/badge/BUILD-NEXUM_3_11_0_SURVEILLANCE_V29-5141A8?style=flat-square" alt="Build NEXUM 3.11.0">
 
 </div>
 
@@ -45,8 +45,8 @@ NEXUM is a single-file LuaU application. Its entry point is `src/NEXUM.lua`. The
 |---|---|
 | Project | NEXUM |
 | Main source | `src/NEXUM.lua` |
-| Application version | `1.0.0` |
-| Build signature | `NEXUM_1_0_0_REF_02A470F` |
+| Application version | `3.11.0` |
+| Build signature | `NEXUM_3_11_0_SURVEILLANCE_V29` |
 | Language | LuaU |
 | Registered modules | 23 |
 
@@ -103,7 +103,7 @@ The UI layer consists of `UI.Feedback` for notifications/visual feedback and `UI
 | --- | --- |
 | CameraFOV | Camera field-of-view control |
 | Invisibility | Invisibility controls |
-| Aimbot | Target-locking module; availability is conditional |
+| Aimbot | Target-locking module; in MM2 it is locked without the Gun and available when the Gun is held (unchanged elsewhere) |
 | WalkSpeed | Character walking-speed control |
 | Noclip | Character collision control |
 | ESP | Visual overlays for supported player and object information |
@@ -156,6 +156,13 @@ The declared states are `UNINITIALIZED`, `INITIALIZED`, `RUNNING`, `STOPPED`, `F
 
 Application startup is handled by `App.Bootstrap()`: it begins a runtime session, initializes the environment and shared state, initializes UI, registers the modules and runs their initialization. `App.Destroy()` coordinates module shutdown, UI destruction, resource cleanup and runtime closure.
 
+### Aimbot in Murder Mystery 2
+
+- **Outside MM2:** the Aimbot is available and its behavior is unchanged; no camera setting is modified.
+- **MM2 without the Gun:** the Aimbot is locked and unavailable. Its toggle and target-part choices are greyed out (`Disabled`/`Unavailable`), the module is forced off with no background processing, and activation attempts (button, `F2`, right-mouse hold) are ignored.
+- **MM2 with the Gun:** the Aimbot is available and freely toggleable; the target part is set to `UpperTorso`. Each new Gun acquisition triggers a one-time switch to first person (zoom limits are adjusted once by event and then restored, never per frame), after which the player can zoom back out freely.
+- **Gun detection and resets:** the Gun is checked as a real `Tool` instance in the local player's Backpack or character, driven by inventory, death, respawn and round-change events; losing the Gun or leaving MM2 resets the state. These are local client-side effects only.
+
 ## Keyboard shortcuts
 
 The following bindings are declared in `Modules.Hotkeys`:
@@ -163,23 +170,23 @@ The following bindings are declared in `Modules.Hotkeys`:
 | Input | Declared action |
 | --- | --- |
 | `F1` | Toggle ESP. |
-| `F2` | Toggle Aimbot when its module is available. |
+| `F2` | Toggle Aimbot when its module is available and not locked (ignored in MM2 without the Gun). |
 | `F3` | Toggle Noclip through `ContextActionService`; requires the binding to be available. |
 | `F4` | Toggle Invisibility. |
 | `F5` | Toggle Flight. |
 | `F6` | Toggle Radar. |
 | `F7` | Toggle Click-TP. The handler is explicitly processed even when the input is marked as processed. |
 | `F8` | Open or close the menu. |
-| Right mouse button (hold) | Set Aimbot holding state when the module and its `SetHolding` method are available. |
+| Right mouse button (hold) | Set Aimbot holding state when the module and its `SetHolding` method are available and the Aimbot is not locked. |
 | Left mouse button (hold) | Begin Click-TP hold when the input is not already processed. |
 
-F3 is bound with `ContextActionService`. Other keyboard handlers and mouse hold states depend on the Hotkeys module and required services being available. The Aimbot input is conditional on the module and its relevant methods being available.
+F3 is bound with `ContextActionService`. Other keyboard handlers and mouse hold states depend on the Hotkeys module and required services being available. The Aimbot input is conditional on the module and its relevant methods being available, and on the Aimbot not being locked (for example in MM2 without the Gun).
 
 ## Limitations and compatibility
 
 - **Conditional startup:** `App.Bootstrap()` returns `false` when the required local player/PlayerGui environment is unavailable or UI initialization fails.
 - **Module dependencies:** missing services, failed initialization or unavailable dependencies can prevent a module from starting. A registered module is not proof of successful operation.
-- **Aimbot availability:** the source includes a disabled/unavailable UI state when the module is not registered; its shortcut and right-mouse hold behavior are conditional.
+- **Aimbot availability:** the source includes a disabled/unavailable UI state when the module is not registered, and a locked/greyed state in MM2 while the local player has no Gun. In that state the shortcut and right-mouse hold are ignored. The one-time first-person camera switch on a new Gun acquisition is a local client setting; its in-game behavior depends on the runtime environment.
 - **MM2 detection:** the source contains configured game/place identifiers and round-state logic. Detection and round state depend on the observed session and may not always be conclusive.
 - **Remote synchronization:** finding a `RemoteEvent` with an expected name or attribute does not prove that a compatible server-side handler exists or that the server accepts a request.
 - **Executor capabilities:** optional functions and capabilities are checked conditionally. Their availability is not guaranteed by Roblox or by every executor.
@@ -189,7 +196,9 @@ F3 is bound with `ContextActionService`. Other keyboard handlers and mouse hold 
 
 ## Security and authorized use
 
-I disclaim all responsibility for the consequences of any inappropriate use of my script. In other words, if you use it in a way other than intended, I am not responsible for what happens as a result.
+NEXUM is an independent project and is not an official Roblox product. Test it only in experiences you own or environments where you have explicit authorization. Do not use it to disrupt, target or disadvantage players in public experiences.
+
+Client-side inspection is not server authority. Any security decision or permission that must be authoritative must be enforced and validated by the experience server.
 
 ---
 
@@ -205,8 +214,8 @@ NEXUM est une application LuaU monofichier organisée autour d’un runtime cent
 |---|---|
 | Projet | NEXUM |
 | Source principale | `src/NEXUM.lua` |
-| Version de l’application | `1.0.0` |
-| Signature de build | `NEXUM_1_0_0_REF_02A470F` |
+| Version de l’application | `3.11.0` |
+| Signature de build | `NEXUM_3_11_0_SURVEILLANCE_V29` |
 | Langage | LuaU |
 | Modules enregistrés | 23 |
 
@@ -263,7 +272,7 @@ La couche UI comprend `UI.Feedback` pour les notifications/retours visuels et `U
 | --- | --- |
 | CameraFOV | Réglage du champ de vision de la caméra |
 | Invisibility | Commandes d’invisibilité |
-| Aimbot | Module de verrouillage de cible, disponibilité conditionnelle |
+| Aimbot | Module de verrouillage de cible ; en MM2 verrouillé sans Gun, disponible avec le Gun (inchangé ailleurs) |
 | WalkSpeed | Réglage de la vitesse de marche du personnage |
 | Noclip | Gestion des collisions du personnage |
 | ESP | Surcouches visuelles pour les informations prises en charge sur les joueurs et objets |
@@ -316,6 +325,13 @@ Les états déclarés sont `UNINITIALIZED`, `INITIALIZED`, `RUNNING`, `STOPPED`,
 
 Le démarrage de l’application est géré par `App.Bootstrap()` : la fonction ouvre une session runtime, initialise l’environnement et l’état partagé, initialise l’interface, enregistre les modules et lance leur initialisation. `App.Destroy()` coordonne l’arrêt des modules, la destruction de l’interface, le nettoyage des ressources et la fermeture du runtime.
 
+### Aimbot dans Murder Mystery 2
+
+- **Hors MM2 :** l’Aimbot est disponible et son comportement est inchangé ; aucun réglage de caméra n’est modifié.
+- **MM2 sans Gun :** l’Aimbot est verrouillé et indisponible. Son bouton et ses choix de zone sont grisés (`Disabled`/`Unavailable`), le module est forcé sur OFF sans traitement en arrière-plan, et toute tentative d’activation (bouton, `F2`, maintien du clic droit) est ignorée.
+- **MM2 avec le Gun :** l’Aimbot est disponible et librement activable ; la zone visée est fixée sur `UpperTorso`. Chaque nouvelle acquisition du Gun déclenche une bascule unique en première personne (limites de zoom ajustées une fois par événement puis restaurées, jamais à chaque frame), après quoi le joueur peut re-zoomer librement.
+- **Détection du Gun et remises à zéro :** le Gun est vérifié comme une vraie instance `Tool` dans le Backpack ou le personnage du joueur local, pilotée par les événements d’inventaire, de mort, de réapparition et de changement de manche ; la perte du Gun ou la sortie de MM2 réinitialise l’état. Ces effets restent locaux côté client.
+
 ## Raccourcis clavier
 
 Les liaisons suivantes sont déclarées dans `Modules.Hotkeys` :
@@ -323,23 +339,23 @@ Les liaisons suivantes sont déclarées dans `Modules.Hotkeys` :
 | Entrée | Action déclarée |
 | --- | --- |
 | `F1` | Activer/désactiver l’ESP. |
-| `F2` | Activer/désactiver l’Aimbot si son module est disponible. |
+| `F2` | Activer/désactiver l’Aimbot si son module est disponible et non verrouillé (ignoré en MM2 sans Gun). |
 | `F3` | Activer/désactiver le Noclip via `ContextActionService` ; dépend de la disponibilité de la liaison. |
 | `F4` | Activer/désactiver l’invisibilité. |
 | `F5` | Activer/désactiver le vol. |
 | `F6` | Activer/désactiver le radar. |
 | `F7` | Activer/désactiver Click-TP. Le gestionnaire traite explicitement cette touche même lorsque l’entrée est marquée comme déjà traitée. |
 | `F8` | Ouvrir ou fermer le menu. |
-| Clic droit (maintenu) | Définir l’état de maintien de l’Aimbot lorsque le module et sa méthode `SetHolding` sont disponibles. |
+| Clic droit (maintenu) | Définir l’état de maintien de l’Aimbot lorsque le module et sa méthode `SetHolding` sont disponibles et que l’Aimbot n’est pas verrouillé. |
 | Clic gauche (maintenu) | Démarrer le maintien de Click-TP lorsque l’entrée n’est pas déjà traitée. |
 
-F3 est lié via `ContextActionService`. Les autres gestionnaires clavier et états de maintien de la souris dépendent de la disponibilité du module Hotkeys et des services requis. Les entrées Aimbot sont conditionnées par la disponibilité du module et de ses méthodes correspondantes.
+F3 est lié via `ContextActionService`. Les autres gestionnaires clavier et états de maintien de la souris dépendent de la disponibilité du module Hotkeys et des services requis. Les entrées Aimbot sont conditionnées par la disponibilité du module et de ses méthodes correspondantes, ainsi que par le fait que l’Aimbot ne soit pas verrouillé (par exemple en MM2 sans le Gun).
 
 ## Limites et compatibilité
 
 - **Démarrage conditionnel :** `App.Bootstrap()` renvoie `false` lorsque l’environnement requis `LocalPlayer/PlayerGui` est indisponible ou que l’initialisation de l’interface échoue.
 - **Dépendances des modules :** un service manquant, un échec d’initialisation ou une dépendance indisponible peut empêcher un module de démarrer. L’enregistrement d’un module ne prouve pas qu’il fonctionne.
-- **Disponibilité de l’Aimbot :** le code prévoit un état UI désactivé/indisponible lorsque le module n’est pas enregistré ; son raccourci et le maintien du clic droit sont conditionnels.
+- **Disponibilité de l’Aimbot :** le code prévoit un état UI désactivé/indisponible lorsque le module n’est pas enregistré, et un état verrouillé/grisé en MM2 tant que le joueur local n’a pas le Gun. Dans cet état, le raccourci et le maintien du clic droit sont ignorés. La bascule unique en première personne lors d’une nouvelle acquisition du Gun est un réglage local de caméra ; son effet en jeu dépend de l’environnement d’exécution.
 - **Détection MM2 :** le code contient des identifiants de jeux/places configurés et une logique d’état de manche. La détection et cet état dépendent de la session observée et peuvent rester incertains.
 - **Synchronisation distante :** trouver un `RemoteEvent` portant un nom ou un attribut attendu ne prouve pas qu’un gestionnaire serveur compatible existe ni que le serveur accepte une requête.
 - **Capacités de l’executor :** certaines fonctions et capacités facultatives sont vérifiées de manière conditionnelle. Roblox et les executors ne garantissent pas leur disponibilité.
@@ -349,12 +365,14 @@ F3 est lié via `ContextActionService`. Les autres gestionnaires clavier et éta
 
 ## Sécurité et utilisation autorisée
 
-I disclaim all responsibility for the consequences of any inappropriate use of my script. In other words, if you use it in a way other than intended, I am not responsible for what happens as a result.
+NEXUM est un projet indépendant et n’est pas un produit officiel de Roblox. Teste-le uniquement dans des expériences que tu possèdes ou des environnements pour lesquels tu disposes d’une autorisation explicite. Ne l’utilise pas pour perturber, cibler ou désavantager des joueurs dans des expériences publiques.
+
+Une inspection côté client ne fait pas autorité sur le serveur. Toute décision de sécurité ou permission devant faire autorité doit être appliquée et validée par le serveur de l’expérience.
 
 ---
 
 <div align="center">
 
-**NEXUM** · LuaU · Version 1.0.0
+**NEXUM** · LuaU · Version 3.11.0
 
 </div>
