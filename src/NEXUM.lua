@@ -75,9 +75,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.9.0",
+    Version = "3.10.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_9_0_SURVEILLANCE_V26",
+    BuildSignature = "NEXUM_3_10_0_SURVEILLANCE_V27",
     BuildDate = "2026-12-13",
     RuntimeKey = "__NEXUM_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
@@ -4010,41 +4010,121 @@ UI.MainMenu = (function()
         return pad
     end
 
+    -- ==================================================================
+    -- HOVER CENTRALISE (3.10.0)
+    -- Une seule implementation de la surbrillance, partagee par TOUS les
+    -- elements interactifs du menu (boutons, toggles, sections/categories
+    -- de la barre laterale, onglets, cartes joueurs, champs, curseurs).
+    --   * aucun changement de Size / Position / proportions / echelle :
+    --     seules la couleur de fond et la transparence du contour varient ;
+    --   * transition douce (TweenService) a l'entree et a la sortie ;
+    --   * la couleur de base reste portee par l'attribut BaseColor (etat
+    --     actif / selectionne / desactive) : le survol n'est qu'une
+    --     surbrillance par-dessus, restauree a la sortie ;
+    --   * l'etat selected/active garde sa couleur et son contour propres
+    --     (DEEP_VIOLET + ELECTRIC_VIOLET), distincts d'un simple survol ;
+    --   * un element desactive (Disabled/Active=false) ne reagit pas.
+    -- ==================================================================
+    local hoverTweens = {}
+    local HOVER_TWEEN_TIME = 0.12
+    local HOVER_DEFAULT_LIFT = 0.07
+    local HOVER_DEFAULT_STROKE_BOOST = 0.14
+
+    local function cancelHoverTween(inst)
+        local tw = hoverTweens[inst]
+        if tw then
+            hoverTweens[inst] = nil
+            pcall(function() tw:Cancel() end)
+        end
+    end
+
+    local function tweenHoverProp(inst, goals, instant)
+        if not inst or not inst.Parent then return end
+        cancelHoverTween(inst)
+        if instant then
+            for prop, value in pairs(goals) do
+                inst[prop] = value
+            end
+            return
+        end
+        local TweenService = Core.Environment.Services.TweenService
+        if TweenService then
+            local tw = TweenService:Create(
+                inst,
+                TweenInfo.new(HOVER_TWEEN_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                goals
+            )
+            hoverTweens[inst] = tw
+            pcall(function()
+                tw.Completed:Once(function()
+                    if hoverTweens[inst] == tw then
+                        hoverTweens[inst] = nil
+                    end
+                end)
+            end)
+            pcall(function() tw:Play() end)
+        else
+            for prop, value in pairs(goals) do
+                inst[prop] = value
+            end
+        end
+    end
+
+    local function isHoverBlocked(inst)
+        if not inst then return true end
+        if inst:GetAttribute("Disabled") == true then return true end
+        if inst:IsA("GuiButton") and inst.Active == false then return true end
+        return false
+    end
+
+    -- Applique (ou retire) la surbrillance en lisant l'etat porte par les
+    -- attributs BaseColor / IsHovered et, pour le contour, HoverPrevTrans
+    -- (transparence de base de l'etat courant) ou BaseStrokeTrans.
+    -- Ne touche JAMAIS a Size, Position, AnchorPoint ou echelle.
+    local function applyHoverVisual(button, stroke, opts, instant)
+        if not button or not button.Parent then return end
+        local lift = (opts and opts.lift) or HOVER_DEFAULT_LIFT
+        local boost = (opts and opts.strokeBoost) or HOVER_DEFAULT_STROKE_BOOST
+        local base = button:GetAttribute("BaseColor") or button.BackgroundColor3
+        local hovered = (button:GetAttribute("IsHovered") == true) and not isHoverBlocked(button)
+        local bgGoal = hovered and brighten(base, lift) or base
+        tweenHoverProp(button, { BackgroundColor3 = bgGoal }, instant)
+        if stroke and stroke.Parent then
+            local baseTrans = stroke:GetAttribute("HoverPrevTrans")
+            if baseTrans == nil then
+                baseTrans = stroke:GetAttribute("BaseStrokeTrans") or stroke.Transparency
+            end
+            local transGoal = hovered and math.max(0, baseTrans - boost) or baseTrans
+            tweenHoverProp(stroke, { Transparency = transGoal }, instant)
+        end
+    end
+
     local function addHoverGlow(button, targetMaid, liftAmount, activeStroke)
-        local lift = liftAmount or 0.07
+        local hoverOpts = { lift = liftAmount or HOVER_DEFAULT_LIFT }
         Core.Diagnostics.SafeConnect(targetMaid, button.MouseEnter, "UI.MainMenu", "HoverGlowEnter", function()
-            if button:GetAttribute("Disabled") == true or button.Active == false then
+            if isHoverBlocked(button) then
                 return
             end
-            button:SetAttribute("IsHovered", true)
-            local base = button:GetAttribute("BaseColor") or button.BackgroundColor3
-            button:SetAttribute("BaseColor", base)
-            button.BackgroundColor3 = brighten(base, lift)
-            if activeStroke then
-                local prevBase = activeStroke:GetAttribute("HoverPrevTrans")
-                if prevBase == nil then
-                    prevBase = activeStroke:GetAttribute("BaseStrokeTrans") or activeStroke.Transparency
-                end
-                activeStroke:SetAttribute("HoverPrevTrans", prevBase)
-                setBaseStrokeTrans(activeStroke, math.max(0, prevBase - 0.14))
+            if button:GetAttribute("BaseColor") == nil then
+                button:SetAttribute("BaseColor", button.BackgroundColor3)
             end
+            button:SetAttribute("IsHovered", true)
+            applyHoverVisual(button, activeStroke, hoverOpts, false)
         end)
         Core.Diagnostics.SafeConnect(targetMaid, button.MouseLeave, "UI.MainMenu", "HoverGlowLeave", function()
             button:SetAttribute("IsHovered", false)
-            if button:GetAttribute("Disabled") == true then
-                return
-            end
-            local base = button:GetAttribute("BaseColor")
-            if base then
-                button.BackgroundColor3 = base
-            end
-            if activeStroke then
-                local prev = activeStroke:GetAttribute("HoverPrevTrans")
-                if prev ~= nil then
-                    setBaseStrokeTrans(activeStroke, prev)
-                end
-            end
+            applyHoverVisual(button, activeStroke, hoverOpts, false)
         end)
+    end
+
+    -- Point d'entree public pour les modules qui changent l'etat d'un bouton
+    -- du menu : met a jour la couleur de base ET reapplique immediatement
+    -- l'etat survole courant (sans animation), contour compris.
+    function Menu.SetButtonBaseColor(button, color, opts)
+        if not button or not button.Parent then return end
+        button:SetAttribute("BaseColor", color)
+        local stroke = button:FindFirstChildOfClass("UIStroke")
+        applyHoverVisual(button, stroke, opts, true)
     end
 
     local function createCard(parent, name, position, size, bgColor)
@@ -4143,15 +4223,12 @@ UI.MainMenu = (function()
             local isOn = string.sub(button.Text, -4) == ": ON"
             local baseCol = isOn and C.DEEP_VIOLET or C.BUTTON
             button:SetAttribute("BaseColor", baseCol)
-            button.BackgroundColor3 = button:GetAttribute("IsHovered") and brighten(baseCol, 0.07) or baseCol
             button.TextColor3 = isOn and C.WHITE or C.MUTED
             stroke.Color = isOn and C.ELECTRIC_VIOLET or C.BORDER
             local targetTrans = isOn and 0.10 or 0.26
             stroke:SetAttribute("HoverPrevTrans", targetTrans)
-            setBaseStrokeTrans(
-                stroke,
-                button:GetAttribute("IsHovered") and math.max(0, targetTrans - 0.14) or targetTrans
-            )
+            setBaseStrokeTrans(stroke, targetTrans)
+            applyHoverVisual(button, stroke, { lift = 0.07 }, true)
             statusBar.BackgroundColor3 = isOn and C.ELECTRIC_VIOLET or Color3.fromRGB(92, 96, 122)
         end
 
@@ -4189,6 +4266,7 @@ UI.MainMenu = (function()
         slider.Position = position
         slider.Size = UDim2.fromOffset(width, 7)
         slider.BackgroundColor3 = C.DARK
+        slider:SetAttribute("BaseColor", C.DARK)
         slider.BackgroundTransparency = 0.12
         slider:SetAttribute("BaseBgTrans", 0.12)
         slider.BorderSizePixel = 0
@@ -4196,7 +4274,8 @@ UI.MainMenu = (function()
         slider.ZIndex = 8
         slider.Parent = parent
         addCorner(slider, 4)
-        addStroke(slider, C.BORDER, 0.28, 1)
+        local sliderStroke = addStroke(slider, C.BORDER, 0.28, 1)
+        addHoverGlow(slider, maid, 0.04, sliderStroke)
 
         local fill = Instance.new("Frame")
         fill.Name = "SliderFill"
@@ -4214,13 +4293,15 @@ UI.MainMenu = (function()
         knob.AnchorPoint = Vector2.new(0.5, 0.5)
         knob.Position = UDim2.new(alpha, 0, 0.5, 0)
         knob.BackgroundColor3 = C.WHITE
+        knob:SetAttribute("BaseColor", C.WHITE)
         knob.Text = ""
         knob.AutoButtonColor = false
         knob.Selectable = false
         knob.ZIndex = 10
         knob.Parent = slider
         addCorner(knob, 8)
-        addStroke(knob, C.ELECTRIC_VIOLET, 0.12, 1)
+        local knobStroke = addStroke(knob, C.ELECTRIC_VIOLET, 0.12, 1)
+        addHoverGlow(knob, maid, 0.05, knobStroke)
 
         return slider, fill, knob
     end
@@ -4232,6 +4313,7 @@ UI.MainMenu = (function()
         box.Position = position
         box.Size = size
         box.BackgroundColor3 = C.DARK
+        box:SetAttribute("BaseColor", C.DARK)
         box.BackgroundTransparency = 0.12
         box:SetAttribute("BaseBgTrans", 0.12)
         box.TextColor3 = C.WHITE
@@ -4247,14 +4329,19 @@ UI.MainMenu = (function()
         addCorner(box, 5)
         addPadding(box, 0, 0, 12, 12)
         local stroke = addStroke(box, C.BORDER, 0.22, 1)
+        addHoverGlow(box, maid, 0.04, stroke)
 
         Core.Diagnostics.SafeConnect(maid, box.Focused, "UI.MainMenu", name .. "_Focus", function()
             stroke.Color = C.ELECTRIC_VIOLET
+            stroke:SetAttribute("HoverPrevTrans", 0.06)
             setBaseStrokeTrans(stroke, 0.06)
+            applyHoverVisual(box, stroke, { lift = 0.04 }, true)
         end)
         Core.Diagnostics.SafeConnect(maid, box.FocusLost, "UI.MainMenu", name .. "_Blur", function()
             stroke.Color = C.BORDER
+            stroke:SetAttribute("HoverPrevTrans", 0.22)
             setBaseStrokeTrans(stroke, 0.22)
+            applyHoverVisual(box, stroke, { lift = 0.04 }, true)
         end)
 
         return box, stroke
@@ -4280,14 +4367,10 @@ UI.MainMenu = (function()
                     if isDisabled then
                         sec.navButton:SetAttribute("IsHovered", false)
                         sec.navButton:SetAttribute("BaseColor", C.DISABLED_BG)
-                        sec.navButton.BackgroundColor3 = C.DISABLED_BG
                         setBaseBgTrans(sec.navButton, 0.34)
                     else
                         local baseCol = isSelected and C.DEEP_VIOLET or C.SURFACE
                         sec.navButton:SetAttribute("BaseColor", baseCol)
-                        sec.navButton.BackgroundColor3 = sec.navButton:GetAttribute("IsHovered")
-                            and brighten(baseCol, 0.06)
-                            or baseCol
                         setBaseBgTrans(sec.navButton, isSelected and 0.06 or 0.35)
                     end
                 end
@@ -4309,6 +4392,13 @@ UI.MainMenu = (function()
                         sec.navStroke:SetAttribute("HoverPrevTrans", trans)
                         setBaseStrokeTrans(sec.navStroke, trans)
                     end
+                end
+                if sec.navButton then
+                    -- Surbrillance unifiee (jamais de changement de taille) :
+                    -- survol = leger eclat sur la couleur de base, contour
+                    -- renforce ; l'etat selectionne conserve sa teinte et son
+                    -- contour violets propres.
+                    applyHoverVisual(sec.navButton, sec.navStroke, { lift = 0.06 }, true)
                 end
                 if sec.activeBar then
                     setBaseBgTrans(sec.activeBar, (isSelected and not isDisabled) and 0 or 1)
@@ -4831,14 +4921,12 @@ UI.MainMenu = (function()
                 local active = (currentVal == item.value)
                 local baseCol = active and C.DEEP_VIOLET or C.BUTTON
                 item.button:SetAttribute("BaseColor", baseCol)
-                item.button.BackgroundColor3 = item.button:GetAttribute("IsHovered")
-                    and brighten(baseCol, 0.07)
-                    or baseCol
                 item.button.TextColor3 = active and C.WHITE or C.MUTED
                 item.stroke.Color = active and C.ELECTRIC_VIOLET or C.BORDER
                 local trans = active and 0.10 or 0.28
                 item.stroke:SetAttribute("HoverPrevTrans", trans)
                 setBaseStrokeTrans(item.stroke, trans)
+                applyHoverVisual(item.button, item.stroke, { lift = 0.07 }, true)
             end
         end
         syncPresetHighlight()
@@ -5015,7 +5103,6 @@ UI.MainMenu = (function()
         if b1 then
             local col = isFirst and C.DEEP_VIOLET or C.BUTTON
             b1:SetAttribute("BaseColor", col)
-            b1.BackgroundColor3 = b1:GetAttribute("IsHovered") and brighten(col, 0.07) or col
             b1.TextColor3 = isFirst and C.WHITE or C.MUTED
         end
         if s1 then
@@ -5027,7 +5114,6 @@ UI.MainMenu = (function()
         if b3 then
             local col = (not isFirst) and C.DEEP_VIOLET or C.BUTTON
             b3:SetAttribute("BaseColor", col)
-            b3.BackgroundColor3 = b3:GetAttribute("IsHovered") and brighten(col, 0.07) or col
             b3.TextColor3 = (not isFirst) and C.WHITE or C.MUTED
         end
         if s3 then
@@ -5036,6 +5122,8 @@ UI.MainMenu = (function()
             s3:SetAttribute("HoverPrevTrans", tr)
             setBaseStrokeTrans(s3, tr)
         end
+        if b1 then applyHoverVisual(b1, s1, { lift = 0.07 }, true) end
+        if b3 then applyHoverVisual(b3, s3, { lift = 0.07 }, true) end
     end
 
     function Menu.UpdateSpyHeaderState(_isActive, _targetPlayer, cameraMode)
@@ -5418,8 +5506,10 @@ UI.MainMenu = (function()
                     local st = btn:FindFirstChildOfClass("UIStroke")
                     if st then
                         st.Color = C.BORDER
+                        st:SetAttribute("HoverPrevTrans", 0.55)
                         setBaseStrokeTrans(st, 0.55)
                     end
+                    applyHoverVisual(btn, btn:FindFirstChildOfClass("UIStroke"), nil, true)
                 end
             end
         end
@@ -6206,7 +6296,6 @@ UI.MainMenu = (function()
             local active = (tabId == scanActiveTabId)
             local baseCol = active and C.DEEP_VIOLET or C.BUTTON
             btn:SetAttribute("BaseColor", baseCol)
-            btn.BackgroundColor3 = btn:GetAttribute("IsHovered") and brighten(baseCol, 0.07) or baseCol
             btn.TextColor3 = active and C.WHITE or C.MUTED
             local st = elements.scanTabStrokes and elements.scanTabStrokes[tabId]
             if st then
@@ -6215,6 +6304,7 @@ UI.MainMenu = (function()
                 st:SetAttribute("HoverPrevTrans", trans)
                 setBaseStrokeTrans(st, trans)
             end
+            applyHoverVisual(btn, st, { lift = 0.07 }, true)
         end
     end
 
@@ -6226,7 +6316,6 @@ UI.MainMenu = (function()
         local cnt = tonumber(suspectCount) or 0
         local baseCol = on and C.SUCCESS_BG or C.BUTTON
         btn:SetAttribute("BaseColor", baseCol)
-        btn.BackgroundColor3 = btn:GetAttribute("IsHovered") and brighten(baseCol, 0.07) or baseCol
         btn.TextColor3 = on and C.SUCCESS_TEXT or C.WHITE
         if on then
             btn.Text = cnt > 0 and ("SURVEILLANCE ACTIVE (" .. tostring(cnt) .. ")") or "SURVEILLANCE ACTIVE"
@@ -6248,6 +6337,7 @@ UI.MainMenu = (function()
             st:SetAttribute("HoverPrevTrans", trans)
             setBaseStrokeTrans(st, trans)
         end
+        applyHoverVisual(btn, st, { lift = 0.07 }, true)
     end
 
     function Menu.RefreshCheatDetectorView()
@@ -6416,9 +6506,11 @@ UI.MainMenu = (function()
                 or ("Arrêté · " .. tostring(state.sent) .. " envoi(s) total")
             chatToolsStatus.TextColor3 = state.looping and C.ELECTRIC_VIOLET_SOFT or C.MUTED
             local col = state.looping and C.FLING_ON or C.BUTTON
-            loopBtn.BackgroundColor3 = col
-            loopBtn:SetAttribute("BaseColor", col)
-            if loopStroke then loopStroke.Color = state.looping and C.ELECTRIC_VIOLET or C.BORDER end
+            if loopStroke then
+                loopStroke.Color = state.looping and C.ELECTRIC_VIOLET or C.BORDER
+                loopStroke:SetAttribute("HoverPrevTrans", state.looping and 0.10 or 0.26)
+            end
+            UI.MainMenu.SetButtonBaseColor(loopBtn, col)
             loopBtn.Text = state.looping and "BOUCLE EN COURS…" or "BOUCLE · SPAM"
             stopBtn.Active = state.looping
             stopBtn.AutoButtonColor = false
@@ -6949,16 +7041,13 @@ UI.MainMenu = (function()
                     btn:SetAttribute("IsHovered", false)
                 end
                 btn:SetAttribute("BaseColor", baseCol)
-                btn.BackgroundColor3 = (not isDisabled and btn:GetAttribute("IsHovered")) and brighten(baseCol, 0.07) or baseCol
                 btn.TextColor3 = textCol
                 if st then
                     st.Color = strokeCol
                     st:SetAttribute("HoverPrevTrans", strokeTrans)
-                    setBaseStrokeTrans(
-                        st,
-                        (not isDisabled and btn:GetAttribute("IsHovered")) and math.max(0, strokeTrans - 0.14) or strokeTrans
-                    )
+                    setBaseStrokeTrans(st, strokeTrans)
                 end
+                applyHoverVisual(btn, st, { lift = 0.07 }, true)
             end
 
             -- Construction unique (pool persistant) lors de l'entrée dans l'onglet SURVEILLANCE : aucune destruction/reconstruction à chaque tick
@@ -8439,6 +8528,7 @@ UI.MainMenu = (function()
         card.Name = "Card_" .. tostring(userId)
         card.Size = UDim2.fromOffset(244, 258)
         card.BackgroundColor3 = C.SURFACE_ALT
+        card:SetAttribute("BaseColor", C.SURFACE_ALT)
         card.BackgroundTransparency = cfg.CardBaseTransparency or 0.14
         card:SetAttribute("BaseBgTrans", card.BackgroundTransparency)
         card.BorderSizePixel = 0
@@ -8446,6 +8536,7 @@ UI.MainMenu = (function()
         cardMaid:GiveTask(card, "CardFrame")
         addCorner(card, 7)
         local cardStroke = addStroke(card, C.BORDER, 0.26, 1)
+        cardStroke:SetAttribute("HoverPrevTrans", 0.26)
 
         -- Zone cliquable de fond : 1 clic = sélection · double-clic = POV agrandi
         local cardSelectBtn = Instance.new("TextButton")
@@ -8457,6 +8548,17 @@ UI.MainMenu = (function()
         cardSelectBtn.Selectable = false
         cardSelectBtn.ZIndex = 9
         cardSelectBtn.Parent = card
+
+        -- Survol de la carte (zone cliquable de fond) : surbrillance unifiee,
+        -- sans changement de taille ; l'etat selectionne/Spy reste distinct.
+        Core.Diagnostics.SafeConnect(cardMaid, cardSelectBtn.MouseEnter, "UI.MainMenu", "CardHoverEnter", function()
+            card:SetAttribute("IsHovered", true)
+            applyHoverVisual(card, cardStroke, { lift = 0.05, strokeBoost = 0.10 }, false)
+        end)
+        Core.Diagnostics.SafeConnect(cardMaid, cardSelectBtn.MouseLeave, "UI.MainMenu", "CardHoverLeave", function()
+            card:SetAttribute("IsHovered", false)
+            applyHoverVisual(card, cardStroke, { lift = 0.05, strokeBoost = 0.10 }, false)
+        end)
 
         -- Indicateur de connexion en direct
         local statusDot = Instance.new("Frame")
@@ -8739,16 +8841,11 @@ UI.MainMenu = (function()
                 if button:GetAttribute("BaseColor") ~= baseCol then
                     button:SetAttribute("BaseColor", baseCol)
                 end
-                button.BackgroundColor3 = button:GetAttribute("IsHovered")
-                    and brighten(baseCol, 0.07)
-                    or baseCol
                 stroke.Color = active and C.ELECTRIC_VIOLET or C.BORDER
                 local trans = active and 0.08 or 0.30
                 stroke:SetAttribute("HoverPrevTrans", trans)
-                setBaseStrokeTrans(
-                    stroke,
-                    button:GetAttribute("IsHovered") and math.max(0, trans - 0.14) or trans
-                )
+                setBaseStrokeTrans(stroke, trans)
+                applyHoverVisual(button, stroke, { lift = 0.07 }, true)
                 syncing = false
             end
             sync()
@@ -8771,13 +8868,6 @@ UI.MainMenu = (function()
                 end
             )
         end
-
-        Core.Diagnostics.SafeConnect(cardMaid, tpBtn.MouseEnter, "UI.MainMenu", "TPHoverIn", function()
-            tpStroke.Color = C.ELECTRIC_VIOLET
-        end)
-        Core.Diagnostics.SafeConnect(cardMaid, tpBtn.MouseLeave, "UI.MainMenu", "TPHoverOut", function()
-            tpStroke.Color = C.BORDER
-        end)
 
         bindActiveTextSync(followBtn, followStroke, "👥")
         bindActiveTextSync(stalkBtn, stalkStroke, "🚶")
@@ -8935,6 +9025,7 @@ UI.MainMenu = (function()
             if isSpyActiveCard and isSelectedCard then
                 cardStroke.Color = C.ELECTRIC_VIOLET
                 cardStroke.Thickness = 2
+                cardStroke:SetAttribute("HoverPrevTrans", 0.02)
                 setBaseStrokeTrans(cardStroke, 0.02)
                 previewStroke.Color = Color3.fromRGB(255, 180, 75)
                 previewTargetTrans = 0.04
@@ -8946,6 +9037,7 @@ UI.MainMenu = (function()
             elseif isSpyActiveCard then
                 cardStroke.Color = Color3.fromRGB(255, 170, 72)
                 cardStroke.Thickness = 2
+                cardStroke:SetAttribute("HoverPrevTrans", 0.02)
                 setBaseStrokeTrans(cardStroke, 0.02)
                 previewStroke.Color = Color3.fromRGB(255, 170, 72)
                 previewTargetTrans = 0.04
@@ -8957,6 +9049,7 @@ UI.MainMenu = (function()
             elseif isSelectedCard then
                 cardStroke.Color = C.ELECTRIC_VIOLET
                 cardStroke.Thickness = 2
+                cardStroke:SetAttribute("HoverPrevTrans", 0.04)
                 setBaseStrokeTrans(cardStroke, 0.04)
                 previewStroke.Color = C.ELECTRIC_VIOLET
                 previewTargetTrans = 0.06
@@ -8968,16 +9061,21 @@ UI.MainMenu = (function()
             else
                 cardStroke.Color = roleBaseStrokeColor
                 cardStroke.Thickness = 1
+                cardStroke:SetAttribute("HoverPrevTrans", roleBaseStrokeTrans)
                 setBaseStrokeTrans(cardStroke, roleBaseStrokeTrans)
                 previewStroke.Color = C.BORDER
                 previewTargetTrans = 0.25
                 spyActiveBadge.Visible = false
             end
             previewStroke:SetAttribute("HoverPrevTrans", previewTargetTrans)
-            setBaseStrokeTrans(
-                previewStroke,
-                previewBtn:GetAttribute("IsHovered") and math.max(0, previewTargetTrans - 0.14) or previewTargetTrans
-            )
+            setBaseStrokeTrans(previewStroke, previewTargetTrans)
+            -- Surbrillance unifiee de l'apercu et de la carte (aucun changement de taille) :
+            -- la selection/Spy garde sa bordure violette/orange epaisse, le survol
+            -- n'ajoute qu'un leger eclat de fond et un contour plus present.
+            applyHoverVisual(previewBtn, previewStroke, { lift = 0.04, strokeBoost = 0.14 }, true)
+            if cardSelectBtn then
+                applyHoverVisual(card, cardStroke, { lift = 0.05, strokeBoost = 0.10 }, true)
+            end
             local alpha = fadeValue and fadeValue.Value or 0
             if alpha > 0 then
                 applyInstanceFade(cardStroke, alpha)
@@ -9072,6 +9170,7 @@ UI.MainMenu = (function()
                 nameLabel.TextColor3 = C.WHITE
             end
 
+            card:SetAttribute("BaseColor", roleBaseCardColor)
             applyCardSelectionBorder()
 
             if roleInfo.roleReason and roleInfo.roleReason ~= "" then
@@ -9101,16 +9200,18 @@ UI.MainMenu = (function()
                 killBtn:SetAttribute("BaseTextTrans", 0.45)
                 killBtn.TextColor3 = C.DISABLED_TEXT
                 killStroke.Color = C.BORDER
+                killStroke:SetAttribute("HoverPrevTrans", 0.45)
                 setBaseStrokeTrans(killStroke, 0.45)
             else
                 killBtn:SetAttribute("BaseColor", C.FLING_OFF)
-                killBtn.BackgroundColor3 = C.FLING_OFF
                 killBtn:SetAttribute("BaseBgTrans", cfg.ButtonBaseTransparency or 0.08)
                 killBtn:SetAttribute("BaseTextTrans", 0)
                 killBtn.TextColor3 = C.WHITE
                 killStroke.Color = C.BORDER
+                killStroke:SetAttribute("HoverPrevTrans", 0.28)
                 setBaseStrokeTrans(killStroke, 0.28)
             end
+            applyHoverVisual(killBtn, killStroke, { lift = 0.07 }, true)
             applyInstanceFade(killBtn, fadeValue and fadeValue.Value or 0)
             refreshCardBottomLine()
         end
@@ -9285,6 +9386,7 @@ UI.MainMenu = (function()
             maid = nil
         end
         fadeValue = nil
+        table.clear(hoverTweens)
         table.clear(sectionRegistry)
         table.clear(sectionOrder)
         activeSectionId = nil
@@ -9665,7 +9767,7 @@ Modules.Invisibility = (function()
         local C = ctx.Config.UI.Colors
         if el.invisibilityButton then
             el.invisibilityButton.Text = enabled and "INVISIBLE : ON" or "INVISIBLE : OFF"
-            el.invisibilityButton.BackgroundColor3 = enabled and C.GREEN or C.RED
+            UI.MainMenu.SetButtonBaseColor(el.invisibilityButton, enabled and C.GREEN or C.RED)
         end
     end
 
@@ -10407,7 +10509,7 @@ Modules.Aimbot = (function()
                 return
             end
             el.aimbotButton.Text = enabled and "AIMBOT : ON" or "AIMBOT : OFF"
-            el.aimbotButton.BackgroundColor3 = enabled and C.GREEN or C.RED
+            UI.MainMenu.SetButtonBaseColor(el.aimbotButton, enabled and C.GREEN or C.RED)
         end
     end
 
@@ -10422,19 +10524,14 @@ Modules.Aimbot = (function()
             if btn:GetAttribute("Disabled") == true then return end
             local baseCol = isSelected and C.DEEP_VIOLET or C.BUTTON
             btn:SetAttribute("BaseColor", baseCol)
-            btn.BackgroundColor3 = btn:GetAttribute("IsHovered") and Color3.new(
-                math.min(1, baseCol.R + 0.07),
-                math.min(1, baseCol.G + 0.07),
-                math.min(1, baseCol.B + 0.07)
-            ) or baseCol
             btn.TextColor3 = isSelected and C.WHITE or C.MUTED
             if stroke and stroke.Parent then
                 stroke.Color = isSelected and C.ELECTRIC_VIOLET or C.BORDER
                 local tr = isSelected and 0.08 or 0.26
                 stroke:SetAttribute("HoverPrevTrans", tr)
-                stroke:SetAttribute("BaseStrokeTrans", tr)
-                stroke.Transparency = btn:GetAttribute("IsHovered") and math.max(0, tr - 0.14) or tr
+                setBaseStrokeTrans(stroke, tr)
             end
+            applyHoverVisual(btn, stroke, { lift = 0.07 }, true)
         end
 
         applyChoiceStyle(el.aimHeadButton, el.aimHeadStroke, activePart == "Head")
@@ -11040,7 +11137,7 @@ Modules.Noclip = (function()
         local C = ctx.Config.UI.Colors
         if el.noclipButton then
             el.noclipButton.Text = enabled and "NOCLIP : ON" or "NOCLIP : OFF"
-            el.noclipButton.BackgroundColor3 = enabled and C.GREEN or C.RED
+            UI.MainMenu.SetButtonBaseColor(el.noclipButton, enabled and C.GREEN or C.RED)
         end
     end
 
@@ -11616,7 +11713,7 @@ Modules.ESP = (function()
         local C = ctx.Config.UI.Colors
         if el.espButton then
             el.espButton.Text = "ESP : ON"
-            el.espButton.BackgroundColor3 = C.GREEN
+            UI.MainMenu.SetButtonBaseColor(el.espButton, C.GREEN)
         end
         UI.Feedback.CyberFeedback("espOn", "SCAN VISUEL ACTIF", Color3.fromRGB(0, 220, 255))
     end
@@ -11633,7 +11730,7 @@ Modules.ESP = (function()
         local C = ctx.Config.UI.Colors
         if el.espButton then
             el.espButton.Text = "ESP : OFF"
-            el.espButton.BackgroundColor3 = C.RED
+            UI.MainMenu.SetButtonBaseColor(el.espButton, C.RED)
         end
         if wasActive then
             UI.Feedback.CyberFeedback("espOff", "SCAN VISUEL ARRÊTÉ", Color3.fromRGB(0, 220, 255))
@@ -11949,7 +12046,7 @@ Modules.Flight = (function()
         local C = ctx.Config.UI.Colors
         if el.flyButton then
             el.flyButton.Text = "VOL : OFF"
-            el.flyButton.BackgroundColor3 = C.RED
+            UI.MainMenu.SetButtonBaseColor(el.flyButton, C.RED)
         end
 
         if wasActive then
@@ -12271,7 +12368,7 @@ Modules.Flight = (function()
         local C = ctx.Config.UI.Colors
         if el.flyButton then
             el.flyButton.Text = "VOL : ON"
-            el.flyButton.BackgroundColor3 = C.GREEN
+            UI.MainMenu.SetButtonBaseColor(el.flyButton, C.GREEN)
         end
         UI.Feedback.CyberFeedback("flightOn", "PROPULSEURS ACTIVÉS", Color3.fromRGB(100, 190, 255))
     end
@@ -12294,7 +12391,7 @@ Modules.Flight = (function()
         ctx.State.Set("flying", false)
         if el.flyButton then
             el.flyButton.Text = "VOL : OFF"
-            el.flyButton.BackgroundColor3 = ctx.Config.UI.Colors.RED
+            UI.MainMenu.SetButtonBaseColor(el.flyButton, ctx.Config.UI.Colors.RED)
         end
         updateSpeedUI()
 
@@ -12770,7 +12867,10 @@ Modules.HeadTracking = (function()
         local enabled = ctx.State.Get("headTrackingEnabled") == true
         if el.headTrackingButton then
             el.headTrackingButton.Text = enabled and "HEAD TRACK : ON" or "HEAD TRACK : OFF"
-            el.headTrackingButton.BackgroundColor3 = enabled and ctx.Config.UI.Colors.GREEN or ctx.Config.UI.Colors.RED
+            UI.MainMenu.SetButtonBaseColor(
+                el.headTrackingButton,
+                enabled and ctx.Config.UI.Colors.GREEN or ctx.Config.UI.Colors.RED
+            )
         end
         if el.headTrackStatusLabel then
             if not enabled then
@@ -13509,7 +13609,7 @@ Modules.ClickTeleport = (function()
         local C = ctx.Config.UI.Colors
         if el.clickTeleportButton then
             el.clickTeleportButton.Text = enabled and "CLIC-TP : ON" or "CLIC-TP : OFF"
-            el.clickTeleportButton.BackgroundColor3 = enabled and C.GREEN or C.RED
+            UI.MainMenu.SetButtonBaseColor(el.clickTeleportButton, enabled and C.GREEN or C.RED)
         end
 
         if not enabled then
@@ -13732,7 +13832,7 @@ Modules.ClickTeleport = (function()
         local C = ctx.Config.UI.Colors
         if el.clickTeleportButton then
             el.clickTeleportButton.Text = "CLIC-TP : OFF"
-            el.clickTeleportButton.BackgroundColor3 = C.RED
+            UI.MainMenu.SetButtonBaseColor(el.clickTeleportButton, C.RED)
             ctx.Diag.SafeConnect(ctx.Maid, el.clickTeleportButton.MouseButton1Click, "ClickTeleport", "ButtonClick", function()
                 Mod.Toggle()
             end)
@@ -16706,15 +16806,13 @@ Modules.PlayerList = (function()
                 local active = entry.player == followTarget
                 local color = active and C.ORANGE or C.BLUE
                 entry.followButton.Text = active and "👥" or "👤"
-                entry.followButton.BackgroundColor3 = color
-                entry.followButton:SetAttribute("BaseColor", color)
+                UI.MainMenu.SetButtonBaseColor(entry.followButton, color)
             end
             if entry.stalkButton then
                 local active = entry.player == stalkTarget
                 local color = active and C.ORANGE or C.PURPLE
                 entry.stalkButton.Text = active and "🚶" or "🧍"
-                entry.stalkButton.BackgroundColor3 = color
-                entry.stalkButton:SetAttribute("BaseColor", color)
+                UI.MainMenu.SetButtonBaseColor(entry.stalkButton, color)
             end
             if entry.SetSelectedState then
                 local isSelected = (entry == selectedEntryMatch)
@@ -16737,8 +16835,7 @@ Modules.PlayerList = (function()
                 -- Actif : toujours afficher FLING_ON (même depuis OFF) ; inactif : ne pas écraser le gris OFF
                 if entry.killButton:GetAttribute("Disabled") ~= true and (active == true or entry.killButton:GetAttribute("Unavailable") ~= true) then
                     local color = active and C.FLING_ON or C.FLING_OFF
-                    entry.killButton.BackgroundColor3 = color
-                    entry.killButton:SetAttribute("BaseColor", color)
+                    UI.MainMenu.SetButtonBaseColor(entry.killButton, color)
                 end
                 break
             end
