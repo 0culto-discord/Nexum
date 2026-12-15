@@ -5,8 +5,8 @@
 **A modular, single-file LuaU project for Roblox**
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=flat-square&logo=lua&logoColor=white" alt="LuaU">
-<img src="https://img.shields.io/badge/VERSION-3.13.0-5141A8?style=flat-square" alt="Version 3.13.0">
-<img src="https://img.shields.io/badge/BUILD-NEXUM_3_13_0_SURVEILLANCE_V32-5141A8?style=flat-square" alt="Build NEXUM 3.13.0">
+<img src="https://img.shields.io/badge/VERSION-3.14.0-5141A8?style=flat-square" alt="Version 3.14.0">
+<img src="https://img.shields.io/badge/BUILD-NEXUM_3_14_0_SURVEILLANCE_V33-5141A8?style=flat-square" alt="Build NEXUM 3.14.0">
 
 </div>
 
@@ -45,8 +45,8 @@ NEXUM is a single-file LuaU application. Its entry point is `src/NEXUM.lua`. The
 |---|---|
 | Project | NEXUM |
 | Main source | `src/NEXUM.lua` |
-| Application version | `3.13.0` |
-| Build signature | `NEXUM_3_13_0_SURVEILLANCE_V32` |
+| Application version | `3.14.0` |
+| Build signature | `NEXUM_3_14_0_SURVEILLANCE_V33` |
 | Language | LuaU |
 | Registered modules | 23 |
 
@@ -168,6 +168,12 @@ Application startup is handled by `App.Bootstrap()`: it begins a runtime session
 - **Defaults at load:** Auto Gun Récup and Click-TP are always OFF when the script loads. This is enforced by configuration and initial states, module initialization, an explicit state reset, and a final guarantee in `App.Bootstrap()` after module initialization.
 - **Local Murderer:** when the local player is detected as the Murderer (a real `Tool` matching `MurderTools` in their own Backpack or character only), the Auto Gun Récup button is greyed out and unusable (`Disabled`/`Unavailable`, label `AUTO GUN RÉCUP : MURDERER`), any active pick-up is cancelled, and clicks, internal activation and pick-up attempts are refused — a Murderer cannot be Sheriff.
 - **Restoration:** as soon as the local player is no longer the Murderer (new round, respawn without the knife, leaving MM2), the state resets and the button returns to its normal ON/OFF behavior; a real Sheriff or innocent player keeps Auto Gun Récup usable. Role detection and effects remain local and client-side.
+- **Optimized pick-up and auto-close:** the pick-up teleports immediately to the GunDrop, listens to inventory events (Backpack/character `Tool` added) to confirm recovery the moment it happens, returns immediately to the saved position, and only then closes the menu automatically. Missing or moved GunDrop, death/respawn, timeout, invalid references and cancellation restore the position cleanly, keep the menu open and leave no residual teleport. These are local client-side effects; the actual pick-up remains subject to the game server's validation.
+
+### Radar sound (synchronized with the scanner)
+
+- The radar emits exactly one beep per complete rotation of the scanner, triggered by the actual wrap-around of the rotating sweep angle — the same time reference as the red sweep bar, with no independent timer. If the sweep speed changes, the beep cadence follows automatically.
+- Volume and pitch are fixed when the sound is created; player proximity no longer changes beep frequency, pitch or volume. Detection, display and the sound toggle are unchanged.
 
 ## Keyboard shortcuts
 
@@ -220,8 +226,8 @@ NEXUM est une application LuaU monofichier organisée autour d’un runtime cent
 |---|---|
 | Projet | NEXUM |
 | Source principale | `src/NEXUM.lua` |
-| Version de l’application | `3.13.0` |
-| Signature de build | `NEXUM_3_13_0_SURVEILLANCE_V32` |
+| Version de l’application | `3.14.0` |
+| Signature de build | `NEXUM_3_14_0_SURVEILLANCE_V33` |
 | Langage | LuaU |
 | Modules enregistrés | 23 |
 
@@ -343,6 +349,12 @@ Le démarrage de l’application est géré par `App.Bootstrap()` : la fonction 
 - **Défauts au chargement :** Auto Gun Récup et Clic-TP sont toujours OFF au chargement du script. C’est garanti par la configuration et les états initiaux, l’initialisation des modules, une réinitialisation explicite et une garantie finale dans `App.Bootstrap()` après l’initialisation des modules.
 - **Murderer local :** quand le joueur local est détecté comme Murderer (vraie instance `Tool` correspondant à `MurderTools` dans son propre Backpack ou son personnage uniquement), le bouton Auto Gun Récup est grisé et inutilisable (`Disabled`/`Unavailable`, libellé `AUTO GUN RÉCUP : MURDERER`), toute récupération active est annulée, et les clics, l’activation interne et les tentatives de récupération sont refusés — un Murderer ne peut pas être Sheriff.
 - **Restauration :** dès que le joueur local n’est plus Murderer (nouvelle manche, réapparition sans le couteau, sortie de MM2), l’état est réinitialisé et le bouton retrouve son comportement normal ON/OFF ; un vrai Sheriff ou un innocent garde Auto Gun Récup utilisable. La détection du rôle et les effets restent locaux côté client.
+- **Récupération optimisée et fermeture automatique :** la récupération se téléporte immédiatement sur le GunDrop, écoute les événements d’inventaire (ajout d’un `Tool` dans le Backpack ou le personnage) pour confirmer la récupération dès qu’elle se produit, revient immédiatement à la position sauvegardée, puis seulement ferme le menu automatiquement. GunDrop absent ou déplacé, mort/réapparition, délai dépassé, références invalides et annulation restaurent proprement la position, laissent le menu ouvert et ne laissent aucune téléportation résiduelle. Ces effets sont locaux côté client ; la récupération réelle reste soumise à la validation du serveur du jeu.
+
+### Son du radar (synchronisé avec le scanner)
+
+- Le radar émet exactement un bip par rotation complète du scanner, déclenché par le rebouclage réel de l’angle du faisceau rotatif — même référence temporelle que la barre rouge, sans minuterie indépendante. Si la vitesse de balayage change, la cadence des bips suit automatiquement.
+- Le volume et la hauteur du son sont fixes à la création du son ; la proximité des joueurs ne modifie plus la fréquence, la hauteur ni le volume des bips. La détection, l’affichage et le bouton de son sont inchangés.
 
 ## Raccourcis clavier
 
@@ -385,6 +397,6 @@ Une inspection côté client ne fait pas autorité sur le serveur. Toute décisi
 
 <div align="center">
 
-**NEXUM** · LuaU · Version 3.13.0
+**NEXUM** · LuaU · Version 3.14.0
 
 </div>
