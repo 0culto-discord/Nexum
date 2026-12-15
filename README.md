@@ -209,6 +209,7 @@ F3 is bound with `ContextActionService`. Other keyboard handlers and mouse hold 
 ## Security and authorized use
 
 NEXUM is an independent project and is not an official Roblox product. Use it at your own risks.
+
 ---
 
 <a id="-français"></a>
