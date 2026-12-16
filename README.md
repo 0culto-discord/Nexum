@@ -57,7 +57,7 @@ PURPUROX (displayed name) is the 3.16.0 release of the single-file LuaU applicat
 The main source is [`src/NEXUM.lua`](src/NEXUM.lua). To retrieve it from the `main` branch, the executor environment must support both `game:HttpGet` and `loadstring`.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/NEXUM.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/Purpurox/refs/heads/main/src/Purpurox.lua"))()
 ```
 
 Only use the script in an experience you own or where you have explicit authorization.
@@ -176,7 +176,7 @@ PURPUROX (nom affiché) est la version 3.16.0 de l’application LuaU monofichie
 La source principale est [`src/NEXUM.lua`](src/NEXUM.lua). L’environnement de l’executor doit prendre en charge `game:HttpGet` et `loadstring`.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/NEXUM.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/Purpurox/refs/heads/main/src/Purpurox.lua"))()
 ```
 
 Utilise le script uniquement dans une expérience que tu possèdes ou pour laquelle tu disposes d’une autorisation explicite.
