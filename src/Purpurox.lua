@@ -1,17 +1,20 @@
 --[[
 ================================================================================
-    NEXUM | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
+    PURPUROX | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
 ================================================================================
     Fichier unique : aucun module externe, aucune dependance a charger.
     A coller tel quel dans l'executor.
 
     IDENTITE DE CETTE BUILD
-      Nom          : NEXUM
-      Version      : 3.7.1          (SemVer : MAJOR.MINOR.PATCH)
-      Canal        : surveillance
-      BuildSignature : NEXUM_3_7_2_SURVEILLANCE_V16
-      Date de build  : 2026-12-13
-      RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
+      Nom affiche     : PURPUROX
+      Nom interne     : NEXUM (identifiants historiques conserves : RuntimeKey,
+                        NEXUMApp, PC_ScriptTag, MenuName, RadarName, remotes,
+                        noms de bindings, BuildSignature, logs internes)
+      Version         : 3.16.0         (SemVer : MAJOR.MINOR.PATCH)
+      Canal           : surveillance
+      BuildSignature  : NEXUM_3_16_0_SURVEILLANCE_V35
+      Date de build   : 2026-12-16
+      RuntimeKey      : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
 
     Source unique de verite : App.Version / App.BuildChannel /
     App.BuildSignature / App.BuildDate (section « 00 », juste apres cet en-tete).
@@ -24,19 +27,25 @@
         plus retrouvee ni detruite au demarrage.
       - Les attributs PC_* et les anciens noms de bindings/remotes restent
         reconnus ; seul le tag ecrit change (voir journal d'audit).
+      - Les identifiants internes NEXUM ne sont pas renommes : seuls le nom
+        affiche, l'en-tete, le journal de demarrage et les textes visibles
+        utilisent PURPUROX.
 
     ARCHITECTURE
       - Core : Runtime (cycle de vie & nettoyage), Config, Environment, Logger,
         Diagnostics, Maid (ResourceManager), EventBus, StateStore, RoleInspector,
-        ModuleManager, Documentation.
-      - UI : Feedback (sons & effets), MainMenu (panneau 1080x720, sidebar a
-        6 sections : General, Liste des joueurs, MM2, Scan serveur, Commandes,
-        Tchat).
-      - Modules (23, autonomes a faible couplage) : CameraFOV, Invisibility,
+        Preferences, Theme, Localization, AllOff, ModuleManager, Documentation.
+      - UI : Feedback (sons, effets & notifications), MainMenu (panneau 1080x720,
+        sidebar a 7 sections + separateur : General, Liste des joueurs, Tchat,
+        Scan serveur, Documentation, MM2, et Parametres epingle en bas).
+      - Documentation integree : 32 fiches bilingues FR/EN (7 categories),
+        recherche bilingue, reconstruction a chaud au changement de langue
+        ou de theme.
+      - Modules (24, autonomes a faible couplage) : CameraFOV, Invisibility,
         Aimbot, WalkSpeed, Noclip, ESP, Flight, HeadTracking, ClickTeleport,
         Follow, Stalk, Spectate, Fling, PhysicsDiagnostics, PlayerList, Radar,
         MM2, ServerScan, Respawn, Hotkeys, ChatSender, EmotesSystem (silencieux),
-        CheatDetector.
+        CheatDetector, JumpForce (beta).
 
     CONTRAT MODULE STANDARDISE
       Init(ctx) -> boolean, string?
@@ -35706,7 +35715,7 @@ function App.Bootstrap()
         "App",
         "BOOT_COMPLETE",
         string.format(
-            "NEXUM %s [%s] initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
+            "PURPUROX %s [%s] initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
             App.Version,
             tostring(App.BuildSignature),
             tostring(runtimeSession.InstanceId),
