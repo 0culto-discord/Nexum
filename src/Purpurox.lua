@@ -11,9 +11,9 @@
                         RuntimeKey, handle global PURPUROXApp, PC_ScriptTag,
                         MenuName, RadarName, remotes, noms de bindings,
                         BuildSignature, logs internes)
-      Version         : 3.17.0         (SemVer : MAJOR.MINOR.PATCH)
+      Version         : 3.18.0         (SemVer : MAJOR.MINOR.PATCH)
       Canal           : surveillance
-      BuildSignature  : PURPUROX_3_17_0_SURVEILLANCE_V36
+      BuildSignature  : PURPUROX_3_18_0_SURVEILLANCE_V37
       Date de build   : 2026-12-16
       RuntimeKey      : __PURPUROX_RUNTIME_V4
 
@@ -38,14 +38,14 @@
       - UI : Feedback (sons, effets & notifications), MainMenu (panneau 1080x720,
         sidebar a 7 sections + separateur : General, Liste des joueurs, Tchat,
         Scan serveur, Documentation, MM2, et Parametres epingle en bas).
-      - Documentation integree : 32 fiches bilingues FR/EN (7 categories),
+      - Documentation integree : 33 fiches bilingues FR/EN (7 categories),
         recherche bilingue, reconstruction a chaud au changement de langue
         ou de theme.
       - Modules (24, autonomes a faible couplage) : CameraFOV, Invisibility,
         Aimbot, WalkSpeed, Noclip, ESP, Flight, HeadTracking, ClickTeleport,
         Follow, Stalk, Spectate, Fling, PhysicsDiagnostics, PlayerList, Radar,
         MM2, ServerScan, Respawn, Hotkeys, ChatSender, EmotesSystem (silencieux),
-        CheatDetector, JumpForce (beta).
+        CheatDetector, JumpForce.
 
     CONTRAT MODULE STANDARDISE
       Init(ctx) -> boolean, string?
@@ -84,9 +84,9 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.17.0",
+    Version = "3.18.0",
     BuildChannel = "surveillance",
-    BuildSignature = "PURPUROX_3_17_0_SURVEILLANCE_V36",
+    BuildSignature = "PURPUROX_3_18_0_SURVEILLANCE_V37",
     BuildDate = "2026-12-16",
     RuntimeKey = "__PURPUROX_RUNTIME_V4",
     -- Les anciennes cles restent presentes (lecture/nettoyage seulement) : sans
@@ -713,12 +713,12 @@ Core.Config = {
         -- Palette sombre (thème par défaut) : anthracite teinté violet, accents
         -- violets, bordures discrètes mais lisibles. Source unique des couleurs.
         Colors = {
-            DARK = Color3.fromRGB(11, 12, 18),              -- fond applicatif / zones en creux
-            PANEL = Color3.fromRGB(17, 19, 28),             -- panneaux principaux
-            SIDEBAR = Color3.fromRGB(21, 23, 35),           -- barre latérale
-            SURFACE = Color3.fromRGB(27, 30, 44),           -- cartes de premier niveau
-            SURFACE_ALT = Color3.fromRGB(35, 39, 56),       -- cartes secondaires
-            BUTTON = Color3.fromRGB(32, 36, 54),            -- boutons au repos
+            DARK = Color3.fromRGB(5, 6, 10),                -- fond applicatif / zones en creux (noir profond)
+            PANEL = Color3.fromRGB(10, 11, 17),             -- panneaux principaux
+            SIDEBAR = Color3.fromRGB(12, 14, 22),           -- barre latérale
+            SURFACE = Color3.fromRGB(18, 20, 31),           -- cartes de premier niveau (anthracite)
+            SURFACE_ALT = Color3.fromRGB(25, 28, 43),       -- cartes secondaires
+            BUTTON = Color3.fromRGB(24, 27, 42),            -- boutons au repos
             DEEP_VIOLET = Color3.fromRGB(64, 48, 132),      -- état actif / sélectionné
             DEEP_VIOLET_HOVER = Color3.fromRGB(80, 61, 160),
             ELECTRIC_VIOLET = Color3.fromRGB(140, 112, 255), -- accent principal
@@ -728,7 +728,7 @@ Core.Config = {
             WHITE = Color3.fromRGB(240, 242, 250),          -- texte principal
             MUTED = Color3.fromRGB(198, 202, 220),          -- texte secondaire
             MUTED_DIM = Color3.fromRGB(150, 156, 180),      -- texte tertiaire / placeholder
-            BORDER = Color3.fromRGB(64, 70, 98),            -- bordures et séparateurs
+            BORDER = Color3.fromRGB(62, 68, 98),            -- bordures et séparateurs
             BLUE = Color3.fromRGB(32, 36, 54),
             ORANGE = Color3.fromRGB(64, 48, 132),
             PURPLE = Color3.fromRGB(32, 36, 54),
@@ -741,7 +741,7 @@ Core.Config = {
             MOD_ORANGE = Color3.fromRGB(240, 136, 64),
             FRIEND_BADGE = Color3.fromRGB(64, 204, 172),
             FRIEND_BG = Color3.fromRGB(22, 62, 56),
-            DISABLED_BG = Color3.fromRGB(26, 29, 40),
+            DISABLED_BG = Color3.fromRGB(16, 18, 27),
             DISABLED_TEXT = Color3.fromRGB(122, 128, 150),
             SUCCESS_BG = Color3.fromRGB(20, 54, 42),
             SUCCESS_GREEN = Color3.fromRGB(78, 222, 156),
@@ -803,15 +803,16 @@ Core.Config = {
     Settings = {
         DefaultLanguage = "fr",
         DefaultTheme = "dark",
+        DefaultSounds = true,
         StorageFile = "purpurox_preferences.txt",
     },
     JumpForce = {
-        Beta = true,
         Default = 50,
         Min = 50,
         Max = 500,
-        Presets = { 50, 75, 100, 150 },
-        PresetLabels = { "Normal", "Légère", "Élevée", "Très élevée" },
+        Presets = { 75, 100, 150, 250 },
+        DefaultPresetLabel = "Par défaut",
+        PresetLabels = { "Par défaut", "Légère", "Élevée", "Très élevée", "Maximale" },
         MinDelta = 0.25,
         ReapplyInterval = 0.15,
     },
@@ -2089,7 +2090,7 @@ end)()
 
 Core.Preferences = (function()
     local Pref = {}
-    local data = { language = "fr", theme = "dark" }
+    local data = { language = "fr", theme = "dark", sounds = "true" }
     local path = (Core.Config.Settings and Core.Config.Settings.StorageFile) or "purpurox_preferences.txt"
 
     local function storageReady()
@@ -2115,18 +2116,40 @@ Core.Preferences = (function()
         if type(data.theme) ~= "string" or not string.match(data.theme, "^[a-z][%w_]*$") then
             data.theme = "dark"
         end
+        -- Sons de l'interface : preference booleenne stockee en texte.
+        local rawSounds = data.sounds
+        if rawSounds == true or rawSounds == "true" or rawSounds == "1" or rawSounds == "on" then
+            data.sounds = "true"
+        elseif rawSounds == false or rawSounds == "false" or rawSounds == "0" or rawSounds == "off" then
+            data.sounds = "false"
+        else
+            data.sounds = "true"
+        end
         return data
     end
 
     function Pref.Get(key)
+        if key == "sounds" then
+            return data.sounds ~= "false"
+        end
         return data[key]
     end
 
     function Pref.Set(key, value)
-        data[key] = value
+        if key == "sounds" then
+            local enabled = not (value == false or value == "false" or value == "0" or value == "off")
+            data.sounds = enabled and "true" or "false"
+        else
+            data[key] = value
+        end
         pcall(function()
             if not storageReady() then return end
-            writefile(path, "language=" .. tostring(data.language) .. "\ntheme=" .. tostring(data.theme) .. "\n")
+            writefile(
+                path,
+                "language=" .. tostring(data.language)
+                .. "\ntheme=" .. tostring(data.theme)
+                .. "\nsounds=" .. tostring(data.sounds) .. "\n"
+            )
         end)
     end
 
@@ -2329,11 +2352,11 @@ Core.Localization = (function()
         ["DÉPLACEMENT & ÉTAT"] = "MOVEMENT & STATUS",
         ["Actions instantanées & raccourcis"] = "Instant actions & shortcuts",
         ["FORCE DE SAUT"] = "JUMP POWER",
-        ["BÊTA"] = "BETA",
+        ["Par défaut"] = "Default",
         ["Inactif · R6 / R15 (Neck)"] = "Inactive · R6 / R15 (Neck)",
         ["Clic droit maintenu pour verrouiller la cible · Zone : Head ou UpperTorso"] = "Hold right click to lock a target · Zone: Head or UpperTorso",
         ["MM2 : activé et verrouillé sur UpperTorso dès l'acquisition du Gun ; désactivé et grisé sans Gun."] = "MM2: enabled and locked on UpperTorso once the Gun is acquired; disabled and greyed out without a Gun.",
-        ["Force de saut appliquée via Humanoid.JumpPower (bêta)."] = "Jump power applied through Humanoid.JumpPower (beta).",
+        ["Force de saut appliquée via Humanoid.JumpPower."] = "Jump power applied through Humanoid.JumpPower.",
         ["La valeur d'origine est restaurée à l'arrêt."] = "The original value is restored on stop.",
         -- Documentation
         ["DOCUMENTATION DES COMMANDES"] = "MODULE DOCUMENTATION",
@@ -2349,6 +2372,13 @@ Core.Localization = (function()
         -- Paramètres
         ["Langue"] = "Language",
         ["Thème"] = "Theme",
+        ["Sons de l'interface"] = "Interface sounds",
+        ["SONS DE L'INTERFACE : ON"] = "INTERFACE SOUNDS : ON",
+        ["SONS DE L'INTERFACE : OFF"] = "INTERFACE SOUNDS : OFF",
+        ["Active ou coupe les sons du menu Purpurox (clics, survols, notifications). Les sons du jeu ne sont jamais modifiés."] = "Turns Purpurox menu sounds on or off (clicks, hovers, notifications). Game sounds are never modified.",
+        ["Langue, thème et sons sont mémorisés quand l'exécuteur autorise l'écriture de fichiers."] = "Language, theme and sounds are remembered when the executor allows file writing.",
+        ["Retour"] = "Back",
+        ["← Retour"] = "← Back",
         ["Sombre"] = "Dark",
         ["Clair"] = "Light",
         ["FRANÇAIS"] = "FRANÇAIS",
@@ -2385,13 +2415,12 @@ Core.Localization = (function()
         ["Paramètres clés"] = "Key parameters",
         ["Limitations"] = "Limitations",
         ["Incompatibilités"] = "Incompatibilities",
-        ["BÊTA"] = "BETA",
         ["FORCE DE SAUT"] = "JUMP POWER",
         ["FORCE DE SAUT : OFF"] = "JUMP POWER : OFF",
         ["FORCE DE SAUT : ON"] = "JUMP POWER : ON",
         ["VALEUR MANUELLE (50 — 500)"] = "MANUAL VALUE (50 — 500)",
         ["Entrer une valeur..."] = "Enter a value...",
-        ["Humanoid.JumpPower · bêta"] = "Humanoid.JumpPower · beta",
+        ["Humanoid.JumpPower"] = "Humanoid.JumpPower",
         ["Normal"] = "Normal",
         ["Légère"] = "Light",
         ["Élevée"] = "High",
@@ -2614,14 +2643,14 @@ Core.Localization = (function()
         ["Cliquer sur le bouton situé sous le titre « Détecter les cheats » pour démarrer ou arrêter la surveillance."] = "Click the button under the “Detect cheats” heading to start or stop monitoring.",
         ["Cliquer à nouveau sur ce bouton pour arrêter l'analyse comportementale."] = "Click that button again to stop behavioural analysis.",
         ["Chaque catégorie (Déplacement, Combat, Comportement, Physique) tient compte du ping et du contexte ; l'indice % est heuristique et n'est pas une preuve."] = "Each category (Movement, Combat, Behaviour, Physics) accounts for ping and context; the % index is heuristic and is not proof.",
-        ["Force de saut (BÊTA)"] = "Jump force (BETA)",
-        ["Module bêta indépendant qui applique Humanoid.JumpPower entre 50 et 500 via un bouton ON/OFF, un curseur et un champ numérique."] = "Independent beta module that applies Humanoid.JumpPower between 50 and 500 through an ON/OFF button, a slider and a numeric input.",
+        ["Force de saut"] = "Jump power",
+        ["Module indépendant qui applique Humanoid.JumpPower entre 50 et 500 via un bouton ON/OFF, un curseur, un champ numérique et des préréglages rapides dont « Par défaut »."] = "Independent module that applies Humanoid.JumpPower between 50 and 500 through an ON/OFF button, a slider, a numeric input and quick presets including “Default”.",
         ["Augmenter ou réduire la hauteur de saut du personnage local tout en conservant la valeur d'origine pour la restaurer à l'arrêt."] = "Increase or reduce the local character's jump height while keeping the original value to restore it on stop.",
-        ["Général > Force de saut (BÊTA)"] = "General > Jump force (BETA)",
-        ["Aucun (bouton, curseur, champ, bouton APPLIQUER)"] = "None (button, slider, input, APPLY button)",
-        ["Activer FORCE DE SAUT : OFF puis régler la valeur au curseur, au champ ou via APPLIQUER ; la valeur est réappliquée pendant le saut."] = "Enable JUMP POWER : OFF then set the value with the slider, input or APPLY; the value is reapplied while jumping.",
+        ["Général > Force de saut"] = "General > Jump power",
+        ["Aucun (bouton, curseur, champ, bouton APPLIQUER, préréglages)"] = "None (button, slider, input, APPLY button, presets)",
+        ["Activer FORCE DE SAUT : OFF puis régler la valeur au curseur, au champ, via APPLIQUER ou un préréglage (le premier « Par défaut » correspond au JumpPower détecté au chargement) ; la valeur est réappliquée pendant le saut."] = "Enable JUMP POWER : OFF then set the value with the slider, input, APPLY or a preset (the first “Default” matches the JumpPower detected on load); the value is reapplied while jumping.",
         ["Basculer FORCE DE SAUT : ON sur OFF, ou activer Tout désactiver : JumpPower, JumpHeight et UseJumpPower d'origine sont restaurés."] = "Toggle JUMP POWER : ON to OFF, or enable Disable all: original JumpPower, JumpHeight and UseJumpPower are restored.",
-        ["BÊTA : certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur ; l'effet réel dépend du jeu et n'est pas garanti."] = "BETA: some games force JumpHeight or rewrite the property server-side; the real effect depends on the game and is not guaranteed.",
+        ["Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur ; l'effet réel dépend du jeu et n'est pas garanti."] = "Some games force JumpHeight or rewrite the property server-side; the real effect depends on the game and is not guaranteed.",
         ["Langue de l'interface (Français / English)"] = "Interface language (Français / English)",
         ["Sélecteur FRANÇAIS / ENGLISH placé dans la section Paramètres épinglée en bas de la barre latérale."] = "FRANÇAIS / ENGLISH selector placed in the Settings section pinned at the bottom of the sidebar.",
         ["Basculer instantanément toute l'interface, la Documentation et les textes dynamiques entre le français et l'anglais."] = "Instantly switch the whole interface, Documentation and dynamic texts between French and English.",
@@ -2644,6 +2673,15 @@ Core.Localization = (function()
         ["Cliquer sur TOUT DÉSACTIVER : Aimbot, Invisibilité, Noclip, ESP, Vol, Head Tracking, Clic-TP, Radar, options MM2, anti-cheat, Force de saut, suivi, traque, spectate et Fling sont arrêtés."] = "Click DISABLE ALL: Aimbot, Invisibility, Noclip, ESP, Flight, Head Tracking, Click-TP, Radar, MM2 options, anti-cheat, Jump force, follow, stalk, spectate and Fling are stopped.",
         ["Cliquer sur RÉACTIVER LES MODULES : les modules précédemment actifs sont relancés exactement, les modules supprimés ou indisponibles sont ignorés."] = "Click RE-ENABLE MODULES: previously active modules are restarted exactly, removed or unavailable modules are ignored.",
         ["Les réglages de vitesse, langue et thème sont conservés ; un réglage modifié pendant le verrou n'écrase pas l'état d'activation mémorisé."] = "Speed, language and theme settings are preserved; a setting changed while locked does not override the remembered activation state.",
+        ["Sons de l'interface"] = "Interface sounds",
+        ["Option des Paramètres qui active ou coupe uniquement les sons du menu Purpurox (clics, survols, notifications), sans jamais toucher aux sons du jeu."] = "Settings option that turns only Purpurox menu sounds on or off (clicks, hovers, notifications), without ever touching game sounds.",
+        ["Garder le retour sonore du menu ou le désactiver complètement, selon la préférence, sans modifier l'audio de l'expérience."] = "Keep the menu sound feedback or disable it completely, depending on preference, without changing the experience audio.",
+        ["Paramètres > Sons de l'interface"] = "Settings > Interface sounds",
+        ["Aucun (bouton SONS DE L'INTERFACE : ON/OFF)"] = "None (INTERFACE SOUNDS : ON/OFF button)",
+        ["Cliquer sur SONS DE L'INTERFACE pour basculer entre ON et OFF ; le choix est mémorisé si l'exécuteur autorise writefile."] = "Click INTERFACE SOUNDS to switch between ON and OFF; the choice is remembered if the executor allows writefile.",
+        ["Cliquer à nouveau sur le bouton pour réactiver les sons de l'interface ; les sons du jeu ne sont jamais coupés par cette option."] = "Click the button again to re-enable interface sounds; game sounds are never muted by this option.",
+        ["UI.Feedback, Core.Preferences, Core.AllOff"] = "UI.Feedback, Core.Preferences, Core.AllOff",
+        ["Le verrou global Tout désactiver grise ce bouton ; les sons déjà en cours se terminent normalement et aucun son du jeu n'est modifié."] = "The Disable all global lock greys out this button; sounds already playing finish normally and no game sound is modified.",
         ["Documentation intégrée et recherche"] = "Built-in Documentation and search",
         ["Registre central de fiches par catégorie (nom, description, utilité, emplacement, activation, désactivation, dépendances, notes), bilingue FR/EN et filtrable en direct."] = "Central registry of cards by category (name, description, purpose, location, activation, deactivation, dependencies, notes), bilingual FR/EN and filterable live.",
         ["Comprendre chaque fonctionnalité sans quitter le menu, avec une recherche insensible à la casse portant sur les deux langues."] = "Understand each feature without leaving the menu, with a case-insensitive search covering both languages.",
@@ -2734,7 +2772,6 @@ Core.Localization = (function()
         ["Cherche un serveur MM2 avec le moins de joueurs, puis t'y téléporte."] = "Finds a MM2 server with the fewest players, then teleports you there.",
         ["REJOINDRE SERVEUR PEU PEUPLÉ"] = "JOIN LOW-POPULATION SERVER",
         ["FONCTIONNEMENT & SÉCURITÉ MM2"] = "MM2 OPERATION & SAFETY",
-        ["Langue et thème sont mémorisés quand l'exécuteur autorise l'écriture de fichiers."] = "Language and theme are remembered when the executor allows file writing.",
         ["7 CATÉGORIES · FONCTIONS IMPLÉMENTÉES"] = "7 CATEGORIES · IMPLEMENTED FEATURES",
         ["Élevé"] = "High",
         ["Modéré"] = "Moderate",
@@ -2769,7 +2806,7 @@ Core.Localization = (function()
         ["le sheriff est là"] = "the sheriff is here",
         ["Message vide : écris quelque chose d'abord."] = "Empty message: write something first.",
         ["Recherche déjà en cours…"] = "Search already in progress…",
-        ["Force de saut appliquée via Humanoid.JumpPower (bêta). La valeur d'origine est restaurée à l'arrêt. Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur."] = "Jump power applied via Humanoid.JumpPower (beta). The original value is restored on stop. Some games enforce JumpHeight or rewrite the property server-side.",
+        ["Force de saut appliquée via Humanoid.JumpPower. La valeur d'origine est restaurée à l'arrêt. Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur."] = "Jump power applied via Humanoid.JumpPower. The original value is restored on stop. Some games enforce JumpHeight or rewrite the property server-side.",
         ["1 clic = Sélectionner / Désélectionner  ·  Double-clic aperçu = Mode Spy réel (conserve 1re/3e pers.)  ·  KILL = fling (re-appui = arrêt + retour position)  ·  Miniatures toujours en 1re pers."] = "1 click = Select / Deselect  ·  Double-click preview = Real Spy mode (keeps 1st/3rd person)  ·  KILL = fling (press again = stop + return to position)  ·  Thumbnails always in 1st person.",
         ["La détection des rôles, l'overlay de manche et la surveillance GunDrop s'appuient sur les conteneurs Workspace/ReplicatedStorage et se verrouillent hors MM2. Auto Gun Récup suspend le décalage d'invisibilité, sauvegarde la position d'origine, récupère le GunDrop, puis revient exactement à la position initiale et restaure l'état d'invisibilité."] = "Role detection, the round overlay and GunDrop monitoring rely on Workspace/ReplicatedStorage containers and lock outside MM2. Auto Gun Pickup suspends invisibility displacement, saves the original position, picks up GunDrop, then returns exactly to the initial position and restores the invisibility state.",
         ["Écris le message de ton choix, puis envoie-le en un clic ou en boucle via le chat officiel Roblox (TextChatService / LegacyChat). Le spam en boucle respecte le rythme anti-flood du chat : les envois refusés sont comptabilisés."] = "Write the message of your choice, then send it in one click or in a loop through the official Roblox chat (TextChatService / LegacyChat). Looped spam follows the chat anti-flood pace: refused sends are counted.",
@@ -3056,6 +3093,7 @@ Core.Localization = (function()
         ["{count} / {total} AFFICHÉ(S) · RECHERCHE ACTIVE"] = "{count} / {total} SHOWN · ACTIVE SEARCH",
         ["{count} JOUEURS ACTIFS · APERÇU POV EN DIRECT"] = "{count} ACTIVE PLAYERS · LIVE POV PREVIEW",
         ["{count} JOUEUR ACTIF · APERÇU POV EN DIRECT"] = "{count} ACTIVE PLAYER · LIVE POV PREVIEW",
+        ["{count} / {total} joueurs"] = "{count} / {total} players",
         ["{count} joueurs"] = "{count} players",
         ["{count} joueur"] = "{count} player",
         ["Aucun joueur ne correspond à « {query} »."] = "No player matches \"{query}\".",
@@ -3256,6 +3294,12 @@ Core.Localization = (function()
         if noMatch then return "No player matches \"" .. noMatch .. "\"." end
         local shownA, shownB = string.match(text, "^(%d+) / (%d+) AFFICHÉ%(S%) · RECHERCHE ACTIVE$")
         if shownA then return shownA .. " / " .. shownB .. " SHOWN · ACTIVE SEARCH" end
+        local shownPlayersA, shownPlayersB = string.match(text, "^(%d+) / (%d+) joueurs$")
+        if shownPlayersA then return shownPlayersA .. " / " .. shownPlayersB .. " players" end
+        local playersPluralCount = string.match(text, "^(%d+) joueurs$")
+        if playersPluralCount then return playersPluralCount .. " players" end
+        local playersSingularCount = string.match(text, "^(%d+) joueur$")
+        if playersSingularCount then return playersSingularCount .. " player" end
         local activeA = string.match(text, "^(%d+) JOUEURS ACTIFS · APERÇU POV EN DIRECT$")
         if activeA then return activeA .. " ACTIVE PLAYERS · LIVE POV PREVIEW" end
         local activeS = string.match(text, "^(%d+) JOUEUR ACTIF · APERÇU POV EN DIRECT$")
@@ -4460,7 +4504,19 @@ UI.Feedback = (function()
         return true
     end
 
+    local function interfaceSoundsEnabled()
+        if not Core.Preferences then return true end
+        local ok, value = pcall(function() return Core.Preferences.Get("sounds") end)
+        if not ok then return true end
+        return not (value == false or value == "false")
+    end
+
+    function Feedback.AreInterfaceSoundsEnabled()
+        return interfaceSoundsEnabled()
+    end
+
     function Feedback.PlayCyberSound(kind, volume)
+        if not interfaceSoundsEnabled() then return end
         local soundId = Core.Config.Sounds.Cyber[kind]
         if not soundId then return end
         if Core.Runtime and not Core.Runtime.IsCurrentAlive() then return end
@@ -4540,6 +4596,7 @@ UI.Feedback = (function()
     end
 
     function Feedback.StartTeleportChargeSound()
+        if not interfaceSoundsEnabled() then return end
         if not teleportChargeSound or not teleportChargeSound.Parent then return end
         teleportChargeSound:Stop()
         teleportChargeSound.TimePosition = 0
@@ -4553,6 +4610,7 @@ UI.Feedback = (function()
     end
 
     function Feedback.PlayTeleportSound()
+        if not interfaceSoundsEnabled() then return end
         local SoundService = Core.Environment.Services.SoundService
         local Debris = Core.Environment.Services.Debris
         if not SoundService or not Debris then return end
@@ -5564,15 +5622,15 @@ Core.Documentation = (function()
     registerEntry({
         id = "jump_force",
         category = "movement",
-        name = "Force de saut (BÊTA)",
-        description = "Module bêta indépendant qui applique Humanoid.JumpPower entre 50 et 500 via un bouton ON/OFF, un curseur et un champ numérique.",
+        name = "Force de saut",
+        description = "Module indépendant qui applique Humanoid.JumpPower entre 50 et 500 via un bouton ON/OFF, un curseur, un champ numérique et des préréglages rapides dont « Par défaut ».",
         utility = "Augmenter ou réduire la hauteur de saut du personnage local tout en conservant la valeur d'origine pour la restaurer à l'arrêt.",
-        location = "Général > Force de saut (BÊTA)",
-        shortcut = "Aucun (bouton, curseur, champ, bouton APPLIQUER)",
-        activation = "Activer FORCE DE SAUT : OFF puis régler la valeur au curseur, au champ ou via APPLIQUER ; la valeur est réappliquée pendant le saut.",
+        location = "Général > Force de saut",
+        shortcut = "Aucun (bouton, curseur, champ, bouton APPLIQUER, préréglages)",
+        activation = "Activer FORCE DE SAUT : OFF puis régler la valeur au curseur, au champ, via APPLIQUER ou un préréglage (le premier « Par défaut » correspond au JumpPower détecté au chargement) ; la valeur est réappliquée pendant le saut.",
         deactivation = "Basculer FORCE DE SAUT : ON sur OFF, ou activer Tout désactiver : JumpPower, JumpHeight et UseJumpPower d'origine sont restaurés.",
         dependencies = "Modules.JumpForce, Core.StateStore, RunService",
-        notes = "BÊTA : certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur ; l'effet réel dépend du jeu et n'est pas garanti.",
+        notes = "Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur ; l'effet réel dépend du jeu et n'est pas garanti.",
     })
     -- 29 : Paramètres et configuration
     registerEntry({
@@ -5613,6 +5671,19 @@ Core.Documentation = (function()
         deactivation = "Cliquer sur RÉACTIVER LES MODULES : les modules précédemment actifs sont relancés exactement, les modules supprimés ou indisponibles sont ignorés.",
         dependencies = "Core.AllOff, Core.StateStore, Modules.Hotkeys, UI.MainMenu",
         notes = "Les réglages de vitesse, langue et thème sont conservés ; un réglage modifié pendant le verrou n'écrase pas l'état d'activation mémorisé.",
+    })
+    registerEntry({
+        id = "settings_sounds",
+        category = "settings",
+        name = "Sons de l'interface",
+        description = "Option des Paramètres qui active ou coupe uniquement les sons du menu Purpurox (clics, survols, notifications), sans jamais toucher aux sons du jeu.",
+        utility = "Garder le retour sonore du menu ou le désactiver complètement, selon la préférence, sans modifier l'audio de l'expérience.",
+        location = "Paramètres > Sons de l'interface",
+        shortcut = "Aucun (bouton SONS DE L'INTERFACE : ON/OFF)",
+        activation = "Cliquer sur SONS DE L'INTERFACE pour basculer entre ON et OFF ; le choix est mémorisé si l'exécuteur autorise writefile.",
+        deactivation = "Cliquer à nouveau sur le bouton pour réactiver les sons de l'interface ; les sons du jeu ne sont jamais coupés par cette option.",
+        dependencies = "UI.Feedback, Core.Preferences, Core.AllOff",
+        notes = "Le verrou global Tout désactiver grise ce bouton ; les sons déjà en cours se terminent normalement et aucun son du jeu n'est modifié.",
     })
     registerEntry({
         id = "documentation_center",
@@ -6069,6 +6140,10 @@ UI.MainMenu = (function()
     -- PURPUROX 3.16.0 : thème réel (palettes), langue, verrou global
     -- ========================================================================
     local refreshSidebarVisuals
+    local docsController = nil
+    local docReturnSection = nil
+    local lastDocEntryId = nil
+    local docBindSeq = 0
 
     -- Ordre de priorite des roles pour la table de correspondance RGB. Il ne
     -- fixe PAS la liste des roles : buildThemeMap ajoute ensuite, par ordre
@@ -6204,6 +6279,19 @@ UI.MainMenu = (function()
                     if d.BackgroundColor3 ~= newBase then d.BackgroundColor3 = newBase end
                 end
             end
+            -- Couleurs d'origine memorisees (verrou MM2, etc.) : elles
+            -- doivent suivre la palette courante, sinon un deverrouillage
+            -- restaure les couleurs de l'ancien theme (bug d'inversion MM2).
+            for _, attrName in ipairs({
+                "OrigBgColor", "OrigTextColor", "OrigStrokeColor",
+                "OrigBtnBaseColor", "OrigBtnTextColor", "OrigBtnStrokeColor", "OrigBtnBarColor",
+            }) do
+                local attrColor = d:GetAttribute(attrName)
+                if typeof(attrColor) == "Color3" then
+                    local mapped = mapColor(attrColor, map)
+                    if mapped ~= attrColor then d:SetAttribute(attrName, mapped) end
+                end
+            end
             end
         end
     end
@@ -6268,10 +6356,21 @@ UI.MainMenu = (function()
     local ALLOFF_KNOB_KEYS = { "fovKnob", "flightSliderKnob", "walkSliderKnob", "jumpForceSliderKnob" }
     local ALLOFF_ARRAY_KEYS = { "presetButtons", "jumpForcePresetButtons" }
 
+    local function isAllOffExempt(obj)
+        local node = obj
+        local guard = 0
+        while node and guard < 12 do
+            if node:GetAttribute("AllOffExempt") == true then return true end
+            node = node.Parent
+            guard += 1
+        end
+        return false
+    end
+
     local function collectAllOffControls()
         local list, seen = {}, {}
         local function add(obj)
-            if obj and typeof(obj) == "Instance" and obj.Parent and not seen[obj] then
+            if obj and typeof(obj) == "Instance" and obj.Parent and not seen[obj] and not isAllOffExempt(obj) then
                 seen[obj] = true
                 table.insert(list, obj)
             end
@@ -6290,6 +6389,22 @@ UI.MainMenu = (function()
         if type(elements.allOffDynamicControls) == "table" then
             for _, obj in ipairs(elements.allOffDynamicControls) do add(obj) end
         end
+        -- COLLECTE EXHAUSTIVE (3.18.0) : tout element interactif present dans
+        -- la barre laterale (navigation, defilement) et dans les sections
+        -- (boutons, toggles, champs, listes, cartes dynamiques, documentation,
+        -- chat, parametres, curseurs) est verrouille, sans liste manuelle.
+        -- Seuls les controles explicitement exemptes (bouton REACTIVER et
+        -- onglet Parametres epingle) restent utilisables.
+        local roots = { sidebar, contentArea }
+        for _, root in ipairs(roots) do
+            if root and root.Parent then
+                for _, d in ipairs(root:GetDescendants()) do
+                    if (d:IsA("GuiButton") or d:IsA("TextBox") or d:IsA("ScrollingFrame")) and not isAllOffExempt(d) then
+                        add(d)
+                    end
+                end
+            end
+        end
         return list
     end
 
@@ -6303,10 +6418,13 @@ UI.MainMenu = (function()
             local function disableControl(obj)
                 local isButton = obj:IsA("GuiButton")
                 local isTextBox = obj:IsA("TextBox")
+                local isScroll = obj:IsA("ScrollingFrame")
                 local snap = {
                     active = obj.Active,
                     disabledAttr = obj:GetAttribute("Disabled"),
+                    selectable = isButton and obj.Selectable or nil,
                     textEditable = isTextBox and obj.TextEditable or nil,
+                    scrollingEnabled = isScroll and obj.ScrollingEnabled or nil,
                     bg = obj.BackgroundColor3,
                     textColor = obj.TextColor3,
                     strokeColor = nil,
@@ -6318,18 +6436,28 @@ UI.MainMenu = (function()
                     obj.Active = false
                     obj:SetAttribute("AllOffLocked", true)
                     obj:SetAttribute("Disabled", true)
-                    if isTextBox then obj.TextEditable = false end
-                    obj.BackgroundColor3 = C.DISABLED_BG
-                    if isButton or isTextBox then
-                        obj.TextColor3 = C.DISABLED_TEXT
+                    if isButton then
+                        obj.Selectable = false
+                        obj:SetAttribute("IsHovered", false)
+                    end
+                    if isScroll then
+                        obj.ScrollingEnabled = false
+                    end
+                    if isTextBox then
+                        obj.TextEditable = false
+                        obj.PlaceholderColor3 = C.DISABLED_TEXT
+                    end
+                    if not isScroll then
+                        obj.BackgroundColor3 = C.DISABLED_BG
+                        if isButton or isTextBox then
+                            obj.TextColor3 = C.DISABLED_TEXT
+                        end
                     end
                     if stroke then stroke.Color = C.BORDER end
                     if isButton then
-                        obj:SetAttribute("IsHovered", false)
                         local bar = obj:FindFirstChild("StatusIndicator")
                         if bar then bar.BackgroundColor3 = C.DISABLED_BG end
                     end
-                    if isTextBox then obj.PlaceholderColor3 = C.DISABLED_TEXT end
                 end)
             end
             for _, obj in ipairs(collectAllOffControls()) do
@@ -6345,11 +6473,19 @@ UI.MainMenu = (function()
                         obj.Active = snap.active
                         obj:SetAttribute("AllOffLocked", nil)
                         obj:SetAttribute("Disabled", snap.disabledAttr)
+                        if obj:IsA("GuiButton") and snap.selectable ~= nil then
+                            obj.Selectable = snap.selectable
+                        end
+                        if obj:IsA("ScrollingFrame") and snap.scrollingEnabled ~= nil then
+                            obj.ScrollingEnabled = snap.scrollingEnabled
+                        end
                         if obj:IsA("TextBox") and snap.textEditable ~= nil then
                             obj.TextEditable = snap.textEditable
                         end
-                        obj.BackgroundColor3 = snap.bg
-                        obj.TextColor3 = snap.textColor
+                        if not obj:IsA("ScrollingFrame") then
+                            obj.BackgroundColor3 = snap.bg
+                            obj.TextColor3 = snap.textColor
+                        end
                         local stroke = obj:FindFirstChildOfClass("UIStroke")
                         if stroke and snap.strokeColor then stroke.Color = snap.strokeColor end
                         if obj:IsA("GuiButton") then
@@ -6631,6 +6767,15 @@ UI.MainMenu = (function()
                         sec.navLabel.TextColor3 = isSelected and C.WHITE or C.MUTED
                     end
                 end
+                if sec.iconLabel then
+                    if isDisabled then
+                        sec.iconLabel.TextColor3 = C.DISABLED_TEXT
+                    elseif isSelected then
+                        sec.iconLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
+                    else
+                        sec.iconLabel.TextColor3 = C.MUTED_DIM
+                    end
+                end
                 if sec.navStroke then
                     if isDisabled then
                         sec.navStroke.Color = C.BORDER
@@ -6744,6 +6889,9 @@ UI.MainMenu = (function()
         navButton.AutoButtonColor = false
         navButton.Selectable = false
         navButton.ZIndex = 8
+        if sectionDef.pinned then
+            navButton:SetAttribute("AllOffExempt", true)
+        end
         navButton.Parent = (sectionDef.pinned and pinnedNavContainer) or navContainer
         addCorner(navButton, 6)
         local navStroke = addStroke(navButton, C.BORDER, 0.55, 1)
@@ -6761,10 +6909,30 @@ UI.MainMenu = (function()
         activeBar.Parent = navButton
         addCorner(activeBar, 2)
 
+        -- Icone homogene par section (meme police, taille, alignement, couleur
+        -- pilotee par le theme via refreshSidebarVisuals).
+        local SECTION_ICONS = {
+            general = "◈", players = "☰", chat = "✉", server_scan = "◎",
+            commands = "▤", mm2 = "❖", settings = "⚙",
+        }
+        local navIcon = Instance.new("TextLabel")
+        navIcon.Name = "Icon"
+        navIcon.Position = UDim2.fromOffset(15, 0)
+        navIcon.Size = UDim2.fromOffset(24, 46)
+        navIcon.BackgroundTransparency = 1
+        navIcon.Text = sectionDef.icon or SECTION_ICONS[id] or "•"
+        navIcon.TextColor3 = C.MUTED_DIM
+        navIcon.Font = Enum.Font.GothamBold
+        navIcon.TextSize = 16
+        navIcon.TextXAlignment = Enum.TextXAlignment.Center
+        navIcon.TextYAlignment = Enum.TextYAlignment.Center
+        navIcon.ZIndex = 9
+        navIcon.Parent = navButton
+
         local navLabel = Instance.new("TextLabel")
         navLabel.Name = "Label"
-        navLabel.Position = UDim2.fromOffset(18, 0)
-        navLabel.Size = UDim2.new(1, sectionDef.hasBadge and -58 or -26, 1, 0)
+        navLabel.Position = UDim2.fromOffset(44, 0)
+        navLabel.Size = UDim2.new(1, sectionDef.hasBadge and -88 or -54, 1, 0)
         navLabel.BackgroundTransparency = 1
         navLabel.Text = sectionDef.label or id
         navLabel.TextColor3 = C.MUTED
@@ -6819,6 +6987,7 @@ UI.MainMenu = (function()
             refreshCanvas = refreshSectionCanvas,
             navButton = navButton,
             navLabel = navLabel,
+            iconLabel = navIcon,
             navStroke = navStroke,
             activeBar = activeBar,
             badgeLabel = badgeLabel,
@@ -6857,9 +7026,14 @@ UI.MainMenu = (function()
         return true
     end
 
+    local sectionTween = nil
+
     function Menu.SelectSection(sectionId)
         local sec = sectionRegistry[sectionId]
         if not sec or sec.disabled then
+            return false
+        end
+        if allOffLocked and sectionId ~= "settings" and sectionId ~= activeSectionId then
             return false
         end
         if activeSectionId == sectionId then
@@ -6868,11 +7042,122 @@ UI.MainMenu = (function()
         end
         activeSectionId = sectionId
         refreshSidebarVisuals()
+        -- Transition discrete entre sections : glissement horizontal court,
+        -- non bloquant, annule si une autre bascule survient.
+        local TweenService = Core.Environment.Services.TweenService
+        if sec.container and TweenService then
+            if sectionTween then
+                pcall(function() sectionTween:Cancel() end)
+                sectionTween = nil
+            end
+            sec.container.Position = UDim2.fromOffset(14, 0)
+            local okTw, tw = pcall(function()
+                return TweenService:Create(
+                    sec.container,
+                    TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                    { Position = UDim2.fromOffset(0, 0) }
+                )
+            end)
+            if okTw and tw then
+                sectionTween = tw
+                tw:Play()
+            else
+                sec.container.Position = UDim2.fromOffset(0, 0)
+            end
+        end
         if Menu.SyncSpyApertureVisual then
             Menu.SyncSpyApertureVisual()
         end
         Core.EventBus.Emit("UI:SectionChanged", sectionId)
         return true
+    end
+
+    function Menu.OpenDocumentation(entryId, options)
+        if not entryId then return false end
+        if allOffLocked then return false end
+        local found = false
+        for _, entry in ipairs(Core.Documentation.GetEntries()) do
+            if entry.id == entryId then
+                found = true
+                break
+            end
+        end
+        if not found then return false end
+        local from = (type(options) == "table" and options.fromSection) or activeSectionId
+        if from and from ~= "commands" then
+            docReturnSection = from
+        end
+        if activeSectionId ~= "commands" then
+            Menu.SelectSection("commands")
+        end
+        if docsController and docsController.openEntry then
+            docsController.openEntry(entryId)
+        else
+            task.defer(function()
+                if docsController and docsController.openEntry then
+                    docsController.openEntry(entryId)
+                end
+            end)
+        end
+        return true
+    end
+
+    local MODULE_CARD_DOC_MAP = {
+        CameraCard = "camera_fov",
+        FlightCard = "flight",
+        WalkSpeedCard = "walkspeed",
+        JumpForceCard = "jump_force",
+        PerceptionCard = "aimbot_lock",
+        MovementCard = "noclip",
+        PlayersHeader = "player_tp",
+        PlayersSearchBar = "player_search",
+        ChatSectionBanner = "chat_sender",
+        ChatToolsCard = "chat_sender",
+        ChatToolsQuickCard = "chat_sender",
+        ChatToolsTipsCard = "chat_sender",
+        ScanBanner = "server_scan",
+        MM2StatusBanner = "mm2_environment_lock",
+        MM2MurderCard = "mm2_murderer_esp",
+        MM2SheriffCard = "mm2_sheriff_esp",
+        MM2GunDropCard = "mm2_gundrop_esp",
+        MM2AutoGunCard = "mm2_auto_gun_pickup",
+        MM2JoinServerCard = "mm2_environment_lock",
+        MM2InfoCard = "mm2_environment_lock",
+        SettingsLanguageCard = "settings_language",
+        SettingsThemeCard = "settings_theme",
+        SettingsAllOffCard = "settings_alloff",
+        SettingsSoundsCard = "settings_sounds",
+    }
+
+    local function bindModuleCardRightClick(card, entryId)
+        if not card or not entryId or card:GetAttribute("DocRightClickBound") == true then return end
+        card:SetAttribute("DocRightClickBound", true)
+        card:SetAttribute("DocEntryId", entryId)
+        pcall(function() card.Active = true end)
+        docBindSeq += 1
+        Core.Diagnostics.SafeConnect(
+            maid,
+            card.InputBegan,
+            "UI.MainMenu",
+            "DocRightClick_" .. tostring(docBindSeq),
+            function(input)
+                if not input or input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
+                if allOffLocked then return end
+                Menu.OpenDocumentation(entryId, { fromSection = activeSectionId })
+            end
+        )
+    end
+
+    function Menu.BindModuleDocCards()
+        if not contentArea then return end
+        for _, d in ipairs(contentArea:GetDescendants()) do
+            if d:IsA("Frame") then
+                local entryId = MODULE_CARD_DOC_MAP[d.Name]
+                if entryId then
+                    bindModuleCardRightClick(d, entryId)
+                end
+            end
+        end
     end
 
     function Menu.GetActiveSection()
@@ -7371,13 +7656,31 @@ UI.MainMenu = (function()
             UDim2.fromOffset(16, 216), UDim2.fromOffset(btnW, 52), "F7"
         )
 
-        -- Colonne gauche (4/4) : Force de saut (BÊTA) (Y: 657 -> 897)
+        -- Colonne gauche (4/4) : Force de saut (Y: 657 -> 979) — même structure
+        -- visuelle et ergonomique que la carte Vitesse de marche.
         local jumpCfg = Core.Config.JumpForce
-        local jumpCard = createCard(container, "JumpForceCard", UDim2.fromOffset(leftX, 657), UDim2.fromOffset(leftW, 240), C.SURFACE)
+        local detectedJumpPower = jumpCfg.Default
+        do
+            local lpInit = Core.Environment.LocalPlayer
+            local chInit = lpInit and lpInit.Character
+            local humInit = chInit and chInit:FindFirstChildOfClass("Humanoid")
+            if humInit then
+                local okDetect, jpInit, useJumpInit = pcall(function()
+                    return humInit.JumpPower, humInit.UseJumpPower
+                end)
+                if okDetect and type(jpInit) == "number" and jpInit > 0 and useJumpInit ~= false then
+                    detectedJumpPower = math.clamp(math.round(jpInit), jumpCfg.Min, jumpCfg.Max)
+                end
+            end
+        end
+        Core.StateStore.Set("jumpForceDefault", detectedJumpPower)
+        Core.StateStore.Set("jumpForceValue", detectedJumpPower)
+
+        local jumpCard = createCard(container, "JumpForceCard", UDim2.fromOffset(leftX, 657), UDim2.fromOffset(leftW, 322), C.SURFACE)
 
         local jumpTitle = Instance.new("TextLabel")
         jumpTitle.Position = UDim2.fromOffset(16, 12)
-        jumpTitle.Size = UDim2.fromOffset(140, 20)
+        jumpTitle.Size = UDim2.fromOffset(200, 20)
         jumpTitle.BackgroundTransparency = 1
         jumpTitle.Text = "FORCE DE SAUT"
         jumpTitle.TextColor3 = C.WHITE
@@ -7387,84 +7690,123 @@ UI.MainMenu = (function()
         jumpTitle.ZIndex = 7
         jumpTitle.Parent = jumpCard
 
-        local jumpBetaTag = Instance.new("TextLabel")
-        jumpBetaTag.Name = "JumpForceBetaTag"
-        jumpBetaTag.AnchorPoint = Vector2.new(1, 0)
-        jumpBetaTag.Position = UDim2.new(1, -16, 0, 10)
-        jumpBetaTag.Size = UDim2.fromOffset(48, 22)
-        jumpBetaTag.BackgroundColor3 = C.DARK
-        jumpBetaTag.BackgroundTransparency = 0.14
-        jumpBetaTag:SetAttribute("BaseBgTrans", 0.14)
-        jumpBetaTag.Text = "BÊTA"
-        jumpBetaTag.TextColor3 = C.ELECTRIC_VIOLET_SOFT
-        jumpBetaTag.Font = Enum.Font.Code
-        jumpBetaTag.TextSize = 11
-        jumpBetaTag.TextXAlignment = Enum.TextXAlignment.Center
-        jumpBetaTag.ZIndex = 8
-        jumpBetaTag.Parent = jumpCard
-        addCorner(jumpBetaTag, 4)
-        addStroke(jumpBetaTag, C.BORDER, 0.35, 1)
-
-        local jumpToggle = createToggleButton(
-            jumpCard,
-            "JumpForceToggle",
-            "FORCE DE SAUT : OFF",
-            UDim2.fromOffset(16, 40),
-            UDim2.fromOffset(leftW - 32, 40),
-            nil
-        )
-        jumpToggle.TextSize = 13
-
         local jumpValueLabel = Instance.new("TextLabel")
         jumpValueLabel.Name = "JumpForceValueLabel"
-        jumpValueLabel.Position = UDim2.fromOffset(16, 88)
-        jumpValueLabel.Size = UDim2.fromOffset(leftW - 32, 18)
+        jumpValueLabel.Position = UDim2.fromOffset(leftW - 156, 12)
+        jumpValueLabel.Size = UDim2.fromOffset(140, 20)
         jumpValueLabel.BackgroundTransparency = 1
-        jumpValueLabel.Text = "Valeur : " .. tostring(jumpCfg.Default)
+        jumpValueLabel.Text = "Valeur : " .. tostring(detectedJumpPower)
         jumpValueLabel.TextColor3 = C.ELECTRIC_VIOLET_SOFT
         jumpValueLabel.Font = Enum.Font.Code
-        jumpValueLabel.TextSize = 13
-        jumpValueLabel.TextXAlignment = Enum.TextXAlignment.Left
+        jumpValueLabel.TextSize = 15
+        jumpValueLabel.TextXAlignment = Enum.TextXAlignment.Right
         jumpValueLabel.ZIndex = 7
         jumpValueLabel.Parent = jumpCard
 
-        local jumpAlpha = math.clamp((jumpCfg.Default - jumpCfg.Min) / (jumpCfg.Max - jumpCfg.Min), 0, 1)
+        local jumpAlpha = math.clamp((detectedJumpPower - jumpCfg.Min) / (jumpCfg.Max - jumpCfg.Min), 0, 1)
         local jumpSlider, jumpSliderFill, jumpSliderKnob = createSlider(
             jumpCard,
             "JumpForceSlider",
-            UDim2.fromOffset(16, 112),
+            UDim2.fromOffset(16, 44),
             leftW - 32,
             jumpAlpha
         )
 
+        local jumpInputLabel = Instance.new("TextLabel")
+        jumpInputLabel.Position = UDim2.fromOffset(16, 66)
+        jumpInputLabel.Size = UDim2.fromOffset(leftW - 32, 18)
+        jumpInputLabel.BackgroundTransparency = 1
+        jumpInputLabel.Text = "VALEUR MANUELLE (50 — 500)"
+        jumpInputLabel.TextColor3 = C.MUTED_DIM
+        jumpInputLabel.Font = Enum.Font.GothamBold
+        jumpInputLabel.TextSize = 12
+        jumpInputLabel.TextXAlignment = Enum.TextXAlignment.Left
+        jumpInputLabel.ZIndex = 7
+        jumpInputLabel.Parent = jumpCard
+
         local jumpInput = createStyledTextBox(
             jumpCard,
             "JumpForceInput",
-            UDim2.fromOffset(16, 130),
-            UDim2.fromOffset(120, 32),
+            UDim2.fromOffset(16, 88),
+            UDim2.fromOffset(226, 34),
             "Entrer une valeur...",
-            tostring(jumpCfg.Default)
+            tostring(detectedJumpPower)
         )
-        jumpInput.TextSize = 13
+        jumpInput.TextSize = 14
 
         local jumpApplyButton, jumpApplyStroke = createButton(
             jumpCard,
             "JumpForceApply",
             "APPLIQUER",
-            UDim2.fromOffset(144, 130),
-            UDim2.fromOffset(88, 32),
+            UDim2.fromOffset(250, 88),
+            UDim2.fromOffset(142, 34),
             C.BUTTON,
             5
         )
-        jumpApplyButton.TextSize = 11
+        jumpApplyButton.TextSize = 12
         jumpApplyButton.Font = Enum.Font.GothamBold
         jumpApplyButton.TextColor3 = C.MUTED
 
+        local jumpDivider = Instance.new("Frame")
+        jumpDivider.Position = UDim2.fromOffset(16, 134)
+        jumpDivider.Size = UDim2.fromOffset(leftW - 32, 1)
+        jumpDivider.BackgroundColor3 = C.BORDER
+        jumpDivider.BorderSizePixel = 0
+        jumpDivider.ZIndex = 7
+        jumpDivider.Parent = jumpCard
+
+        local jumpPresetsLabel = Instance.new("TextLabel")
+        jumpPresetsLabel.Position = UDim2.fromOffset(16, 144)
+        jumpPresetsLabel.Size = UDim2.fromOffset(leftW - 32, 18)
+        jumpPresetsLabel.BackgroundTransparency = 1
+        jumpPresetsLabel.Text = "PRÉRÉGLAGES RAPIDES"
+        jumpPresetsLabel.TextColor3 = C.MUTED_DIM
+        jumpPresetsLabel.Font = Enum.Font.GothamBold
+        jumpPresetsLabel.TextSize = 12
+        jumpPresetsLabel.TextXAlignment = Enum.TextXAlignment.Left
+        jumpPresetsLabel.ZIndex = 7
+        jumpPresetsLabel.Parent = jumpCard
+
+        -- Préréglages : premier = « Par défaut » (valeur détectée au chargement),
+        -- suivants = valeurs supérieures dans les limites supportées (50 — 500).
+        local jumpPresetValues = { detectedJumpPower }
+        for _, presetVal in ipairs(jumpCfg.Presets) do
+            if presetVal > detectedJumpPower and presetVal <= jumpCfg.Max and #jumpPresetValues < 5 then
+                table.insert(jumpPresetValues, presetVal)
+            end
+        end
+        local jumpForcePresetButtons = {}
+        for index, presetValue in ipairs(jumpPresetValues) do
+            local isDefaultPreset = (index == 1)
+            local presetButton, presetStroke = createButton(
+                jumpCard,
+                isDefaultPreset and "JumpForcePresetDefault" or ("JumpForcePreset" .. tostring(presetValue)),
+                isDefaultPreset and jumpCfg.DefaultPresetLabel or tostring(presetValue),
+                UDim2.fromOffset(16 + (index - 1) * 77, 170),
+                UDim2.fromOffset(68, 36),
+                C.BUTTON,
+                5
+            )
+            if isDefaultPreset then
+                presetButton.Font = Enum.Font.GothamBold
+                presetButton.TextSize = 10
+            else
+                presetButton.Font = Enum.Font.Code
+                presetButton.TextSize = 14
+            end
+            table.insert(jumpForcePresetButtons, {
+                value = presetValue,
+                button = presetButton,
+                stroke = presetStroke,
+                isDefault = isDefaultPreset,
+            })
+        end
+
         local jumpHint = Instance.new("TextLabel")
-        jumpHint.Position = UDim2.fromOffset(16, 170)
-        jumpHint.Size = UDim2.fromOffset(leftW - 32, 56)
+        jumpHint.Position = UDim2.fromOffset(16, 214)
+        jumpHint.Size = UDim2.fromOffset(leftW - 32, 42)
         jumpHint.BackgroundTransparency = 1
-        jumpHint.Text = "Force de saut appliquée via Humanoid.JumpPower (bêta). La valeur d'origine est restaurée à l'arrêt. Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur."
+        jumpHint.Text = "Force de saut appliquée via Humanoid.JumpPower. La valeur d'origine est restaurée à l'arrêt. Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur."
         jumpHint.TextColor3 = C.MUTED_DIM
         jumpHint.Font = Enum.Font.Gotham
         jumpHint.TextSize = 12
@@ -7474,12 +7816,24 @@ UI.MainMenu = (function()
         jumpHint.ZIndex = 7
         jumpHint.Parent = jumpCard
 
+        local jumpToggle = createToggleButton(
+            jumpCard,
+            "JumpForceToggle",
+            "FORCE DE SAUT : OFF",
+            UDim2.fromOffset(16, 266),
+            UDim2.fromOffset(leftW - 32, 40),
+            nil
+        )
+        jumpToggle.TextSize = 13
+
         elements.jumpForceToggle = jumpToggle
         elements.jumpForceValueLabel = jumpValueLabel
         elements.jumpForceSlider = jumpSlider
         elements.jumpForceSliderFill = jumpSliderFill
         elements.jumpForceSliderKnob = jumpSliderKnob
         elements.jumpForceInput = jumpInput
+        elements.jumpForceApplyButton = jumpApplyButton
+        elements.jumpForcePresetButtons = jumpForcePresetButtons
 
         elements.fovValueLabel = fovValueLabel
         elements.fovSlider = fovSlider
@@ -7929,6 +8283,15 @@ UI.MainMenu = (function()
                 btn.Active = not locked
                 btn:SetAttribute("Disabled", locked)
                 if locked then
+                    -- Memorise l'apparence reelle avant grisage (une seule fois).
+                    if btn:GetAttribute("OrigBtnBaseColor") == nil then
+                        btn:SetAttribute("OrigBtnBaseColor", btn.BackgroundColor3)
+                        btn:SetAttribute("OrigBtnTextColor", btn.TextColor3)
+                        local st0 = btn:FindFirstChildOfClass("UIStroke")
+                        if st0 then btn:SetAttribute("OrigBtnStrokeColor", st0.Color) end
+                        local bar0 = btn:FindFirstChild("StatusIndicator")
+                        if bar0 then btn:SetAttribute("OrigBtnBarColor", bar0.BackgroundColor3) end
+                    end
                     btn:SetAttribute("IsHovered", false)
                     btn:SetAttribute("BaseColor", C.DISABLED_BG)
                     btn.BackgroundColor3 = C.DISABLED_BG
@@ -7944,6 +8307,26 @@ UI.MainMenu = (function()
                         setBaseStrokeTrans(st, 0.55)
                     end
                     applyHoverVisual(btn, btn:FindFirstChildOfClass("UIStroke"), nil, true)
+                else
+                    local origBase = btn:GetAttribute("OrigBtnBaseColor")
+                    local origText = btn:GetAttribute("OrigBtnTextColor")
+                    local origStroke = btn:GetAttribute("OrigBtnStrokeColor")
+                    local origBar = btn:GetAttribute("OrigBtnBarColor")
+                    local baseCol = typeof(origBase) == "Color3" and origBase or C.BUTTON
+                    btn:SetAttribute("BaseColor", baseCol)
+                    btn.BackgroundColor3 = baseCol
+                    btn.TextColor3 = typeof(origText) == "Color3" and origText or C.MUTED
+                    local st = btn:FindFirstChildOfClass("UIStroke")
+                    if st then
+                        st.Color = typeof(origStroke) == "Color3" and origStroke or C.BORDER
+                        st:SetAttribute("HoverPrevTrans", 0.26)
+                        setBaseStrokeTrans(st, 0.26)
+                    end
+                    local bar = btn:FindFirstChild("StatusIndicator")
+                    if bar then
+                        bar.BackgroundColor3 = typeof(origBar) == "Color3" and origBar or C.TOGGLE_OFF
+                    end
+                    applyHoverVisual(btn, st, { lift = 0.07 }, true)
                 end
             end
         end
@@ -8459,6 +8842,7 @@ UI.MainMenu = (function()
         )
         allOffButton.TextSize = 14
         allOffButton.TextColor3 = C.WHITE
+        allOffButton:SetAttribute("AllOffExempt", true)
         allOffStroke.Color = C.ELECTRIC_VIOLET
         allOffStroke:SetAttribute("HoverPrevTrans", 0.10)
         setBaseStrokeTrans(allOffStroke, 0.10)
@@ -8467,13 +8851,55 @@ UI.MainMenu = (function()
         persistNote.Position = UDim2.fromOffset(18, 158)
         persistNote.Size = UDim2.fromOffset(fullW - 36, 18)
         persistNote.BackgroundTransparency = 1
-        persistNote.Text = "Langue et thème sont mémorisés quand l'exécuteur autorise l'écriture de fichiers."
+        persistNote.Text = "Langue, thème et sons sont mémorisés quand l'exécuteur autorise l'écriture de fichiers."
         persistNote.TextColor3 = C.MUTED_DIM
         persistNote.Font = Enum.Font.Code
         persistNote.TextSize = 11
         persistNote.TextXAlignment = Enum.TextXAlignment.Left
         persistNote.ZIndex = 7
         persistNote.Parent = lockCard
+
+        -- Carte Sons de l'interface (ne coupe que les sons Purpurox, jamais le jeu)
+        local soundsCard = createCard(container, "SettingsSoundsCard", UDim2.fromOffset(24, 500), UDim2.fromOffset(fullW, 130), C.SURFACE)
+        local soundsTitle = Instance.new("TextLabel")
+        soundsTitle.Position = UDim2.fromOffset(18, 12)
+        soundsTitle.Size = UDim2.fromOffset(300, 20)
+        soundsTitle.BackgroundTransparency = 1
+        soundsTitle.Text = "Sons de l'interface"
+        soundsTitle.TextColor3 = C.WHITE
+        soundsTitle.Font = Enum.Font.GothamBold
+        soundsTitle.TextSize = 14
+        soundsTitle.TextXAlignment = Enum.TextXAlignment.Left
+        soundsTitle.ZIndex = 7
+        soundsTitle.Parent = soundsCard
+
+        local soundsSub = Instance.new("TextLabel")
+        soundsSub.Position = UDim2.fromOffset(18, 34)
+        soundsSub.Size = UDim2.fromOffset(fullW - 36, 34)
+        soundsSub.BackgroundTransparency = 1
+        soundsSub.Text = "Active ou coupe les sons du menu Purpurox (clics, survols, notifications). Les sons du jeu ne sont jamais modifiés."
+        soundsSub.TextColor3 = C.MUTED_DIM
+        soundsSub.Font = Enum.Font.Gotham
+        soundsSub.TextSize = 12
+        soundsSub.LineHeight = 1.24
+        soundsSub.TextWrapped = true
+        soundsSub.TextXAlignment = Enum.TextXAlignment.Left
+        soundsSub.ZIndex = 7
+        soundsSub.Parent = soundsCard
+
+        local soundsButton, soundsStroke = createButton(
+            soundsCard,
+            "SettingsSoundsButton",
+            "SONS DE L'INTERFACE : ON",
+            UDim2.fromOffset(18, 76),
+            UDim2.fromOffset(320, 40),
+            C.DEEP_VIOLET,
+            5
+        )
+        soundsButton.TextSize = 13
+        soundsStroke.Color = C.ELECTRIC_VIOLET
+        soundsStroke:SetAttribute("HoverPrevTrans", 0.10)
+        setBaseStrokeTrans(soundsStroke, 0.10)
 
         local function applyOptionVisual(button, stroke, selected)
             local baseCol = selected and C.DEEP_VIOLET or C.BUTTON
@@ -8486,6 +8912,13 @@ UI.MainMenu = (function()
             applyHoverVisual(button, stroke, { lift = 0.07 }, true)
         end
 
+        local function soundsEnabled()
+            if not Core.Preferences then return true end
+            local ok, value = pcall(function() return Core.Preferences.Get("sounds") end)
+            if not ok then return true end
+            return not (value == false or value == "false")
+        end
+
         local function syncSettingsVisuals()
             local lang = Core.Localization.GetLanguage()
             local theme = Core.Theme.Get()
@@ -8494,6 +8927,16 @@ UI.MainMenu = (function()
             applyOptionVisual(langEnButton, langEnStroke, lang == "en")
             applyOptionVisual(themeDarkButton, themeDarkStroke, theme == "dark")
             applyOptionVisual(themeLightButton, themeLightStroke, theme == "light")
+
+            local soundOn = soundsEnabled()
+            soundsButton.Text = L(soundOn and "SONS DE L'INTERFACE : ON" or "SONS DE L'INTERFACE : OFF")
+            soundsButton:SetAttribute("BaseColor", soundOn and C.DEEP_VIOLET or C.BUTTON)
+            soundsButton.TextColor3 = soundOn and C.WHITE or C.MUTED
+            soundsStroke.Color = soundOn and C.ELECTRIC_VIOLET or C.BORDER
+            local stTr = soundOn and 0.10 or 0.28
+            soundsStroke:SetAttribute("HoverPrevTrans", stTr)
+            setBaseStrokeTrans(soundsStroke, stTr)
+            applyHoverVisual(soundsButton, soundsStroke, { lift = 0.07 }, true)
 
             allOffButton.Text = locked and L("RÉACTIVER LES MODULES") or L("TOUT DÉSACTIVER")
             allOffStatusLabel.Text = locked and L("ACTIF · modules bloqués") or L("INACTIF")
@@ -8508,20 +8951,33 @@ UI.MainMenu = (function()
         syncSettingsVisuals()
 
         Core.Diagnostics.SafeConnect(maid, langFrButton.MouseButton1Click, "UI.MainMenu", "SettingsLangFr", function()
+            if Core.AllOff.IsActive() then return end
             Core.Localization.SetLanguage("fr")
             syncSettingsVisuals()
         end)
         Core.Diagnostics.SafeConnect(maid, langEnButton.MouseButton1Click, "UI.MainMenu", "SettingsLangEn", function()
+            if Core.AllOff.IsActive() then return end
             Core.Localization.SetLanguage("en")
             syncSettingsVisuals()
         end)
         Core.Diagnostics.SafeConnect(maid, themeDarkButton.MouseButton1Click, "UI.MainMenu", "SettingsThemeDark", function()
+            if Core.AllOff.IsActive() then return end
             Core.Theme.Apply("dark")
             syncSettingsVisuals()
         end)
         Core.Diagnostics.SafeConnect(maid, themeLightButton.MouseButton1Click, "UI.MainMenu", "SettingsThemeLight", function()
+            if Core.AllOff.IsActive() then return end
             Core.Theme.Apply("light")
             syncSettingsVisuals()
+        end)
+        Core.Diagnostics.SafeConnect(maid, soundsButton.MouseButton1Click, "UI.MainMenu", "SettingsSounds", function()
+            if Core.AllOff.IsActive() then return end
+            local nextOn = not soundsEnabled()
+            if Core.Preferences then Core.Preferences.Set("sounds", nextOn) end
+            syncSettingsVisuals()
+            if nextOn then
+                UI.Feedback.PlayCyberSound("uiClick", 0.16)
+            end
         end)
         Core.Diagnostics.SafeConnect(maid, allOffButton.MouseButton1Click, "UI.MainMenu", "SettingsAllOff", function()
             Core.AllOff.Toggle()
@@ -8532,6 +8988,7 @@ UI.MainMenu = (function()
         elements.settingsLangEnButton = langEnButton
         elements.settingsThemeDarkButton = themeDarkButton
         elements.settingsThemeLightButton = themeLightButton
+        elements.settingsSoundsButton = soundsButton
         elements.settingsAllOffButton = allOffButton
         elements.settingsAllOffStatusLabel = allOffStatusLabel
         elements.settingsSyncVisuals = syncSettingsVisuals
@@ -8568,7 +9025,7 @@ UI.MainMenu = (function()
 
             local title = Instance.new("TextLabel")
             title.Position = UDim2.fromOffset(18, 10)
-            title.Size = UDim2.fromOffset(330, 20)
+            title.Size = UDim2.fromOffset(318, 20)
             title.BackgroundTransparency = 1
             title.Text = tr("DOCUMENTATION DES COMMANDES")
             title.TextColor3 = C.WHITE
@@ -8590,6 +9047,30 @@ UI.MainMenu = (function()
             docsCountLabel.TextXAlignment = Enum.TextXAlignment.Left
             docsCountLabel.ZIndex = 7
             docsCountLabel.Parent = header
+
+            -- Bouton de retour vers la section d'origine (visible uniquement
+            -- quand la Documentation a ete ouverte par clic droit sur un module).
+            local backButton, backStroke = createButton(
+                header,
+                "DocsBackButton",
+                "← " .. tr("Retour"),
+                UDim2.fromOffset(338, 14),
+                UDim2.fromOffset(100, 30),
+                C.BUTTON,
+                5
+            )
+            backButton.TextSize = 11
+            backButton.Visible = (docReturnSection ~= nil)
+            backButton:SetAttribute("AllOffExempt", true)
+            Core.Diagnostics.SafeConnect(maid, backButton.MouseButton1Click, "UI.MainMenu", "DocsBack", function()
+                if Core.AllOff and Core.AllOff.IsActive() then return end
+                local target = docReturnSection
+                docReturnSection = nil
+                if target then
+                    Menu.SelectSection(target)
+                end
+                rebuild()
+            end)
 
             local searchInput = createStyledTextBox(
                 header,
@@ -8876,12 +9357,58 @@ UI.MainMenu = (function()
                 "UI.MainMenu",
                 "CommandsFilter",
                 function()
+                    if Core.AllOff and Core.AllOff.IsActive() then
+                        searchInput.Text = searchText
+                        return
+                    end
                     searchText = searchInput.Text or ""
                     applyFilter()
                 end
             )
 
             applyFilter()
+
+            -- Contrôleur expose a Menu.OpenDocumentation : ouvre la fiche cible,
+            -- efface le filtre, fait défiler jusqu'à elle et la met en évidence.
+            local function focusDocEntry(entryId)
+                if not scroll.Parent then return end
+                local cardFrame = scroll:FindFirstChild("Doc_" .. tostring(entryId), true)
+                if not cardFrame then return end
+                local absY = cardFrame.AbsolutePosition.Y - scroll.AbsolutePosition.Y + scroll.CanvasPosition.Y
+                local targetY = math.max(0, absY - 14)
+                local maxY = math.max(0, scroll.CanvasSize.Y - scroll.AbsoluteSize.Y)
+                scroll.CanvasPosition = Vector2.new(0, math.min(targetY, maxY))
+                local st = cardFrame:FindFirstChildOfClass("UIStroke")
+                if st then
+                    st.Color = C.ELECTRIC_VIOLET
+                    st.Transparency = 0.04
+                    task.delay(1.2, function()
+                        if st.Parent then
+                            local Cnow = Core.Config.UI.Colors
+                            st.Color = Cnow.BORDER
+                            st.Transparency = 0.25
+                        end
+                    end)
+                end
+            end
+
+            docsController = {
+                scroll = scroll,
+                searchInput = searchInput,
+                openEntry = function(entryId)
+                    lastDocEntryId = entryId
+                    if searchInput.Parent and searchInput.Text ~= "" then
+                        searchInput.Text = ""
+                    end
+                    -- Laisse le temps a AutomaticSize de calculer la position reelle.
+                    task.delay(0.06, function()
+                        focusDocEntry(entryId)
+                        task.delay(0.08, function()
+                            focusDocEntry(entryId)
+                        end)
+                    end)
+                end,
+            }
         end
 
         rebuild()
@@ -10759,11 +11286,20 @@ UI.MainMenu = (function()
         navHeader.ZIndex = 7
         navHeader.Parent = sidebar
 
-        navContainer = Instance.new("Frame")
+        navContainer = Instance.new("ScrollingFrame")
         navContainer.Name = "NavContainer"
-        navContainer.Position = UDim2.fromOffset(14, 48)
-        navContainer.Size = UDim2.fromOffset(cfg.SidebarWidth - 28, 516)
+        navContainer.Position = UDim2.fromOffset(14, 46)
+        navContainer.Size = UDim2.new(1, -28, 1, -146)
         navContainer.BackgroundTransparency = 1
+        navContainer.BorderSizePixel = 0
+        navContainer.ClipsDescendants = true
+        navContainer.CanvasSize = UDim2.new(0, 0, 0, 0)
+        navContainer.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        navContainer.ScrollingDirection = Enum.ScrollingDirection.Y
+        navContainer.ScrollingEnabled = true
+        navContainer.ScrollBarThickness = 4
+        navContainer.ScrollBarImageColor3 = C.ELECTRIC_VIOLET
+        navContainer.ScrollBarImageTransparency = 0.35
         navContainer.ZIndex = 7
         navContainer.Parent = sidebar
 
@@ -10771,6 +11307,15 @@ UI.MainMenu = (function()
         navLayout.Padding = UDim.new(0, 10)
         navLayout.SortOrder = Enum.SortOrder.LayoutOrder
         navLayout.Parent = navContainer
+        Core.Diagnostics.SafeConnect(
+            maid,
+            navLayout:GetPropertyChangedSignal("AbsoluteContentSize"),
+            "UI.MainMenu",
+            "NavCanvasSync",
+            function()
+                navContainer.CanvasSize = UDim2.new(0, 0, 0, navLayout.AbsoluteContentSize.Y)
+            end
+        )
 
         -- Barre latérale : section Paramètres épinglée en bas (hors navContainer)
         local footerDivider = Instance.new("Frame")
@@ -10926,6 +11471,8 @@ UI.MainMenu = (function()
         maid:GiveTask(Core.EventBus.On("AllOff:Changed", "UI.MainMenu", function(active)
             Menu.SetAllOffLock(active)
         end), "BusAllOffChanged")
+
+        Menu.BindModuleDocCards()
 
         Menu.SelectSection("general")
 
@@ -12054,13 +12601,13 @@ UI.MainMenu = (function()
 
             if elements.playerCountLabel then
                 if hasFilter then
-                    elements.playerCountLabel.Text = Core.Localization.T("{count} / {total} AFFICHÉ(S) · RECHERCHE ACTIVE", {
+                    elements.playerCountLabel.Text = Core.Localization.T("{count} / {total} joueurs", {
                         count = visibleCount,
                         total = totalCount,
                     })
                 else
                     elements.playerCountLabel.Text = Core.Localization.T(
-                        totalCount > 1 and "{count} JOUEURS ACTIFS · APERÇU POV EN DIRECT" or "{count} JOUEUR ACTIF · APERÇU POV EN DIRECT",
+                        totalCount > 1 and "{count} joueurs" or "{count} joueur",
                         { count = totalCount }
                     )
                 end
@@ -18252,11 +18799,15 @@ Modules.Fling = (function()
     -- ne doit pas re-sauvegarder des valeurs DEJA modifiees, sinon le groupe
     -- d'origine est perdu et la restauration definitive devient impossible.
     local savedCollisionState = {}
+    -- Etat d'ancrage sauvegarde AVANT l'ancrage (meme regle d'idempotence :
+    -- ne jamais re-sauvegarder des valeurs deja modifiees).
+    local savedAnchoredState = {}
     -- Etat partage avec le fil de securite (epinglage du corps local).
     local pinCharacter = nil
     local pinRoot = nil
     local pinCFrame = nil
     local pinSpin = nil
+    local pinOriginPos = nil
 
     -- ==================================================================
     -- FLING RECONSTRUIT (3.15.0) — la CIBLE part, jamais le joueur local.
@@ -18307,6 +18858,15 @@ Modules.Fling = (function()
     local FLING_PIN_MAX_SPEED = 400     -- vitesse lineaire locale anormale -> annulee
     local FLING_STABILIZE_TIME = 1.25   -- maintien a l'origine apres arret (s)
     local FLING_STABLE_FRAMES = 6       -- frames stables avant de relacher
+    -- Orbite de frappe (principe des scripts de fling publics : le corps local
+    -- tourne tres vite au contact de la cible ; ici il est ANCRE et borne
+    -- autour de sa position d'origine pour ne JAMAIS sortir de la carte).
+    local FLING_ORBIT_RADIUS = 3.2      -- rayon d'orbite autour de la cible (studs)
+    local FLING_ORBIT_STEP = 2.4        -- avance angulaire par frame (rad)
+    local FLING_LOCAL_MAX_RADIUS = 36   -- eloignement horizontal max du joueur local (studs)
+    local FLING_LOCAL_MAX_DROP = 12     -- descente max sous l'origine (studs)
+    local FLING_LOCAL_MAX_RISE = 24     -- montee max au-dessus de l'origine (studs)
+    local FLING_RANGE_MARGIN = 4        -- marge de securite pour considerer la cible atteignable
 
     -- Poses de frappe : decalages autour de la cible (toujours en
     -- chevauchement), orientation alternee, axe de rotation et direction
@@ -18338,6 +18898,58 @@ Modules.Fling = (function()
             end
         end
         table.clear(savedCollisionState)
+    end
+
+    -- Restaure exactement l'ancrage d'origine des parties locales. Idempotent.
+    local function restoreAnchoredState()
+        for _, e in ipairs(savedAnchoredState) do
+            if e.part then
+                if e.part.Parent then
+                    pcall(function() e.part.Anchored = e.anchored end)
+                end
+                pcall(function() e.part:SetAttribute("PC_FlingSavedAnchored", nil) end)
+            end
+        end
+        table.clear(savedAnchoredState)
+    end
+
+    -- Ancrage du corps local pendant toute la frappe : une piece ancree ne
+    -- peut recevoir AUCUNE impulsion physique. Le joueur local reste donc
+    -- maitrise (positions CFrame bornees), jamais projete hors de la carte.
+    local function applyLocalAnchor(character)
+        if #savedAnchoredState > 0 then
+            ctx.Diag.Warn("Fling", "ANCHOR_ALREADY_APPLIED",
+                "[FLING] ancrage local deja applique -> aucune nouvelle sauvegarde")
+            return
+        end
+        if not character or not character.Parent then return end
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                table.insert(savedAnchoredState, { part = part, anchored = part.Anchored })
+                pcall(function() part:SetAttribute("PC_FlingSavedAnchored", part.Anchored) end)
+                pcall(function() part.Anchored = true end)
+            end
+        end
+        ctx.Diag.Info("Fling", "LOCAL_ANCHORED",
+            "[FLING] corps local ancré pendant la séquence (aucune projection possible)")
+    end
+
+    -- Borne une pose de frappe dans une zone sure autour de l'origine : le
+    -- joueur local ne peut ni s'eloigner au-dela de FLING_LOCAL_MAX_RADIUS,
+    -- ni chuter/monter au-dela des limites verticales.
+    local function clampPoseToOrigin(poseCf, originPos)
+        if not poseCf or not originPos then return poseCf end
+        local p = poseCf.Position
+        local dx, dz = p.X - originPos.X, p.Z - originPos.Z
+        local flatMag = math.sqrt(dx * dx + dz * dz)
+        if flatMag > FLING_LOCAL_MAX_RADIUS and flatMag > 0 then
+            local scale = FLING_LOCAL_MAX_RADIUS / flatMag
+            dx *= scale
+            dz *= scale
+        end
+        local dy = math.clamp(p.Y - originPos.Y, -FLING_LOCAL_MAX_DROP, FLING_LOCAL_MAX_RISE)
+        local delta = Vector3.new(originPos.X + dx - p.X, originPos.Y + dy - p.Y, originPos.Z + dz - p.Z)
+        return poseCf + delta
     end
 
     local function zeroCharacterMotion(character)
@@ -18382,6 +18994,7 @@ Modules.Fling = (function()
     -- vitesse lineaire sur soi) qui transmet l'energie a la cible.
     local function strikeLocalBody(character, root, cf, spinVec)
         if not root or not root.Parent or not cf then return false end
+        pcall(function() root.Anchored = true end)
         zeroLinearMotion(character, root)
         applyCharacterCFrame(character, root, cf)
         zeroLinearMotion(character, root)
@@ -18404,7 +19017,7 @@ Modules.Fling = (function()
     end
 
     local function stopPinWatchdog()
-        pinCharacter, pinRoot, pinCFrame, pinSpin = nil, nil, nil, nil
+        pinCharacter, pinRoot, pinCFrame, pinSpin, pinOriginPos = nil, nil, nil, nil, nil
         if pinThread then
             local running = coroutine.running()
             if pinThread ~= running then
@@ -18429,7 +19042,8 @@ Modules.Fling = (function()
             return
         end
 
-        pinCharacter, pinRoot, pinCFrame, pinSpin = nil, nil, nil, nil
+        pinCharacter, pinRoot, pinCFrame, pinSpin, pinOriginPos = nil, nil, nil, nil, nil
+        restoreAnchoredState()
         zeroCharacterMotion(character)
         applyCharacterCFrame(character, root, originCf)
         zeroCharacterMotion(character)
@@ -18610,6 +19224,7 @@ Modules.Fling = (function()
                 local r = pinRoot
                 local cf = pinCFrame
                 local spinVec = pinSpin
+                local originPos = pinOriginPos
                 if ch and r and cf and ch.Parent and r.Parent then
                     local lp = ctx and ctx.Env.LocalPlayer
                     if lp and lp.Character == ch then
@@ -18618,8 +19233,20 @@ Modules.Fling = (function()
                         if okPos then
                             local drift = (pos - cf.Position).Magnitude
                             local spd = readPartSpeed(r)
-                            if drift > FLING_PIN_MAX_DRIFT or spd > FLING_PIN_MAX_SPEED
+                            local outOfBounds = false
+                            if originPos then
+                                local dx, dz = pos.X - originPos.X, pos.Z - originPos.Z
+                                local flat = math.sqrt(dx * dx + dz * dz)
+                                if flat > (FLING_LOCAL_MAX_RADIUS + 2)
+                                    or pos.Y < (originPos.Y - FLING_LOCAL_MAX_DROP - 4)
+                                    or pos.Y > (originPos.Y + FLING_LOCAL_MAX_RISE + 8) then
+                                    outOfBounds = true
+                                end
+                            end
+                            if outOfBounds
+                                or drift > FLING_PIN_MAX_DRIFT or spd > FLING_PIN_MAX_SPEED
                                 or pos.Y < cf.Position.Y - FLING_PIN_MAX_DRIFT then
+                                pcall(function() r.Anchored = true end)
                                 zeroLinearMotion(ch, r)
                                 applyCharacterCFrame(ch, r, cf)
                                 zeroLinearMotion(ch, r)
@@ -18664,15 +19291,22 @@ Modules.Fling = (function()
         local ch0 = lp0 and lp0.Character
         if ch0 then
             for _, part in ipairs(ch0:GetDescendants()) do
-                if part:IsA("BasePart") and part:GetAttribute("PC_FlingSavedGroup") ~= nil then
-                    pcall(function() part.CollisionGroup = part:GetAttribute("PC_FlingSavedGroup") end)
-                    pcall(function() part.CanCollide = part:GetAttribute("PC_FlingSavedCanCollide") end)
-                    pcall(function() part:SetAttribute("PC_FlingSavedCanCollide", nil) end)
-                    pcall(function() part:SetAttribute("PC_FlingSavedGroup", nil) end)
+                if part:IsA("BasePart") then
+                    if part:GetAttribute("PC_FlingSavedGroup") ~= nil then
+                        pcall(function() part.CollisionGroup = part:GetAttribute("PC_FlingSavedGroup") end)
+                        pcall(function() part.CanCollide = part:GetAttribute("PC_FlingSavedCanCollide") end)
+                        pcall(function() part:SetAttribute("PC_FlingSavedCanCollide", nil) end)
+                        pcall(function() part:SetAttribute("PC_FlingSavedGroup", nil) end)
+                    end
+                    if part:GetAttribute("PC_FlingSavedAnchored") ~= nil then
+                        pcall(function() part.Anchored = part:GetAttribute("PC_FlingSavedAnchored") end)
+                        pcall(function() part:SetAttribute("PC_FlingSavedAnchored", nil) end)
+                    end
                 end
             end
         end
         restoreCollisionState()
+        restoreAnchoredState()
 
         local originToRestore = savedOriginCFrame
         local originChar = savedOriginCharacter
@@ -18757,6 +19391,28 @@ Modules.Fling = (function()
             end
         end
 
+        -- Portée : si la cible est hors de la zone accessible SANS que le
+        -- joueur local quitte sa zone sure, on échoue proprement (aucune
+        -- téléportation hors carte, aucun état modifié).
+        do
+            local originPosNow = root.CFrame.Position
+            local okTp, targetPosNow = pcall(function() return targetRoot.Position end)
+            if okTp and targetPosNow then
+                local dx = targetPosNow.X - originPosNow.X
+                local dz = targetPosNow.Z - originPosNow.Z
+                local flatDist = math.sqrt(dx * dx + dz * dz)
+                local dy = math.abs(targetPosNow.Y - originPosNow.Y)
+                if flatDist > (FLING_LOCAL_MAX_RADIUS - FLING_RANGE_MARGIN)
+                    or dy > (FLING_LOCAL_MAX_RISE + FLING_LOCAL_MAX_DROP) then
+                    ctx.Diag.Warn("Fling", "TARGET_OUT_OF_RANGE", string.format(
+                        "[FLING] cible hors de portée sûre (%.1f studs) -> arrêt propre, joueur local non déplacé",
+                        flatDist))
+                    ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
+                    return
+                end
+            end
+        end
+
         -- Verdict PhysicsDiagnostics : informatif, ne bloque jamais la tentative.
         local physDiag = ctx.GetModule and ctx.GetModule("PhysicsDiagnostics")
         if physDiag and physDiag.EvaluateTargetAction then
@@ -18788,6 +19444,9 @@ Modules.Fling = (function()
             humanoid.PlatformStand = true
             humanoid.AutoRotate = false
         end
+        -- Ancrage AVANT le bypass collision : le corps local ne peut plus
+        -- recevoir aucune impulsion, même au contact d'une cible lancée.
+        applyLocalAnchor(character)
         applyLocalCollisionBypass(character, targetRoot)
 
         if restoreThread then
@@ -18837,6 +19496,7 @@ Modules.Fling = (function()
             local candidateFrames = 0
             local directWritesEnabled = true
             local charReplaced = false
+            local orbitPhase = 0
             local originPos = (savedOriginCFrame and savedOriginCFrame.Position) or root.Position
 
             -- Boucle protegee : meme en cas d'erreur interne, le nettoyage
@@ -18950,10 +19610,42 @@ Modules.Fling = (function()
                     end
                     local aimPos = targetPos + lead
 
+                    -- Si la cible s'eloigne au-dela de la zone sure autour de
+                    -- l'origine, on ne la poursuit PAS : arrêt propre et retour.
+                    do
+                        local dxo, dzo = targetPos.X - originPos.X, targetPos.Z - originPos.Z
+                        local flatDist = math.sqrt(dxo * dxo + dzo * dzo)
+                        if flatDist > (FLING_LOCAL_MAX_RADIUS - 2) then
+                            ctx.Diag.Warn("Fling", "TARGET_OUT_OF_RANGE", string.format(
+                                "[FLING] cible sortie de la zone sûre (%.1f studs) -> arrêt sans suivre hors carte",
+                                flatDist))
+                            break
+                        end
+                    end
+
                     poseIndex += 1
                     local pose = FLING_POSES[((poseIndex - 1) % #FLING_POSES) + 1]
-                    local poseCf = CFrame.new(aimPos + pose.off)
-                        * CFrame.Angles(math.rad(pose.tiltX), math.rad(pose.tiltY), math.rad(pose.tiltZ))
+                    -- Orbite rapide autour de la cible (principe du fling par
+                    -- rotation/contact) : positions bornées autour de l'origine.
+                    orbitPhase += FLING_ORBIT_STEP
+                    local orbitOffset = Vector3.new(
+                        math.cos(orbitPhase) * FLING_ORBIT_RADIUS,
+                        1.2 + math.sin(orbitPhase * 1.7) * 1.2,
+                        math.sin(orbitPhase) * FLING_ORBIT_RADIUS
+                    )
+                    local orbitPos = aimPos + orbitOffset
+                    local lookTarget = aimPos + Vector3.new(0, 0.6, 0)
+                    local dirVec = lookTarget - orbitPos
+                    local baseCf
+                    if dirVec.Magnitude > 0.01 then
+                        baseCf = CFrame.lookAt(orbitPos, lookTarget)
+                    else
+                        baseCf = CFrame.new(orbitPos)
+                    end
+                    local poseCf = clampPoseToOrigin(
+                        baseCf * CFrame.Angles(math.rad(pose.tiltX), math.rad(pose.tiltY), math.rad(pose.tiltZ)),
+                        originPos
+                    )
                     local spinVec = pose.axis.Unit * FLING_MAX_SPIN
 
                     -- Publication de la pose pour le fil de securite, puis
@@ -18963,6 +19655,7 @@ Modules.Fling = (function()
                     pinRoot = rootNow
                     pinCFrame = poseCf
                     pinSpin = spinVec
+                    pinOriginPos = originPos
                     strikeLocalBody(characterNow, rootNow, poseCf, spinVec)
                     contactCount += 1
 
@@ -19005,6 +19698,7 @@ Modules.Fling = (function()
 
             stopPinWatchdog()
             restoreCollisionState()
+            restoreAnchoredState()
 
             local originToRestore = savedOriginCFrame
             local originChar = savedOriginCharacter
@@ -19119,8 +19813,11 @@ Modules.Fling = (function()
             pinThreadActive = pinThread ~= nil,
             hasSavedOrigin = savedOriginCFrame ~= nil,
             collisionModified = #savedCollisionState > 0,
+            localAnchored = #savedAnchoredState > 0,
             contacts = contactCount,
             pinCorrections = pinCorrectionCount,
+            orbitRadius = FLING_ORBIT_RADIUS,
+            localMaxRadius = FLING_LOCAL_MAX_RADIUS,
         }
     end
 
@@ -25487,9 +26184,30 @@ Modules.JumpForce = (function()
         return character:FindFirstChildOfClass("Humanoid")
     end
 
+    local function detectDefaultJumpPower()
+        local cfg = ctx.Config.JumpForce
+        local hum = getHumanoid()
+        if hum then
+            local ok, jp, useJump = pcall(function()
+                return hum.JumpPower, hum.UseJumpPower
+            end)
+            if ok and type(jp) == "number" and jp > 0 and useJump ~= false then
+                return math.clamp(math.round(jp), cfg.Min, cfg.Max)
+            end
+        end
+        local stored = ctx.State.Get("jumpForceDefault")
+        if type(stored) == "number" then
+            return math.clamp(math.round(stored), cfg.Min, cfg.Max)
+        end
+        return cfg.Default
+    end
+
     local function desiredValue()
         local raw = ctx.State.Get("jumpForceValue")
-        if type(raw) ~= "number" then raw = ctx.Config.JumpForce.Default end
+        if type(raw) ~= "number" then
+            raw = ctx.State.Get("jumpForceDefault")
+            if type(raw) ~= "number" then raw = ctx.Config.JumpForce.Default end
+        end
         return math.clamp(math.round(raw), ctx.Config.JumpForce.Min, ctx.Config.JumpForce.Max)
     end
 
@@ -25497,6 +26215,7 @@ Modules.JumpForce = (function()
         if not ctx then return end
         local el = UI.MainMenu.GetElements()
         local cfg = ctx.Config.JumpForce
+        local C = ctx.Config.UI.Colors
         local value = desiredValue()
         local alpha = math.clamp((value - cfg.Min) / (cfg.Max - cfg.Min), 0, 1)
         if el.jumpForceValueLabel then
@@ -25510,6 +26229,27 @@ Modules.JumpForce = (function()
         end
         if el.jumpForceInput and not el.jumpForceInput:IsFocused() then
             el.jumpForceInput.Text = tostring(value)
+        end
+        -- Surbrillance du préréglage actif (sauf pendant le verrou global).
+        local locked = Core.AllOff and Core.AllOff.IsActive()
+        if type(el.jumpForcePresetButtons) == "table" then
+            for _, item in ipairs(el.jumpForcePresetButtons) do
+                local btn = item.button
+                if btn and btn.Parent and not locked then
+                    local active = (item.value == value)
+                    local baseCol = active and C.DEEP_VIOLET or C.BUTTON
+                    btn:SetAttribute("BaseColor", baseCol)
+                    btn.TextColor3 = active and C.WHITE or C.MUTED
+                    local st = item.stroke or btn:FindFirstChildOfClass("UIStroke")
+                    if st then
+                        st.Color = active and C.ELECTRIC_VIOLET or C.BORDER
+                        local trans = active and 0.10 or 0.28
+                        st:SetAttribute("HoverPrevTrans", trans)
+                        UI.MainMenu.SetStrokeBaseTransparency(st, trans)
+                    end
+                    UI.MainMenu.ApplyHoverVisual(btn, st, { lift = 0.07 }, true)
+                end
+            end
         end
     end
 
@@ -25650,7 +26390,11 @@ Modules.JumpForce = (function()
         ctx = context
         boundRuntimeId = Core.Runtime.GetCurrentId()
         ctx.State.Set("jumpForceEnabled", false)
-        ctx.State.Set("jumpForceValue", ctx.Config.JumpForce.Default)
+        local detectedDefault = detectDefaultJumpPower()
+        ctx.State.Set("jumpForceDefault", detectedDefault)
+        if type(ctx.State.Get("jumpForceValue")) ~= "number" then
+            ctx.State.Set("jumpForceValue", detectedDefault)
+        end
         local el = UI.MainMenu.GetElements()
         local UIS = ctx.Services.UserInputService
         local RunService = ctx.Services.RunService
@@ -25677,9 +26421,32 @@ Modules.JumpForce = (function()
                 if enterPressed then applyFromInput() end
             end)
         end
-        local applyBtn = el.jumpForceInput and el.jumpForceInput.Parent and el.jumpForceInput.Parent:FindFirstChild("JumpForceApply")
+        local applyBtn = el.jumpForceApplyButton
+            or (el.jumpForceInput and el.jumpForceInput.Parent and el.jumpForceInput.Parent:FindFirstChild("JumpForceApply"))
         if applyBtn then
-            ctx.Diag.SafeConnect(ctx.Maid, applyBtn.MouseButton1Click, "JumpForce", "ApplyClick", applyFromInput)
+            ctx.Diag.SafeConnect(ctx.Maid, applyBtn.MouseButton1Click, "JumpForce", "ApplyClick", function()
+                if Core.AllOff and Core.AllOff.IsActive() then return end
+                applyFromInput()
+            end)
+        end
+
+        -- Préréglages : « Par défaut » (valeur détectée) puis valeurs supérieures.
+        if type(el.jumpForcePresetButtons) == "table" then
+            for _, item in ipairs(el.jumpForcePresetButtons) do
+                local presetBtn = item.button
+                if presetBtn then
+                    ctx.Diag.SafeConnect(
+                        ctx.Maid,
+                        presetBtn.MouseButton1Click,
+                        "JumpForce",
+                        "PresetClick_" .. tostring(item.value) .. "_" .. tostring(item.isDefault and "D" or "V"),
+                        function()
+                            if Core.AllOff and Core.AllOff.IsActive() then return end
+                            Mod.SetValue(item.value)
+                        end
+                    )
+                end
+            end
         end
 
         local function beginDrag(input)
@@ -25766,7 +26533,6 @@ Modules.JumpForce = (function()
     function Mod.GetStatus()
         local hum = getHumanoid()
         return {
-            beta = true,
             enabled = ctx and ctx.State.Get("jumpForceEnabled") == true or false,
             value = ctx and desiredValue() or 0,
             jumpPower = hum and hum.JumpPower or nil,
