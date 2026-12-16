@@ -1,7 +1,7 @@
-# NEXUM — Architecture & guide d'extension
+# Purpurox — Architecture & guide d'extension
 
-Monofichier autonome (`src/NEXUM.lua`, ~32k lignes). Aucun `require` externe :
-le script doit se charger seul dans un executor. La modularité est donc
+Monofichier autonome (`src/Purpurox.lua`, ~32k lignes). Aucun `require` externe :
+le script doit se charger seul dans un executor. Les anciens identifiants NEXUM restent reconnus uniquement pour la migration et le nettoyage des instances précédentes. La modularité est donc
 **interne** : namespaces + registres, pas de fichiers séparés.
 
 ## Cartographie actuelle (audit Phase 1)
@@ -92,7 +92,7 @@ direct aux internes d'un autre module — passer par
    helpers `createCard`/`createButton` existants.
 5. **(Optionnel) Événements** : `ctx.Bus.On("MonEvt", "MonModule", fn)` ;
    déconnexion par le `Maid` ou `ctx.Bus.UnsubscribeModule("MonModule")`.
-6. **Vérifier** : `luau-compile src/NEXUM.lua` + inventaire (modules/sections/F1–F8)
+6. **Vérifier** : `luau-compile src/Purpurox.lua` + inventaire (modules/sections/F1–F8)
    + banc `tools/test-refonte.sh`. Bump `Version` **et** `BuildSignature`
    ensemble, entrée CHANGELOG en tête du fichier.
 

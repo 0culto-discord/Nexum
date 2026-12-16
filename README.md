@@ -1,16 +1,16 @@
 <div align="center">
 
-# NEXUM
+# Purpurox
 
 **A modular, single-file LuaU project for Roblox**
 
 <img src="https://img.shields.io/badge/LANGUAGE-LUAU-8B5CF6?style=flat-square&logo=lua&logoColor=white" alt="LuaU">
 <img src="https://img.shields.io/badge/VERSION-3.15.0-5141A8?style=flat-square" alt="Version 3.15.0">
-<img src="https://img.shields.io/badge/BUILD-NEXUM_3_15_0_SURVEILLANCE_V34-5141A8?style=flat-square" alt="Build NEXUM 3.15.0">
+<img src="https://img.shields.io/badge/BUILD-PURPUROX_3_15_0_SURVEILLANCE_V35-5141A8?style=flat-square" alt="Build Purpurox 3.15.0">
 
 </div>
 
-NEXUM is a single-file LuaU application organized around a central runtime, a UI layer and 23 registered modules. This README documents the source structure and declared behavior; it does not certify that every feature works in every Roblox experience or execution environment.
+Purpurox is a single-file LuaU application organized around a central runtime, a UI layer and 23 registered modules. This README documents the source structure and declared behavior; it does not certify that every feature works in every Roblox experience or execution environment. The current runtime identity is Purpurox. Previous NEXUM and PlayerControl runtime identifiers are still recognized for upgrade cleanup, and `NEXUMApp` remains as a compatibility alias for `PurpuroxApp`.
 
 ## Contents / Sommaire
 
@@ -39,23 +39,23 @@ NEXUM is a single-file LuaU application organized around a central runtime, a UI
 
 ## Overview
 
-NEXUM is a single-file LuaU application. Its entry point is `src/NEXUM.lua`. The source separates responsibilities into Core services, UI components and registered feature modules.
+Purpurox is a single-file LuaU application. Its entry point is `src/Purpurox.lua`. The source separates responsibilities into Core services, UI components and registered feature modules.
 
 | Project metadata | Value |
 |---|---|
-| Project | NEXUM |
-| Main source | `src/NEXUM.lua` |
+| Project | Purpurox |
+| Main source | `src/Purpurox.lua` |
 | Application version | `3.15.0` |
-| Build signature | `NEXUM_3_15_0_SURVEILLANCE_V34` |
+| Build signature | `PURPUROX_3_15_0_SURVEILLANCE_V35` |
 | Language | LuaU |
 | Registered modules | 23 |
 
 ## Installation and loading
 
-The repository's main source is [`src/NEXUM.lua`](src/NEXUM.lua). To retrieve it from the `main` branch, the executor environment must support both `game:HttpGet` and `loadstring`.
+The repository's main source is [`src/Purpurox.lua`](src/Purpurox.lua). To retrieve it from the `main` branch, the executor environment must support both `game:HttpGet` and `loadstring`.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/NEXUM.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/Purpurox/refs/heads/main/src/Purpurox.lua"))()
 ```
 
 The command downloads the current file from the repository's `main` branch and executes it in the executor environment. Use the script only in an experience you own or in an environment where you have explicit authorization.
@@ -216,7 +216,7 @@ F3 is bound with `ContextActionService`. Other keyboard handlers and mouse hold 
 
 ## Security and authorized use
 
-NEXUM is an independent project and is not an official Roblox product. Use it at your own risks.
+Purpurox is an independent project and is not an official Roblox product. Use it at your own risks.
 
 ---
 
@@ -226,23 +226,23 @@ NEXUM is an independent project and is not an official Roblox product. Use it at
 
 ## Présentation
 
-NEXUM est une application LuaU monofichier organisée autour d’un runtime central, d’une couche UI et de 23 modules enregistrés. Son point d’entrée est `src/NEXUM.lua`. Le code répartit les responsabilités entre les services Core, les composants UI et les modules fonctionnels enregistrés.
+Purpurox est une application LuaU monofichier organisée autour d’un runtime central, d’une couche UI et de 23 modules enregistrés. Son point d’entrée est `src/Purpurox.lua`. Le code répartit les responsabilités entre les services Core, les composants UI et les modules fonctionnels enregistrés. Les anciens identifiants runtime NEXUM et PlayerControl restent reconnus pour nettoyer correctement une ancienne instance lors de la mise à niveau ; `NEXUMApp` est conservé comme alias de compatibilité de `PurpuroxApp`.
 
 | Métadonnée | Valeur |
 |---|---|
-| Projet | NEXUM |
-| Source principale | `src/NEXUM.lua` |
+| Projet | Purpurox |
+| Source principale | `src/Purpurox.lua` |
 | Version de l’application | `3.15.0` |
-| Signature de build | `NEXUM_3_15_0_SURVEILLANCE_V34` |
+| Signature de build | `PURPUROX_3_15_0_SURVEILLANCE_V35` |
 | Langage | LuaU |
 | Modules enregistrés | 23 |
 
 ## Installation et chargement
 
-La source principale du dépôt est [`src/NEXUM.lua`](src/NEXUM.lua). Pour la récupérer depuis la branche `main`, l’environnement de l’executor doit prendre en charge `game:HttpGet` et `loadstring`.
+La source principale du dépôt est [`src/Purpurox.lua`](src/Purpurox.lua). Pour la récupérer depuis la branche `main`, l’environnement de l’executor doit prendre en charge `game:HttpGet` et `loadstring`.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/UltimateMenu/refs/heads/main/src/NEXUM.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/0culto-discord/Purpurox/refs/heads/main/src/Purpurox.lua"))()
 ```
 
 Cette commande télécharge le fichier actuel depuis la branche `main` du dépôt et l’exécute dans l’environnement de l’executor. Utilise le script uniquement dans une expérience que tu possèdes ou dans un environnement pour lequel tu disposes d’une autorisation explicite.
@@ -403,12 +403,12 @@ F3 est lié via `ContextActionService`. Les autres gestionnaires clavier et éta
 
 ## Sécurité et utilisation autorisée
 
-NEXUM est un projet indépendant et n’est pas un produit officiel de Roblox. Son utilisation se fait à vos propres risques.
+Purpurox est un projet indépendant et n’est pas un produit officiel de Roblox. Son utilisation se fait à vos propres risques.
 
 ---
 
 <div align="center">
 
-**NEXUM** · LuaU · Version 3.15.0
+**Purpurox** · LuaU · Version 3.15.0
 
 </div>

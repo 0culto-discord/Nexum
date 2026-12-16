@@ -2,6 +2,13 @@
 
 All notable project changes are recorded here.
 
+## 2026-12-16 — Renommage global de l’identité en Purpurox
+
+- **Identité publique :** le nom du projet devient **Purpurox**. Le point d’entrée LuaU est renommé de `src/NEXUM.lua` en `src/Purpurox.lua` ; les références courantes de documentation, les exemples de chargement, les chemins et les métadonnées sont alignés.
+- **Build :** la version fonctionnelle reste `3.15.0` ; la signature d’identité devient `PURPUROX_3_15_0_SURVEILLANCE_V35` pour distinguer cette build de la précédente sans prétendre à une évolution fonctionnelle.
+- **Migration runtime :** la nouvelle clé est `__PURPUROX_RUNTIME_V4`. Les anciennes clés `__NEXUM_RUNTIME_V4` et `__PLAYER_CONTROL_RUNTIME_*`, anciens noms d’instances et de liaisons, attributs et remotes historiques sont encore reconnus pour permettre le nettoyage d’une instance précédente. `NEXUMApp` reste disponible comme alias de compatibilité de `PurpuroxApp`.
+- **Historique :** les entrées antérieures à ce renommage sont conservées telles quelles ; leurs références à NEXUM et UltimateMenu décrivent l’identité et les builds de l’époque.
+
 ## 2026-12-15 — Construction 3.15.0 (Fling ciblé : la cible part dans le vide, jamais le joueur local)
 
 - **Cause corrigée :** l’ancien Fling écrivait une vitesse linéaire extrême (`1e6`) et une projection vers le haut sur le `HumanoidRootPart` local tout en le téléportant sur la cible ; en cas de contact ou de réaction, c’était donc le joueur local qui partait dans le vide. Toute écriture de vitesse linéaire non nulle sur le corps local est supprimée.

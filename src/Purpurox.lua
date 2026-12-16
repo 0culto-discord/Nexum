@@ -1,17 +1,17 @@
 --[[
 ================================================================================
-    NEXUM | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
+    PURPUROX | ARCHITECTURE MODULAIRE (LUA / LUAU) — BUILD MONOFICHIER
 ================================================================================
     Fichier unique : aucun module externe, aucune dependance a charger.
     A coller tel quel dans l'executor.
 
     IDENTITE DE CETTE BUILD
-      Nom          : NEXUM
-      Version      : 3.7.1          (SemVer : MAJOR.MINOR.PATCH)
+      Nom          : Purpurox
+      Version      : 3.15.0          (SemVer : MAJOR.MINOR.PATCH)
       Canal        : surveillance
-      BuildSignature : NEXUM_3_7_2_SURVEILLANCE_V16
-      Date de build  : 2026-12-13
-      RuntimeKey     : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
+      BuildSignature : PURPUROX_3_15_0_SURVEILLANCE_V35
+      Date de build  : 2026-12-16
+      RuntimeKey     : __PURPUROX_RUNTIME_V4
 
     Source unique de verite : App.Version / App.BuildChannel /
     App.BuildSignature / App.BuildDate (section « 00 », juste apres cet en-tete).
@@ -19,9 +19,10 @@
     des instances, le journal BOOT_COMPLETE et les notifications de chargement.
 
     COMPATIBILITE (ne pas casser)
-      - LegacyRuntimeKeys conserve les anciennes cles (__PLAYER_CONTROL_RUNTIME_V3,
-        _V2 et sans suffixe) : sans elles, une instance deja chargee ne serait
-        plus retrouvee ni detruite au demarrage.
+      - LegacyRuntimeKeys conserve __NEXUM_RUNTIME_V4 et les anciennes cles
+        __PLAYER_CONTROL_RUNTIME_* : sans elles, une instance precedente ne
+        serait plus retrouvee ni detruite au demarrage.
+      - NEXUMApp reste un alias public de compatibilite ; PurpuroxApp est le nom actuel.
       - Les attributs PC_* et les anciens noms de bindings/remotes restent
         reconnus ; seul le tag ecrit change (voir journal d'audit).
 
@@ -56,7 +57,7 @@
     HISTORIQUE
       Voir CHANGELOG.md (fichier separe, a la racine du depot). Il ne
       documente que ce qui est verifiable dans le code ou dans l'historique
-      Git du depot 0culto-discord/UltimateMenu.
+      Git du depot 0culto-discord/Purpurox.
 ================================================================================
 ]]
 
@@ -77,12 +78,13 @@
 local App = {
     Version = "3.15.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_15_0_SURVEILLANCE_V34",
-    BuildDate = "2026-12-15",
-    RuntimeKey = "__NEXUM_RUNTIME_V4",
+    BuildSignature = "PURPUROX_3_15_0_SURVEILLANCE_V35",
+    BuildDate = "2026-12-16",
+    RuntimeKey = "__PURPUROX_RUNTIME_V4",
     -- Les anciennes cles restent presentes : sans elles, une instance deja
     -- chargee ne serait plus retrouvee ni detruite au demarrage.
     LegacyRuntimeKeys = {
+        "__PURPUROX_RUNTIME_V4",
         "__NEXUM_RUNTIME_V4",
         "__PLAYER_CONTROL_RUNTIME_V3",
         "__PLAYER_CONTROL_RUNTIME_V2",
@@ -136,7 +138,7 @@ Core.Runtime = (function()
     end
 
     local function generateInstanceId(gen)
-        return string.format("NX_V4_%d_%d", math.floor(os.clock() * 10000), gen)
+        return string.format("PURPUROX_V4_%d_%d", math.floor(os.clock() * 10000), gen)
     end
 
     local function safeGetService(name)
@@ -177,7 +179,7 @@ Core.Runtime = (function()
             return true
         end
         local okTag, tag = pcall(function() return inst:GetAttribute("PC_ScriptTag") end)
-        if okTag and (tag == "NEXUM" or tag == "PlayerControl") then
+        if okTag and (tag == "PURPUROX" or tag == "NEXUM" or tag == "PlayerControl") then
             return true
         end
         return false
@@ -186,14 +188,14 @@ Core.Runtime = (function()
     local function isLegacyScriptGui(child)
         if not child then return false end
         if isOwnedInstance(child) then return true end
-        if child.Name == "MenuGUI" and child:FindFirstChild("MainPanel") then
+        if (child.Name == "MenuGUI" or child.Name == "NEXUM") and child:FindFirstChild("MainPanel") then
             local panelObj = child.MainPanel
             if panelObj:FindFirstChild("Sidebar") and panelObj:FindFirstChild("TitleBar") then
                 return true
             end
-        elseif child.Name == "RadarGUI" and child:FindFirstChild("RadarShell") then
+        elseif (child.Name == "RadarGUI" or child.Name == "NEXUMRadar") and child:FindFirstChild("RadarShell") then
             return true
-        elseif child.Name == "NEXUM_ToastNotificationGUI" then
+        elseif child.Name == "Purpurox_ToastNotificationGUI" or child.Name == "NEXUM_ToastNotificationGUI" then
             return true
         elseif child.Name == "PC_ToastNotificationGUI" then
             return true
@@ -223,13 +225,19 @@ Core.Runtime = (function()
 
         if RunService and hadPreviousRuntime then
             for _, bindName in ipairs({
-                -- Nouveaux noms (desinscription defensive apres un crash)
+                -- Noms Purpurox actuels.
+                "PurpuroxPersistentFOV",
+                "PurpuroxHeadTracking",
+                "PurpuroxHeadTrackRender",
+                "PurpuroxAimbot",
+                "PurpuroxInvisibilityRestore",
+                -- Anciens noms NEXUM et PlayerControl encore actifs.
                 "NEXUMPersistentFOV",
                 "NEXUMHeadTracking",
                 "NEXUMHeadTrackRender",
                 "NEXUMAimbot",
                 "NEXUMInvisibilityRestore",
-                -- Anciens noms : versions PlayerControl encore actives
+                -- Noms PlayerControl encore actifs
                 "PlayerControlPersistentFOV",
                 "PlayerControlHeadTracking",
                 "PlayerControlHeadTrackRender",
@@ -290,7 +298,7 @@ Core.Runtime = (function()
         if typeof(inst) == "Instance" then
             pcall(function()
                 inst:SetAttribute("PC_RuntimeOwner", RUNTIME_KEY)
-                inst:SetAttribute("PC_ScriptTag", "NEXUM")
+                inst:SetAttribute("PC_ScriptTag", "PURPUROX")
                 inst:SetAttribute("PC_Version", App.Version)
                 if currentRecord then
                     inst:SetAttribute("PC_InstanceId", currentRecord.InstanceId)
@@ -386,7 +394,7 @@ Core.Runtime = (function()
                 end
             end
 
-            local legacyApp = rawget(tbl, "NEXUMApp") or rawget(tbl, "PlayerControlApp")
+            local legacyApp = rawget(tbl, "PurpuroxApp") or rawget(tbl, "NEXUMApp") or rawget(tbl, "PlayerControlApp")
             if type(legacyApp) == "table" and legacyApp ~= App and type(legacyApp.Destroy) == "function" then
                 local legacyVer = tostring(legacyApp.Version or "legacy")
                 if not seenRecords[legacyApp] then
@@ -401,6 +409,7 @@ Core.Runtime = (function()
                     table.insert(cleanupErrors, "LegacyApp: " .. tostring(legacyErr))
                 end
             end
+            rawset(tbl, "PurpuroxApp", nil)
             rawset(tbl, "NEXUMApp", nil)
             rawset(tbl, "PlayerControlApp", nil)
             rawset(tbl, "WalkSpeedValue", nil)
@@ -507,10 +516,12 @@ Core.Runtime = (function()
 
         for _, tbl in ipairs(getAllGlobalTables()) do
             rawset(tbl, RUNTIME_KEY, currentRecord)
-            -- Handle public : NEXUMApp permet d'appeler les diagnostics depuis
-            -- l'executor. L'ancien nom PlayerControlApp n'est JAMAIS ecrit par
-            -- cette version ; il est seulement lu puis efface au nettoyage.
-            pcall(function() rawset(tbl, "NEXUMApp", App) end)
+            -- API publique : PurpuroxApp permet d'appeler les diagnostics depuis
+            -- l'executor. NEXUMApp reste un alias historique de compatibilite ;
+            -- PlayerControlApp est seulement lu puis efface au nettoyage.
+            pcall(function() rawset(tbl, "PurpuroxApp", App)
+                -- Alias public historique : conservé pour les intégrations NEXUM existantes.
+                rawset(tbl, "NEXUMApp", App) end)
         end
 
         return currentRecord
@@ -589,6 +600,9 @@ Core.Runtime = (function()
             if rawget(tbl, RUNTIME_KEY) == currentRecord then
                 rawset(tbl, RUNTIME_KEY, nil)
             end
+            if rawget(tbl, "PurpuroxApp") == App then
+                rawset(tbl, "PurpuroxApp", nil)
+            end
             if rawget(tbl, "NEXUMApp") == App then
                 rawset(tbl, "NEXUMApp", nil)
             end
@@ -622,7 +636,7 @@ Core.Runtime = (function()
             end
     
             if not ok then
-                warn("[NEXUM][Runtime.Spawn] Erreur du thread : " .. tostring(err))
+                warn("[PURPUROX][Runtime.Spawn] Erreur du thread : " .. tostring(err))
             end
         end)
     
@@ -669,8 +683,8 @@ end)()
 
 Core.Config = {
     UI = {
-        MenuName = "NEXUM",
-        RadarName = "NEXUMRadar",
+        MenuName = "Purpurox",
+        RadarName = "PurpuroxRadar",
         PanelWidth = 1080,
         PanelHeight = 720,
         HeaderHeight = 52,
@@ -752,10 +766,10 @@ Core.Config = {
         Min = 40,
         Max = 120,
         Default = 70,
-        RenderStepName = "NEXUMPersistentFOV",
+        RenderStepName = "PurpuroxPersistentFOV",
     },
     Aimbot = {
-        RenderStepName = "NEXUMAimbot",
+        RenderStepName = "PurpuroxAimbot",
         DefaultTargetPart = "Head", -- "Head" | "UpperTorso"
         BaseResponsiveness = 72,
         MaxSpeedBoost = 95,
@@ -831,7 +845,7 @@ Core.Config = {
     },
     Invisibility = {
         Alpha = 0.88,
-        RemoteNames = { "NEXUMInvisibilitySync", "InvisibilitySync", "VisibilitySync", "PlayerControlInvisibilitySync" },
+        RemoteNames = { "PurpuroxInvisibilitySync", "NEXUMInvisibilitySync", "InvisibilitySync", "VisibilitySync", "PlayerControlInvisibilitySync" },
     },
     Radar = {
         Range = 130,
@@ -888,7 +902,7 @@ Core.Config = {
         DefaultAutoGunPickup = false,
         AutoGunCooldown = 0.15,
         AutoGunPickupTimeout = 0.45,
-        AutoGunRemoteNames = { "NEXUMAutoGunSync", "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
+        AutoGunRemoteNames = { "PurpuroxAutoGunSync", "NEXUMAutoGunSync", "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
         GunFirstPersonZoom = 0.5,
         GunFirstPersonRestoreDelay = 0.15,
         DefaultMurderColor = Color3.fromRGB(235, 78, 42),
@@ -920,7 +934,7 @@ Core.Config = {
         SmoothSpeed = 13,
         ServerSyncRate = 1 / 15,
         SyncAngleEpsilon = 0.015,
-        RenderStepName = "NEXUMHeadTracking",
+        RenderStepName = "PurpuroxHeadTracking",
         RemoteNames = { "HeadTrackingSync", "NeckReplication", "LookReplication" },
     },
     Chat = {
@@ -1253,7 +1267,7 @@ Core.Diagnostics = (function()
         local rank = SEVERITY_RANK[sev] or 2
         if rank >= minConsoleLevel then
             local formatted = string.format(
-                "[NEXUM][%s][%s][%s][%s] %s",
+                "[PURPUROX][%s][%s][%s][%s] %s",
                 entry.timestamp.wall,
                 sev,
                 entry.module,
@@ -3116,10 +3130,10 @@ UI.Feedback = (function()
         end
 
         if not toastGui or not toastGui.Parent then
-            local oldToast = pg:FindFirstChild("NEXUM_ToastNotificationGUI") or pg:FindFirstChild("PC_ToastNotificationGUI")
+            local oldToast = pg:FindFirstChild("Purpurox_ToastNotificationGUI") or pg:FindFirstChild("NEXUM_ToastNotificationGUI") or pg:FindFirstChild("PC_ToastNotificationGUI")
             if oldToast then pcall(function() oldToast:Destroy() end) end
             toastGui = Instance.new("ScreenGui")
-            toastGui.Name = "NEXUM_ToastNotificationGUI"
+            toastGui.Name = "Purpurox_ToastNotificationGUI"
             toastGui.ResetOnSpawn = false
             toastGui.IgnoreGuiInset = true
             toastGui.DisplayOrder = 10050
@@ -3758,7 +3772,7 @@ Core.Documentation = (function()
         description = "Supervise les 22 modules via Core.ModuleManager, distingue premier chargement / rechargement / nouvelle version et nettoie proprement tout runtime précédent.",
         utility = "Assurer la stabilité de la session, éviter toute fuite mémoire et afficher « Version différente bien chargée ! » uniquement lors d'un vrai changement de version.",
         location = "Couche Core (Runtime, Config, StateStore, RoleInspector, EventBus, ResourceManager)",
-        shortcut = "Aucun (NEXUMApp.GetDiagnostics())",
+        shortcut = "Aucun (PurpuroxApp.GetDiagnostics())",
         activation = "Initialisé automatiquement au lancement via App.Bootstrap().",
         deactivation = "Appeler App.Destroy() ou recharger le script pour nettoyer connexions, sons et interfaces.",
         dependencies = "Core.Runtime, Core.Config, Core.Environment, Core.Diagnostics, UI.Feedback",
@@ -8018,9 +8032,9 @@ UI.MainMenu = (function()
         end
 
         -- Nettoyage préalable idempotent d'éventuelles instances antérieures
-        local oldGui = playerGui:FindFirstChild(Core.Config.UI.MenuName)
+        local oldGui = playerGui:FindFirstChild(Core.Config.UI.MenuName) or playerGui:FindFirstChild("NEXUM")
         if oldGui then oldGui:Destroy() end
-        local oldRadarGui = playerGui:FindFirstChild(Core.Config.UI.RadarName)
+        local oldRadarGui = playerGui:FindFirstChild(Core.Config.UI.RadarName) or playerGui:FindFirstChild("NEXUMRadar")
         if oldRadarGui then oldRadarGui:Destroy() end
 
         table.clear(sectionRegistry)
@@ -8090,7 +8104,7 @@ UI.MainMenu = (function()
         title.Position = UDim2.fromOffset(32, 0)
         title.Size = UDim2.fromOffset(170, cfg.HeaderHeight)
         title.BackgroundTransparency = 1
-        title.Text = "NEXUM"
+        title.Text = "Purpurox"
         title.TextColor3 = C.WHITE
         title.Font = Enum.Font.GothamBold
         title.TextSize = 15
@@ -9767,7 +9781,7 @@ Modules.Invisibility = (function()
     local Mod = {}
     local ctx = nil
     local boundRuntimeId = nil
-    local RENDER_RESTORE_NAME = "NEXUMInvisibilityRestore"
+    local RENDER_RESTORE_NAME = "PurpuroxInvisibilityRestore"
     local SAFE_ALTITUDE_OFFSET = 50000
     local MAX_RING_ENTRIES = 40
 
@@ -12209,7 +12223,7 @@ Modules.Flight = (function()
     local Mod = {}
     local ctx = nil
 
-    -- [[[NEXUM-BANK-BEGIN]]]
+    -- [[[PURPUROX-BANK-BEGIN]]]
     -- Noyau PUR du roulis lateral : nombres uniquement, aucune API Roblox.
     -- Extraire/tester hors jeu : tools/test-bank.sh. Ne pas ajouter de
     -- Vector3/CFrame ici, sinon le banc refuse de charger le bloc.
@@ -12246,7 +12260,7 @@ Modules.Flight = (function()
         local alpha = 1 - math.exp(-rate * clampedDt)
         return current + (target - current) * alpha
     end
-    -- [[[NEXUM-BANK-END]]]
+    -- [[[PURPUROX-BANK-END]]]
 
     Mod.Bank = Bank
     local boundRuntimeId = nil
@@ -13369,7 +13383,7 @@ Modules.HeadTracking = (function()
             ctx.Maid:CleanTask("Signal_HeadTrackRender")
         end
         if isRenderBound and ctx and ctx.Services.RunService then
-            local bindName = ctx.Config.HeadTracking.RenderStepName or "NEXUMHeadTracking"
+            local bindName = ctx.Config.HeadTracking.RenderStepName or "PurpuroxHeadTracking"
             pcall(function()
                 ctx.Services.RunService:UnbindFromRenderStep(bindName)
             end)
@@ -13384,7 +13398,7 @@ Modules.HeadTracking = (function()
 
         local myRuntimeId = boundRuntimeId
         local cfg = ctx.Config.HeadTracking
-        local bindName = cfg.RenderStepName or "NEXUMHeadTracking"
+        local bindName = cfg.RenderStepName or "PurpuroxHeadTracking"
 
         -- Stepped s'exécute après PreAnimation (Transform à jour avant le rendu physique)
         ctx.Diag.SafeConnect(ctx.Maid, RunService.Stepped, "HeadTracking", "HeadTrackStepped", function(_, stepDt)
@@ -23625,7 +23639,7 @@ Modules.EmotesSystem = (function()
         emotesEnv = nil
     end
 
-    -- PONTS NEXUM 3.8.0 : exposition propre, vers la section Emotes du menu
+    -- PONTS Purpurox 3.8.0 : exposition propre, vers la section Emotes du menu
     -- principal, des fonctionnalites du moteur isole (wrappeur + wheel).
     -- Les fonctions restent definies dans l'env isole (identifiants historiques
     -- inchanges, persistance 7yd7/ conservee) ; seuls des alias stables sont
@@ -23647,7 +23661,7 @@ Modules.EmotesSystem = (function()
             toggleSpeedEmote = env.toggleSpeedEmote,
             toggleFavoriteMode = env.toggleFavoriteMode,
             toggleAutoReload = env.toggleAutoReload,
-            toggleMode = env.toggleModeNexum,
+            toggleMode = env.toggleModePurpurox,
             toggleFavorite = env.toggleFavorite,
             toggleFavoriteAnimation = env.toggleFavoriteAnimation,
             searchEmotes = env.searchEmotes,
@@ -23670,7 +23684,7 @@ Modules.EmotesSystem = (function()
             SwitchEmotePage = env.SwitchEmotePage,
             EmotesThemesRef = env.EmotesThemesRef,
             EmotesCurrentThemeNameRef = env.EmotesCurrentThemeNameRef,
-            getCurrentPageItemsNexum = env.getCurrentPageItemsNexum,
+            getCurrentPageItemsPurpurox = env.getCurrentPageItemsPurpurox,
             pickRandomItemForMode = env.pickRandomItemForMode,
         }
         local hasAny = false
@@ -24357,7 +24371,7 @@ Modules.EmotesSystem = (function()
                 end
 
                 -- ==========================================================
-                -- NEXUM 3.10.1 : neutralisation du zoom au survol.
+                -- Purpurox 3.10.1 : neutralisation du zoom au survol.
                 -- Le script distant OpenEmote.lua (bouton flottant d'emotes
                 -- mobiles) agrandit son bouton de 10% au survol via un
                 -- TweenService sur Size (setupHoverEffect). On retire l'appel
@@ -24369,11 +24383,11 @@ Modules.EmotesSystem = (function()
                 if type(content) == "string" and content:find("setupHoverEffect", 1, true) then
                     content = content:gsub(
                         "setupHoverEffect%(button%)",
-                        "-- setupHoverEffect neutralise par NEXUM : aucun changement de taille au survol"
+                        "-- setupHoverEffect neutralise par Purpurox : aucun changement de taille au survol"
                     )
                     content = content .. [==[
 
--- NEXUM 3.10.1 : garde anti-redimensionnement + surbrillance au survol
+-- Purpurox 3.10.1 : garde anti-redimensionnement + surbrillance au survol
 do
     pcall(function()
         local cgOpen = game:GetService("CoreGui")
@@ -25589,7 +25603,7 @@ end
             local themes = LoadThemes()
             local currentThemeName = Config.SelectedTheme or themes.Selected or "Default"
 
-            -- PONTS NEXUM (3.8.0) : exposition dans l'env isole pour la
+            -- PONTS Purpurox (3.8.0) : exposition dans l'env isole pour la
             -- section Emotes (noms + application de theme). L'import de
             -- backup reassignant `themes` met a jour cette reference.
             EmotesThemesRef = themes
@@ -27709,11 +27723,11 @@ end
                 return items
             end
 
-            -- PONTS NEXUM (3.8.0) : items de la page courante, meme
+            -- PONTS Purpurox (3.8.0) : items de la page courante, meme
             -- decoupage que updateEmotes/updateAnimations (categories,
             -- random en tete de 1re page portant le random). Lecture seule :
             -- ne modifie ni State ni la roue.
-            function getCurrentPageItemsNexum()
+            function getCurrentPageItemsPurpurox()
                 local categories = getCategoryStats()
                 local accumulated = 0
                 for _, cat in ipairs(categories) do
@@ -30183,10 +30197,10 @@ end
                 end
             end
 
-            -- PONTS NEXUM (3.8.0) : bascule emote<->animation reutilisant
+            -- PONTS Purpurox (3.8.0) : bascule emote<->animation reutilisant
             -- EXACTEMENT la logique du bouton Changepage de la roue
             -- (meme sequence, memes monitors), exposee pour la section.
-            function toggleModeNexum()
+            function toggleModePurpurox()
                 stopEmoteClickDetection()
                 if State.animImageSpamConn then
                     State.animImageSpamConn:Disconnect()
@@ -32329,7 +32343,7 @@ end
         end
         bootEmotesBody()
 
-        -- PONTS NEXUM (3.8.0) : les references de l'environnement isole sont
+        -- PONTS Purpurox (3.8.0) : les references de l'environnement isole sont
         -- publiees ICI seulement : toute reference ulterieure via l'env est
         -- matérialisee contre la table _ENV a ce moment-la, donc stable.
         publishEmotesApi(emotesEnv)
@@ -32387,7 +32401,7 @@ end
     end
 
     -- ========================================================================
-    -- API PUBLIQUE NEXUM (3.8.0) — consommee par la section Emotes du menu.
+    -- API PUBLIQUE PURPUROX (3.8.0) — consommee par la section Emotes du menu.
     -- Chaque fonction delegue a la reference publiee par publishEmotesApi
     -- (env isole) ; si le moteur n'a pas encore demarre ou a echoue, elle
     -- refuse proprement (false + raison) au lieu d'echouer silencieusement.
@@ -32660,10 +32674,10 @@ end
 
     function Mod.GetCurrentPageItems()
         local envRef = emotesEnv
-        if not envRef or type(envRef.getCurrentPageItemsNexum) ~= "function" then
+        if not envRef or type(envRef.getCurrentPageItemsPurpurox) ~= "function" then
             return {}, nil
         end
-        local ok, items, category = pcall(envRef.getCurrentPageItemsNexum)
+        local ok, items, category = pcall(envRef.getCurrentPageItemsPurpurox)
         if not ok or type(items) ~= "table" then
             return {}, nil
         end
@@ -33044,7 +33058,7 @@ function App.Bootstrap()
         "App",
         "BOOT_COMPLETE",
         string.format(
-            "NEXUM %s [%s] initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
+            "Purpurox %s [%s] initialisé (%s, mode=%s, %d instance(s) remplacée(s))",
             App.Version,
             tostring(App.BuildSignature),
             tostring(runtimeSession.InstanceId),
@@ -33065,7 +33079,7 @@ function App.Bootstrap()
         local loadSubText = (runtimeSession.ReplacedCount and runtimeSession.ReplacedCount > 0)
             and string.format("Script rechargé proprement (%s, %d instance(s) nettoyée(s))", App.Version, runtimeSession.ReplacedCount)
             or string.format("Script chargé (%s) !", App.Version)
-        UI.Feedback.ShowCustomNotification("NEXUM.lua", loadSubText, 5)
+        UI.Feedback.ShowCustomNotification("Purpurox.lua", loadSubText, 5)
     end
     return true
 end
