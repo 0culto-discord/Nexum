@@ -1991,6 +1991,8 @@ Core.Preferences = (function()
                 if k and v then data[k] = v end
             end
         end)
+        if type(data.language) == "string" then data.language = string.lower(data.language) end
+        if type(data.theme) == "string" then data.theme = string.lower(data.theme) end
         if data.language ~= "en" and data.language ~= "fr" then data.language = "fr" end
         if data.theme ~= "light" and data.theme ~= "dark" then data.theme = "dark" end
         return data
@@ -2019,8 +2021,13 @@ end)()
 Core.Theme = (function()
     local Theme = {}
     local DARK, LIGHT = {}, {}
+    -- Les composantes d'un Color3 sont normalisees (0..1) : on doit utiliser
+    -- Color3.new(v.R, v.G, v.B). Les passer a Color3.fromRGB (qui attend 0..255)
+    -- les ecrasait vers 0 et transformait toute la palette sombre en noir.
     for k, v in pairs(Core.Config.UI.Colors) do
-        DARK[k] = Color3.fromRGB(v.R, v.G, v.B)
+        if typeof(v) == "Color3" then
+            DARK[k] = Color3.new(v.R, v.G, v.B)
+        end
     end
     local lightValues = {
         DARK = Color3.fromRGB(226, 224, 238),
@@ -2062,7 +2069,42 @@ Core.Theme = (function()
         ERROR_RED = Color3.fromRGB(200, 40, 56),
     }
     for k, v in pairs(DARK) do
-        LIGHT[k] = lightValues[k] or Color3.fromRGB(v.R, v.G, v.B)
+        if lightValues[k] ~= nil then
+            LIGHT[k] = lightValues[k]
+        elseif typeof(v) == "Color3" then
+            LIGHT[k] = Color3.new(v.R, v.G, v.B)
+        end
+    end
+
+    -- Nom de theme valide uniquement ("dark" ou "light", casse ignoree).
+    -- Toute valeur absente ou invalide retombe sur le theme sombre par defaut.
+    local function normalizeThemeName(name)
+        if type(name) == "string" then
+            local lower = string.lower(name)
+            if lower == "dark" or lower == "light" then
+                return lower
+            end
+        end
+        return nil
+    end
+
+    local function resolveThemeName(saved)
+        local valid = normalizeThemeName(saved)
+        if valid then return valid end
+        local fallback = normalizeThemeName(Core.Config.Settings and Core.Config.Settings.DefaultTheme)
+        return fallback or "dark"
+    end
+
+    local function paletteFor(name)
+        if name == "light" then return LIGHT end
+        return DARK
+    end
+
+    local function applyPalette(palette)
+        local colors = Core.Config.UI.Colors
+        for k, v in pairs(palette) do
+            colors[k] = v
+        end
     end
 
     local mode = "dark"
@@ -2072,17 +2114,13 @@ Core.Theme = (function()
     end
 
     function Theme.GetPalette(name)
-        if name == "light" then return LIGHT end
-        return DARK
+        return paletteFor(normalizeThemeName(name))
     end
 
     function Theme.Apply(name)
-        local nextMode = (name == "light") and "light" or "dark"
+        local nextMode = normalizeThemeName(name) or "dark"
         local previousMode = mode
-        local palette = (nextMode == "light") and LIGHT or DARK
-        for k, v in pairs(palette) do
-            Core.Config.UI.Colors[k] = v
-        end
+        applyPalette(paletteFor(nextMode))
         local changed = (nextMode ~= mode)
         mode = nextMode
         if Core.Preferences then Core.Preferences.Set("theme", mode) end
@@ -2096,24 +2134,21 @@ Core.Theme = (function()
     end
 
     function Theme.Init()
-        local saved = (Core.Preferences and Core.Preferences.Get("theme")) or "dark"
-        local palette = (saved == "light") and LIGHT or DARK
-        for k, v in pairs(palette) do
-            Core.Config.UI.Colors[k] = v
-        end
-        mode = (saved == "light") and "light" or "dark"
+        local saved = Core.Preferences and Core.Preferences.Get("theme")
+        local nextMode = resolveThemeName(saved)
+        applyPalette(paletteFor(nextMode))
+        mode = nextMode
         if Core.StateStore then Core.StateStore.Set("uiTheme", mode) end
+        return mode
     end
 
     -- Palette initiale : reprend le thème mémorisé (ou le thème sombre par défaut).
     local savedTheme = (Core.Preferences and Core.Preferences.Get("theme"))
         or (Core.Config.Settings and Core.Config.Settings.DefaultTheme)
         or "dark"
-    local bootPalette = (savedTheme == "light") and LIGHT or DARK
-    for k, v in pairs(bootPalette) do
-        Core.Config.UI.Colors[k] = v
-    end
-    mode = (savedTheme == "light") and "light" or "dark"
+    local bootMode = resolveThemeName(savedTheme)
+    applyPalette(paletteFor(bootMode))
+    mode = bootMode
     if Core.StateStore then Core.StateStore.Set("uiTheme", mode) end
 
     return Theme
@@ -5965,7 +6000,16 @@ UI.MainMenu = (function()
             end
             local base = d:GetAttribute("BaseColor")
             if typeof(base) == "Color3" then
-                d:SetAttribute("BaseColor", mapColor(base, map))
+                local newBase = mapColor(base, map)
+                d:SetAttribute("BaseColor", newBase)
+                -- Bouton actuellement survole : sa couleur affichee est une
+                -- version eclaircie de l'ancienne BaseColor (absente de la
+                -- table de correspondance). On la recale tout de suite sur la
+                -- nouvelle BaseColor pour ne jamais garder une teinte de
+                -- l'ancien theme apres la bascule.
+                if d:IsA("GuiButton") and d:GetAttribute("IsHovered") == true then
+                    if d.BackgroundColor3 ~= newBase then d.BackgroundColor3 = newBase end
+                end
             end
         end
     end
