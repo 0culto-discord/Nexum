@@ -7,14 +7,15 @@
 
     IDENTITE DE CETTE BUILD
       Nom affiche     : PURPUROX
-      Nom interne     : NEXUM (identifiants historiques conserves : RuntimeKey,
-                        NEXUMApp, PC_ScriptTag, MenuName, RadarName, remotes,
-                        noms de bindings, BuildSignature, logs internes)
-      Version         : 3.16.0         (SemVer : MAJOR.MINOR.PATCH)
+      Nom interne     : PURPUROX (tous les identifiants ecrits sont PURPUROX :
+                        RuntimeKey, handle global PURPUROXApp, PC_ScriptTag,
+                        MenuName, RadarName, remotes, noms de bindings,
+                        BuildSignature, logs internes)
+      Version         : 3.17.0         (SemVer : MAJOR.MINOR.PATCH)
       Canal           : surveillance
-      BuildSignature  : NEXUM_3_16_0_SURVEILLANCE_V35
+      BuildSignature  : PURPUROX_3_17_0_SURVEILLANCE_V36
       Date de build   : 2026-12-16
-      RuntimeKey      : __NEXUM_RUNTIME_V4   (inchange : voir compatibilite)
+      RuntimeKey      : __PURPUROX_RUNTIME_V4
 
     Source unique de verite : App.Version / App.BuildChannel /
     App.BuildSignature / App.BuildDate (section « 00 », juste apres cet en-tete).
@@ -22,14 +23,13 @@
     des instances, le journal BOOT_COMPLETE et les notifications de chargement.
 
     COMPATIBILITE (ne pas casser)
-      - LegacyRuntimeKeys conserve les anciennes cles (__PLAYER_CONTROL_RUNTIME_V3,
-        _V2 et sans suffixe) : sans elles, une instance deja chargee ne serait
-        plus retrouvee ni detruite au demarrage.
-      - Les attributs PC_* et les anciens noms de bindings/remotes restent
-        reconnus ; seul le tag ecrit change (voir journal d'audit).
-      - Les identifiants internes NEXUM ne sont pas renommes : seuls le nom
-        affiche, l'en-tete, le journal de demarrage et les textes visibles
-        utilisent PURPUROX.
+      - LegacyRuntimeKeys et la liste de nettoyage des RenderStep conservent
+        les anciennes cles et anciens noms de bindings : sans eux, une instance
+        ou un binding d'une version precedente ne serait plus retrouve ni nettoye.
+      - Les anciens noms de remotes, de notifications et le handle global
+        historique sont acceptes en LECTURE uniquement (nettoyage/migration) ;
+        toute ECRITURE se fait sous le nom PURPUROX.
+      - Voir CHANGELOG.md et docs/architecture.md (section migration).
 
     ARCHITECTURE
       - Core : Runtime (cycle de vie & nettoyage), Config, Environment, Logger,
@@ -84,13 +84,13 @@
 -- Historique complet : CHANGELOG.md (racine du depot, fichier separe).
 -- ============================================================================
 local App = {
-    Version = "3.16.0",
+    Version = "3.17.0",
     BuildChannel = "surveillance",
-    BuildSignature = "NEXUM_3_16_0_SURVEILLANCE_V35",
+    BuildSignature = "PURPUROX_3_17_0_SURVEILLANCE_V36",
     BuildDate = "2026-12-16",
-    RuntimeKey = "__NEXUM_RUNTIME_V4",
-    -- Les anciennes cles restent presentes : sans elles, une instance deja
-    -- chargee ne serait plus retrouvee ni detruite au demarrage.
+    RuntimeKey = "__PURPUROX_RUNTIME_V4",
+    -- Les anciennes cles restent presentes (lecture/nettoyage seulement) : sans
+    -- elles, une instance deja chargee ne serait plus retrouvee ni detruite.
     LegacyRuntimeKeys = {
         "__NEXUM_RUNTIME_V4",
         "__PLAYER_CONTROL_RUNTIME_V3",
@@ -186,7 +186,8 @@ Core.Runtime = (function()
             return true
         end
         local okTag, tag = pcall(function() return inst:GetAttribute("PC_ScriptTag") end)
-        if okTag and (tag == "NEXUM" or tag == "PlayerControl") then
+        -- Lecture legacy : NEXUM et PlayerControl restent reconnus pour le nettoyage.
+        if okTag and (tag == "PURPUROX" or tag == "NEXUM" or tag == "PlayerControl") then
             return true
         end
         return false
@@ -201,6 +202,8 @@ Core.Runtime = (function()
                 return true
             end
         elseif child.Name == "RadarGUI" and child:FindFirstChild("RadarShell") then
+            return true
+        elseif child.Name == "PURPUROX_ToastNotificationGUI" then
             return true
         elseif child.Name == "NEXUM_ToastNotificationGUI" then
             return true
@@ -232,7 +235,13 @@ Core.Runtime = (function()
 
         if RunService and hadPreviousRuntime then
             for _, bindName in ipairs({
-                -- Nouveaux noms (desinscription defensive apres un crash)
+                -- Nouveaux noms PURPUROX (desinscription defensive apres un crash)
+                "PURPUROXPersistentFOV",
+                "PURPUROXHeadTracking",
+                "PURPUROXHeadTrackRender",
+                "PURPUROXAimbot",
+                "PURPUROXInvisibilityRestore",
+                -- Legacy : builds NEXUM encore actives (lecture/nettoyage)
                 "NEXUMPersistentFOV",
                 "NEXUMHeadTracking",
                 "NEXUMHeadTrackRender",
@@ -299,7 +308,7 @@ Core.Runtime = (function()
         if typeof(inst) == "Instance" then
             pcall(function()
                 inst:SetAttribute("PC_RuntimeOwner", RUNTIME_KEY)
-                inst:SetAttribute("PC_ScriptTag", "NEXUM")
+                inst:SetAttribute("PC_ScriptTag", "PURPUROX")
                 inst:SetAttribute("PC_Version", App.Version)
                 if currentRecord then
                     inst:SetAttribute("PC_InstanceId", currentRecord.InstanceId)
@@ -410,6 +419,7 @@ Core.Runtime = (function()
                     table.insert(cleanupErrors, "LegacyApp: " .. tostring(legacyErr))
                 end
             end
+            rawset(tbl, "PURPUROXApp", nil)
             rawset(tbl, "NEXUMApp", nil)
             rawset(tbl, "PlayerControlApp", nil)
             rawset(tbl, "WalkSpeedValue", nil)
@@ -516,10 +526,11 @@ Core.Runtime = (function()
 
         for _, tbl in ipairs(getAllGlobalTables()) do
             rawset(tbl, RUNTIME_KEY, currentRecord)
-            -- Handle public : NEXUMApp permet d'appeler les diagnostics depuis
-            -- l'executor. L'ancien nom PlayerControlApp n'est JAMAIS ecrit par
-            -- cette version ; il est seulement lu puis efface au nettoyage.
-            pcall(function() rawset(tbl, "NEXUMApp", App) end)
+            -- Handle public : PURPUROXApp permet d'appeler les diagnostics
+            -- depuis l'executor. Les anciens noms (NEXUMApp, PlayerControlApp)
+            -- ne sont JAMAIS ecrits par cette version ; ils sont seulement lus
+            -- puis effaces au nettoyage.
+            pcall(function() rawset(tbl, "PURPUROXApp", App) end)
         end
 
         return currentRecord
@@ -598,6 +609,9 @@ Core.Runtime = (function()
             if rawget(tbl, RUNTIME_KEY) == currentRecord then
                 rawset(tbl, RUNTIME_KEY, nil)
             end
+            if rawget(tbl, "PURPUROXApp") == App then
+                rawset(tbl, "PURPUROXApp", nil)
+            end
             if rawget(tbl, "NEXUMApp") == App then
                 rawset(tbl, "NEXUMApp", nil)
             end
@@ -631,7 +645,7 @@ Core.Runtime = (function()
             end
     
             if not ok then
-                warn("[NEXUM][Runtime.Spawn] Erreur du thread : " .. tostring(err))
+                warn("[PURPUROX][Runtime.Spawn] Erreur du thread : " .. tostring(err))
             end
         end)
     
@@ -678,8 +692,8 @@ end)()
 
 Core.Config = {
     UI = {
-        MenuName = "NEXUM",
-        RadarName = "NEXUMRadar",
+        MenuName = "PURPUROX",
+        RadarName = "PURPUROXRadar",
         PanelWidth = 1080,
         PanelHeight = 720,
         HeaderHeight = 52,
@@ -696,44 +710,58 @@ Core.Config = {
         FadedTextTransparency = 0.36,
         FadedStrokeTransparency = 0.74,
         FadeTweenDuration = 0.22,
+        -- Palette sombre (thème par défaut) : anthracite teinté violet, accents
+        -- violets, bordures discrètes mais lisibles. Source unique des couleurs.
         Colors = {
-            DARK = Color3.fromRGB(9, 9, 14),
-            PANEL = Color3.fromRGB(12, 12, 18),
-            SIDEBAR = Color3.fromRGB(15, 15, 22),
-            SURFACE = Color3.fromRGB(20, 20, 29),
-            SURFACE_ALT = Color3.fromRGB(27, 27, 38),
-            BUTTON = Color3.fromRGB(26, 26, 38),
-            DEEP_VIOLET = Color3.fromRGB(46, 28, 82),
-            DEEP_VIOLET_HOVER = Color3.fromRGB(60, 36, 106),
-            ELECTRIC_VIOLET = Color3.fromRGB(149, 102, 255),
-            ELECTRIC_VIOLET_SOFT = Color3.fromRGB(192, 168, 255),
-            GREEN = Color3.fromRGB(46, 28, 82),
-            RED = Color3.fromRGB(26, 26, 38),
-            WHITE = Color3.fromRGB(244, 245, 250),
-            MUTED = Color3.fromRGB(212, 215, 228),
-            MUTED_DIM = Color3.fromRGB(178, 182, 202),
-            BORDER = Color3.fromRGB(58, 58, 78),
-            BLUE = Color3.fromRGB(26, 26, 38),
-            ORANGE = Color3.fromRGB(46, 28, 82),
-            PURPLE = Color3.fromRGB(26, 26, 38),
-            FLING_ON = Color3.fromRGB(96, 26, 54),
-            FLING_OFF = Color3.fromRGB(28, 24, 34),
-            FLING_ACTIVE_BORDER = Color3.fromRGB(214, 72, 124),
-            ADMIN_RED = Color3.fromRGB(235, 42, 56),
-            ADMIN_RED_BG = Color3.fromRGB(68, 20, 28),
-            ADMIN_RED_TEXT = Color3.fromRGB(255, 148, 158),
-            MOD_ORANGE = Color3.fromRGB(240, 124, 52),
-            FRIEND_BADGE = Color3.fromRGB(62, 198, 168),
-            FRIEND_BG = Color3.fromRGB(20, 56, 52),
-            DISABLED_BG = Color3.fromRGB(20, 20, 26),
-            DISABLED_TEXT = Color3.fromRGB(115, 118, 134),
-            SUCCESS_BG = Color3.fromRGB(18, 48, 36),
-            SUCCESS_GREEN = Color3.fromRGB(68, 214, 142),
-            SUCCESS_TEXT = Color3.fromRGB(168, 248, 204),
-            WARN_BG = Color3.fromRGB(58, 44, 20),
-            WARN_AMBER = Color3.fromRGB(242, 188, 78),
-            ERROR_BG = Color3.fromRGB(64, 20, 26),
-            ERROR_RED = Color3.fromRGB(242, 82, 96),
+            DARK = Color3.fromRGB(11, 12, 18),              -- fond applicatif / zones en creux
+            PANEL = Color3.fromRGB(17, 19, 28),             -- panneaux principaux
+            SIDEBAR = Color3.fromRGB(21, 23, 35),           -- barre latérale
+            SURFACE = Color3.fromRGB(27, 30, 44),           -- cartes de premier niveau
+            SURFACE_ALT = Color3.fromRGB(35, 39, 56),       -- cartes secondaires
+            BUTTON = Color3.fromRGB(32, 36, 54),            -- boutons au repos
+            DEEP_VIOLET = Color3.fromRGB(64, 48, 132),      -- état actif / sélectionné
+            DEEP_VIOLET_HOVER = Color3.fromRGB(80, 61, 160),
+            ELECTRIC_VIOLET = Color3.fromRGB(140, 112, 255), -- accent principal
+            ELECTRIC_VIOLET_SOFT = Color3.fromRGB(186, 170, 255),
+            GREEN = Color3.fromRGB(56, 44, 122),            -- bouton de module actif
+            RED = Color3.fromRGB(32, 36, 54),               -- bouton de module inactif
+            WHITE = Color3.fromRGB(240, 242, 250),          -- texte principal
+            MUTED = Color3.fromRGB(198, 202, 220),          -- texte secondaire
+            MUTED_DIM = Color3.fromRGB(150, 156, 180),      -- texte tertiaire / placeholder
+            BORDER = Color3.fromRGB(64, 70, 98),            -- bordures et séparateurs
+            BLUE = Color3.fromRGB(32, 36, 54),
+            ORANGE = Color3.fromRGB(64, 48, 132),
+            PURPLE = Color3.fromRGB(32, 36, 54),
+            FLING_ON = Color3.fromRGB(104, 32, 66),
+            FLING_OFF = Color3.fromRGB(36, 30, 46),
+            FLING_ACTIVE_BORDER = Color3.fromRGB(226, 86, 136),
+            ADMIN_RED = Color3.fromRGB(236, 62, 78),
+            ADMIN_RED_BG = Color3.fromRGB(74, 24, 34),
+            ADMIN_RED_TEXT = Color3.fromRGB(255, 158, 168),
+            MOD_ORANGE = Color3.fromRGB(240, 136, 64),
+            FRIEND_BADGE = Color3.fromRGB(64, 204, 172),
+            FRIEND_BG = Color3.fromRGB(22, 62, 56),
+            DISABLED_BG = Color3.fromRGB(26, 29, 40),
+            DISABLED_TEXT = Color3.fromRGB(122, 128, 150),
+            SUCCESS_BG = Color3.fromRGB(20, 54, 42),
+            SUCCESS_GREEN = Color3.fromRGB(78, 222, 156),
+            SUCCESS_TEXT = Color3.fromRGB(176, 250, 212),
+            WARN_BG = Color3.fromRGB(66, 50, 24),
+            WARN_AMBER = Color3.fromRGB(244, 192, 86),
+            ERROR_BG = Color3.fromRGB(72, 26, 34),
+            ERROR_RED = Color3.fromRGB(246, 96, 110),
+            ERROR_TEXT = Color3.fromRGB(255, 190, 198),
+            INFO_BG = Color3.fromRGB(28, 40, 76),
+            INFO_TEXT = Color3.fromRGB(172, 192, 255),
+            INFO_BORDER = Color3.fromRGB(118, 144, 240),
+            HIGH_BG = Color3.fromRGB(70, 42, 20),
+            HIGH_TEXT = Color3.fromRGB(255, 182, 110),
+            HIGH_BORDER = Color3.fromRGB(232, 132, 56),
+            LOW_BG = Color3.fromRGB(42, 34, 74),
+            LOW_TEXT = Color3.fromRGB(214, 192, 255),
+            LOW_BORDER = Color3.fromRGB(146, 114, 226),
+            TOGGLE_OFF = Color3.fromRGB(88, 94, 124),
+            TOGGLE_OFF_LOCKED = Color3.fromRGB(72, 74, 92),
         },
     },
     Sounds = {
@@ -761,10 +789,10 @@ Core.Config = {
         Min = 40,
         Max = 120,
         Default = 70,
-        RenderStepName = "NEXUMPersistentFOV",
+        RenderStepName = "PURPUROXPersistentFOV",
     },
     Aimbot = {
-        RenderStepName = "NEXUMAimbot",
+        RenderStepName = "PURPUROXAimbot",
         DefaultTargetPart = "Head", -- "Head" | "UpperTorso"
         BaseResponsiveness = 72,
         MaxSpeedBoost = 95,
@@ -855,7 +883,9 @@ Core.Config = {
     },
     Invisibility = {
         Alpha = 0.88,
-        RemoteNames = { "NEXUMInvisibilitySync", "InvisibilitySync", "VisibilitySync", "PlayerControlInvisibilitySync" },
+        -- Le nom PURPUROX est cherche en premier ; les anciens noms restent
+        -- acceptes en lecture (recherche seulement, aucune creation).
+        RemoteNames = { "PURPUROXInvisibilitySync", "NEXUMInvisibilitySync", "InvisibilitySync", "VisibilitySync", "PlayerControlInvisibilitySync" },
     },
     Radar = {
         Range = 130,
@@ -912,7 +942,7 @@ Core.Config = {
         DefaultAutoGunPickup = false,
         AutoGunCooldown = 0.15,
         AutoGunPickupTimeout = 0.45,
-        AutoGunRemoteNames = { "NEXUMAutoGunSync", "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
+        AutoGunRemoteNames = { "PURPUROXAutoGunSync", "NEXUMAutoGunSync", "PlayerControlAutoGunSync", "AutoGunPickupSync", "MM2AutoGunSync" },
         GunFirstPersonZoom = 0.5,
         GunFirstPersonRestoreDelay = 0.15,
         DefaultMurderColor = Color3.fromRGB(235, 78, 42),
@@ -932,6 +962,17 @@ Core.Config = {
         MaxRaycastsPerTick = 6,
     },
     ESP = {
+        -- Palette ESP : FIXE et INDÉPENDANTE des thèmes (jamais retintée par
+        -- Core.Theme). Identité d'origine : blanc + rose-rouge.
+        Colors = {
+            White = Color3.fromRGB(244, 245, 250),      -- contour et texte des joueurs standards
+            RoseRed = Color3.fromRGB(214, 92, 117),     -- remplissage des joueurs standards
+            RoseRedDead = Color3.fromRGB(100, 45, 65),  -- remplissage d'un joueur mort
+            LockedFill = Color3.fromRGB(255, 0, 0),     -- cible verrouillée par l'Aimbot
+            LockedOutline = Color3.fromRGB(255, 40, 40),
+            LockedText = Color3.fromRGB(255, 60, 60),
+            GunDropText = Color3.fromRGB(242, 190, 100), -- étiquette ESP du GunDrop (fixe)
+        },
         AdminColor = Color3.fromRGB(255, 22, 38),
         ModColor = Color3.fromRGB(255, 110, 48),
         FriendOutlineColor = Color3.fromRGB(82, 232, 198),
@@ -944,7 +985,7 @@ Core.Config = {
         SmoothSpeed = 13,
         ServerSyncRate = 1 / 15,
         SyncAngleEpsilon = 0.015,
-        RenderStepName = "NEXUMHeadTracking",
+        RenderStepName = "PURPUROXHeadTracking",
         RemoteNames = { "HeadTrackingSync", "NeckReplication", "LookReplication" },
     },
     Chat = {
@@ -984,6 +1025,71 @@ Core.Config = {
     },
 }
 
+-- Palettes de thème centralisées : seule source de vérité des couleurs d'interface.
+-- UI.Colors contient la palette initiale (sombre) ; Core.Theme copie la palette
+-- choisie dans UI.Colors et la réécrit à chaud. Pour ajouter un thème, ajouter ici
+-- une palette (les rôles manquants sont complétés depuis la palette sombre).
+-- Les couleurs des ESP NE SONT PAS ici : voir Core.Config.ESP.Colors (indépendantes).
+Core.Config.UI.Palettes = {
+    dark = {},
+    -- Thème clair : palette propre (pas une inversion) — fonds lavande très clairs,
+    -- surfaces blanches cassées, accents violets profonds, bordures douces.
+    light = {
+        DARK = Color3.fromRGB(232, 230, 243),
+        PANEL = Color3.fromRGB(247, 246, 252),
+        SIDEBAR = Color3.fromRGB(240, 238, 249),
+        SURFACE = Color3.fromRGB(253, 252, 255),
+        SURFACE_ALT = Color3.fromRGB(243, 241, 251),
+        BUTTON = Color3.fromRGB(237, 234, 249),
+        DEEP_VIOLET = Color3.fromRGB(222, 214, 250),
+        DEEP_VIOLET_HOVER = Color3.fromRGB(212, 202, 246),
+        ELECTRIC_VIOLET = Color3.fromRGB(106, 72, 214),
+        ELECTRIC_VIOLET_SOFT = Color3.fromRGB(88, 58, 184),
+        GREEN = Color3.fromRGB(222, 214, 250),
+        RED = Color3.fromRGB(237, 234, 249),
+        WHITE = Color3.fromRGB(28, 24, 44),
+        MUTED = Color3.fromRGB(74, 70, 100),
+        MUTED_DIM = Color3.fromRGB(104, 100, 132),
+        BORDER = Color3.fromRGB(188, 184, 214),
+        BLUE = Color3.fromRGB(237, 234, 249),
+        ORANGE = Color3.fromRGB(222, 214, 250),
+        PURPLE = Color3.fromRGB(237, 234, 249),
+        FLING_ON = Color3.fromRGB(255, 222, 236),
+        FLING_OFF = Color3.fromRGB(238, 236, 247),
+        FLING_ACTIVE_BORDER = Color3.fromRGB(200, 60, 110),
+        ADMIN_RED = Color3.fromRGB(200, 36, 52),
+        ADMIN_RED_BG = Color3.fromRGB(255, 228, 230),
+        ADMIN_RED_TEXT = Color3.fromRGB(150, 20, 36),
+        MOD_ORANGE = Color3.fromRGB(200, 96, 20),
+        FRIEND_BADGE = Color3.fromRGB(20, 150, 124),
+        FRIEND_BG = Color3.fromRGB(214, 246, 238),
+        DISABLED_BG = Color3.fromRGB(230, 228, 240),
+        DISABLED_TEXT = Color3.fromRGB(122, 120, 146),
+        SUCCESS_BG = Color3.fromRGB(216, 244, 228),
+        SUCCESS_GREEN = Color3.fromRGB(24, 150, 96),
+        SUCCESS_TEXT = Color3.fromRGB(16, 100, 64),
+        WARN_BG = Color3.fromRGB(252, 240, 210),
+        WARN_AMBER = Color3.fromRGB(146, 94, 12),
+        ERROR_BG = Color3.fromRGB(255, 224, 228),
+        ERROR_RED = Color3.fromRGB(200, 40, 56),
+        ERROR_TEXT = Color3.fromRGB(160, 24, 40),
+        INFO_BG = Color3.fromRGB(224, 232, 255),
+        INFO_TEXT = Color3.fromRGB(32, 60, 156),
+        INFO_BORDER = Color3.fromRGB(96, 124, 226),
+        HIGH_BG = Color3.fromRGB(255, 232, 214),
+        HIGH_TEXT = Color3.fromRGB(150, 68, 12),
+        HIGH_BORDER = Color3.fromRGB(214, 116, 40),
+        LOW_BG = Color3.fromRGB(236, 228, 255),
+        LOW_TEXT = Color3.fromRGB(80, 48, 168),
+        LOW_BORDER = Color3.fromRGB(150, 116, 236),
+        TOGGLE_OFF = Color3.fromRGB(168, 164, 192),
+        TOGGLE_OFF_LOCKED = Color3.fromRGB(196, 193, 214),
+    },
+}
+for role, color in pairs(Core.Config.UI.Colors) do
+    Core.Config.UI.Palettes.dark[role] = color
+end
+
 -- Validation additive (Phase 3) : ne modifie aucune valeur, rapporte seulement.
 -- Appeler Core.Config.Validate() au Boot pour tracer les cles absentes/invalides.
 function Core.Config.Validate()
@@ -1014,6 +1120,15 @@ function Core.Config.Validate()
         for _, k in ipairs({ "PANEL", "SURFACE", "WHITE", "MUTED", "BORDER", "BUTTON" }) do
             if C.UI.Colors[k] == nil then issues[#issues + 1] = "Config.UI.Colors." .. k .. " manquant" end
         end
+    end
+    if type(C.UI) == "table" and type(C.UI.Palettes) == "table" then
+        if type(C.UI.Palettes.dark) ~= "table" then issues[#issues + 1] = "Config.UI.Palettes.dark manquant" end
+        if type(C.UI.Palettes.light) ~= "table" then issues[#issues + 1] = "Config.UI.Palettes.light manquant" end
+    else
+        issues[#issues + 1] = "Config.UI.Palettes manquant"
+    end
+    if type(C.ESP) ~= "table" or type(C.ESP.Colors) ~= "table" then
+        issues[#issues + 1] = "Config.ESP.Colors manquant"
     end
     return #issues == 0, issues
 end
@@ -1282,7 +1397,7 @@ Core.Diagnostics = (function()
         local rank = SEVERITY_RANK[sev] or 2
         if rank >= minConsoleLevel then
             local formatted = string.format(
-                "[NEXUM][%s][%s][%s][%s] %s",
+                "[PURPUROX][%s][%s][%s][%s] %s",
                 entry.timestamp.wall,
                 sev,
                 entry.module,
@@ -1994,7 +2109,12 @@ Core.Preferences = (function()
         if type(data.language) == "string" then data.language = string.lower(data.language) end
         if type(data.theme) == "string" then data.theme = string.lower(data.theme) end
         if data.language ~= "en" and data.language ~= "fr" then data.language = "fr" end
-        if data.theme ~= "light" and data.theme ~= "dark" then data.theme = "dark" end
+        -- Nom de thème : identifiant simple (dark, light, futures palettes).
+        -- Core.Theme vérifie ensuite qu'il existe dans Config.UI.Palettes et
+        -- retombe sur le thème sombre par défaut sinon.
+        if type(data.theme) ~= "string" or not string.match(data.theme, "^[a-z][%w_]*$") then
+            data.theme = "dark"
+        end
         return data
     end
 
@@ -2020,68 +2140,61 @@ end)()
 
 Core.Theme = (function()
     local Theme = {}
-    local DARK, LIGHT = {}, {}
-    -- Les composantes d'un Color3 sont normalisees (0..1) : on doit utiliser
-    -- Color3.new(v.R, v.G, v.B). Les passer a Color3.fromRGB (qui attend 0..255)
-    -- les ecrasait vers 0 et transformait toute la palette sombre en noir.
-    for k, v in pairs(Core.Config.UI.Colors) do
-        if typeof(v) == "Color3" then
-            DARK[k] = Color3.new(v.R, v.G, v.B)
+    local UI = Core.Config.UI
+
+    -- Copie profonde (composantes normalisees 0..1 -> Color3.new, jamais fromRGB).
+    local function clonePalette(src)
+        local out = {}
+        if type(src) == "table" then
+            for role, color in pairs(src) do
+                if typeof(color) == "Color3" then
+                    out[role] = Color3.new(color.R, color.G, color.B)
+                end
+            end
+        end
+        return out
+    end
+
+    -- Les palettes sont centralisees dans Core.Config.UI.Palettes (le sombre
+    -- est la palette de reference). Copie interne : UI.Colors peut etre reecrit
+    -- a chaud sans jamais alterer les palettes sources.
+    local Palettes = {}
+    local sourcePalettes = (type(UI.Palettes) == "table") and UI.Palettes or { dark = UI.Colors }
+    local hasSourceDark = type(sourcePalettes.dark) == "table" and next(sourcePalettes.dark) ~= nil
+    local basePalette = clonePalette(hasSourceDark and sourcePalettes.dark or UI.Colors)
+    for paletteName, paletteSrc in pairs(sourcePalettes) do
+        if type(paletteName) == "string" and type(paletteSrc) == "table" then
+            local clone = clonePalette(paletteSrc)
+            for role, color in pairs(basePalette) do
+                if clone[role] == nil then clone[role] = color end
+            end
+            Palettes[paletteName] = clone
         end
     end
-    local lightValues = {
-        DARK = Color3.fromRGB(226, 224, 238),
-        PANEL = Color3.fromRGB(246, 245, 251),
-        SIDEBAR = Color3.fromRGB(240, 238, 248),
-        SURFACE = Color3.fromRGB(252, 251, 255),
-        SURFACE_ALT = Color3.fromRGB(243, 241, 250),
-        BUTTON = Color3.fromRGB(234, 231, 246),
-        DEEP_VIOLET = Color3.fromRGB(222, 214, 250),
-        DEEP_VIOLET_HOVER = Color3.fromRGB(212, 202, 248),
-        ELECTRIC_VIOLET = Color3.fromRGB(112, 70, 214),
-        ELECTRIC_VIOLET_SOFT = Color3.fromRGB(96, 62, 190),
-        GREEN = Color3.fromRGB(222, 214, 250),
-        RED = Color3.fromRGB(232, 229, 244),
-        WHITE = Color3.fromRGB(28, 24, 44),
-        MUTED = Color3.fromRGB(74, 72, 98),
-        MUTED_DIM = Color3.fromRGB(106, 104, 130),
-        BORDER = Color3.fromRGB(198, 194, 220),
-        BLUE = Color3.fromRGB(232, 229, 244),
-        ORANGE = Color3.fromRGB(222, 214, 250),
-        PURPLE = Color3.fromRGB(232, 229, 244),
-        FLING_ON = Color3.fromRGB(255, 222, 236),
-        FLING_OFF = Color3.fromRGB(236, 234, 244),
-        FLING_ACTIVE_BORDER = Color3.fromRGB(200, 60, 110),
-        ADMIN_RED = Color3.fromRGB(200, 36, 52),
-        ADMIN_RED_BG = Color3.fromRGB(255, 228, 230),
-        ADMIN_RED_TEXT = Color3.fromRGB(150, 20, 36),
-        MOD_ORANGE = Color3.fromRGB(200, 96, 20),
-        FRIEND_BADGE = Color3.fromRGB(20, 150, 124),
-        FRIEND_BG = Color3.fromRGB(214, 246, 238),
-        DISABLED_BG = Color3.fromRGB(228, 227, 236),
-        DISABLED_TEXT = Color3.fromRGB(146, 144, 164),
-        SUCCESS_BG = Color3.fromRGB(216, 244, 228),
-        SUCCESS_GREEN = Color3.fromRGB(24, 150, 96),
-        SUCCESS_TEXT = Color3.fromRGB(16, 100, 64),
-        WARN_BG = Color3.fromRGB(250, 238, 206),
-        WARN_AMBER = Color3.fromRGB(176, 118, 20),
-        ERROR_BG = Color3.fromRGB(255, 224, 228),
-        ERROR_RED = Color3.fromRGB(200, 40, 56),
-    }
-    for k, v in pairs(DARK) do
-        if lightValues[k] ~= nil then
-            LIGHT[k] = lightValues[k]
-        elseif typeof(v) == "Color3" then
-            LIGHT[k] = Color3.new(v.R, v.G, v.B)
+    if Palettes.dark == nil then Palettes.dark = clonePalette(basePalette) end
+    -- Complete la palette de reference avec les roles declares ailleurs, puis
+    -- complete chaque palette avec les roles de reference : aucune palette ne
+    -- peut laisser un composant sans couleur.
+    for _, pal in pairs(Palettes) do
+        for role, color in pairs(pal) do
+            if Palettes.dark[role] == nil then Palettes.dark[role] = color end
+        end
+    end
+    for _, pal in pairs(Palettes) do
+        for role, color in pairs(Palettes.dark) do
+            if pal[role] == nil then pal[role] = color end
         end
     end
 
-    -- Nom de theme valide uniquement ("dark" ou "light", casse ignoree).
-    -- Toute valeur absente ou invalide retombe sur le theme sombre par defaut.
+    local DEFAULT_THEME = "dark"
+
+    -- Nom de theme valide uniquement s'il correspond a une palette declaree
+    -- dans Core.Config.UI.Palettes (casse ignoree). Ajouter une palette suffit
+    -- donc a la rendre selectionnable, sans modifier les composants.
     local function normalizeThemeName(name)
         if type(name) == "string" then
             local lower = string.lower(name)
-            if lower == "dark" or lower == "light" then
+            if Palettes[lower] ~= nil then
                 return lower
             end
         end
@@ -2092,18 +2205,24 @@ Core.Theme = (function()
         local valid = normalizeThemeName(saved)
         if valid then return valid end
         local fallback = normalizeThemeName(Core.Config.Settings and Core.Config.Settings.DefaultTheme)
-        return fallback or "dark"
+        if fallback then return fallback end
+        if Palettes[DEFAULT_THEME] ~= nil then return DEFAULT_THEME end
+        local first = next(Palettes)
+        return first or DEFAULT_THEME
     end
 
     local function paletteFor(name)
-        if name == "light" then return LIGHT end
-        return DARK
+        local key = normalizeThemeName(name)
+        if key then return Palettes[key] end
+        return Palettes[resolveThemeName(nil)] or {}
     end
 
+    -- Applique une palette entiere a la table partagee UI.Colors : tous les
+    -- composants qui lisent C.<ROLE> sont mis a jour d'un coup.
     local function applyPalette(palette)
-        local colors = Core.Config.UI.Colors
-        for k, v in pairs(palette) do
-            colors[k] = v
+        local colors = UI.Colors
+        for role, color in pairs(palette) do
+            colors[role] = color
         end
     end
 
@@ -2114,11 +2233,24 @@ Core.Theme = (function()
     end
 
     function Theme.GetPalette(name)
-        return paletteFor(normalizeThemeName(name))
+        return paletteFor(name)
+    end
+
+    function Theme.GetAvailable()
+        local names = {}
+        for name in pairs(Palettes) do
+            if type(name) == "string" then table.insert(names, name) end
+        end
+        table.sort(names)
+        return names
+    end
+
+    function Theme.IsValidName(name)
+        return normalizeThemeName(name) ~= nil
     end
 
     function Theme.Apply(name)
-        local nextMode = normalizeThemeName(name) or "dark"
+        local nextMode = normalizeThemeName(name) or resolveThemeName(nil)
         local previousMode = mode
         applyPalette(paletteFor(nextMode))
         local changed = (nextMode ~= mode)
@@ -2153,7 +2285,6 @@ Core.Theme = (function()
 
     return Theme
 end)()
-
 Core.Localization = (function()
     local Loc = {}
     local current = "fr"
@@ -2471,10 +2602,10 @@ Core.Localization = (function()
         ["Supervise les 24 modules via Core.ModuleManager, distingue premier chargement / rechargement / nouvelle version et nettoie proprement tout runtime précédent."] = "Supervises the 24 modules through Core.ModuleManager, distinguishes first load / reload / new version and cleanly tears down any previous runtime.",
         ["Assurer la stabilité de la session, éviter toute fuite mémoire et afficher la notification de changement de version uniquement lors d'un vrai changement."] = "Keep the session stable, avoid memory leaks and show the version-changed notification only on a real version change.",
         ["Couche Core (Runtime, Config, StateStore, RoleInspector, EventBus, ResourceManager, Localization, Theme, AllOff)"] = "Core layer (Runtime, Config, StateStore, RoleInspector, EventBus, ResourceManager, Localization, Theme, AllOff)",
-        ["Aucun (App.GetDiagnostics() / NEXUMApp.GetDiagnostics())"] = "None (App.GetDiagnostics() / NEXUMApp.GetDiagnostics())",
+        ["Aucun (App.GetDiagnostics() / PURPUROXApp.GetDiagnostics())"] = "None (App.GetDiagnostics() / PURPUROXApp.GetDiagnostics())",
         ["Initialisé automatiquement au lancement via App.Bootstrap()."] = "Automatically initialised at launch through App.Bootstrap().",
         ["Appeler App.Destroy() ou recharger le script pour nettoyer connexions, sons et interfaces."] = "Call App.Destroy() or reload the script to clean up connections, sounds and interfaces.",
-        ["Ne détruit jamais les ressources appartenant au jeu ou à d'autres scripts tiers. Les identifiants internes historiques NEXUM (RuntimeKey, NEXUMApp, signatures de build) sont conservés pour la compatibilité ; le nom affiché est PURPUROX."] = "Never destroys resources belonging to the game or other third-party scripts. Historical internal NEXUM identifiers (RuntimeKey, NEXUMApp, build signatures) are kept for compatibility; the displayed name is PURPUROX.",
+        ["Ne détruit jamais les ressources appartenant au jeu ou à d'autres scripts tiers. L'identité et les identifiants écrits sont désormais PURPUROX ; les anciens signets de versions précédentes sont seulement reconnus en lecture puis migrés automatiquement."] = "Never destroys resources belonging to the game or other third-party scripts. The identity and written identifiers are now PURPUROX; marks from previous versions are only read for migration and then cleaned up automatically.",
         ["Scan serveur, Capacités FE & Détection défensive"] = "Server scan, FE capabilities & Defensive detection",
         ["Tableau de diagnostic défensif + surveillance en temps réel des anomalies observables (« Détecter les cheats ») avec scores de confiance et historique."] = "Defensive diagnostic dashboard + real-time monitoring of observable anomalies (“Detect cheats”) with confidence scores and history.",
         ["Évaluer la sécurité observable, distinguer visuels locaux vs réplication FE et surveiller les comportements suspects sans faux positif isolé."] = "Assess observable security, distinguish local visuals vs FE replication and monitor suspicious behaviour without isolated false positives.",
@@ -4762,7 +4893,7 @@ UI.Feedback = (function()
         elseif variant == "error" then
             bgCol = C.ERROR_BG or Color3.fromRGB(64, 20, 26)
             accentCol = C.ERROR_RED or Color3.fromRGB(242, 82, 96)
-            textCol = Color3.fromRGB(255, 198, 204)
+            textCol = C.ERROR_TEXT or Color3.fromRGB(255, 198, 204)
             iconText = "✕"
         else
             bgCol = C.SURFACE
@@ -4772,10 +4903,12 @@ UI.Feedback = (function()
         end
 
         if not toastGui or not toastGui.Parent then
-            local oldToast = pg:FindFirstChild("NEXUM_ToastNotificationGUI") or pg:FindFirstChild("PC_ToastNotificationGUI")
+            local oldToast = pg:FindFirstChild("PURPUROX_ToastNotificationGUI")
+                or pg:FindFirstChild("NEXUM_ToastNotificationGUI")
+                or pg:FindFirstChild("PC_ToastNotificationGUI")
             if oldToast then pcall(function() oldToast:Destroy() end) end
             toastGui = Instance.new("ScreenGui")
-            toastGui.Name = "NEXUM_ToastNotificationGUI"
+            toastGui.Name = "PURPUROX_ToastNotificationGUI"
             toastGui.ResetOnSpawn = false
             toastGui.IgnoreGuiInset = true
             toastGui.DisplayOrder = 10050
@@ -5408,11 +5541,11 @@ Core.Documentation = (function()
         description = "Supervise les 24 modules via Core.ModuleManager, distingue premier chargement / rechargement / nouvelle version et nettoie proprement tout runtime précédent.",
         utility = "Assurer la stabilité de la session, éviter toute fuite mémoire et afficher la notification de changement de version uniquement lors d'un vrai changement.",
         location = "Couche Core (Runtime, Config, StateStore, RoleInspector, EventBus, ResourceManager, Localization, Theme, AllOff)",
-        shortcut = "Aucun (App.GetDiagnostics() / NEXUMApp.GetDiagnostics())",
+        shortcut = "Aucun (App.GetDiagnostics() / PURPUROXApp.GetDiagnostics())",
         activation = "Initialisé automatiquement au lancement via App.Bootstrap().",
         deactivation = "Appeler App.Destroy() ou recharger le script pour nettoyer connexions, sons et interfaces.",
         dependencies = "Core.Runtime, Core.Config, Core.Environment, Core.Diagnostics, UI.Feedback",
-        notes = "Ne détruit jamais les ressources appartenant au jeu ou à d'autres scripts tiers. Les identifiants internes historiques NEXUM (RuntimeKey, NEXUMApp, signatures de build) sont conservés pour la compatibilité ; le nom affiché est PURPUROX.",
+        notes = "Ne détruit jamais les ressources appartenant au jeu ou à d'autres scripts tiers. L'identité et les identifiants écrits sont désormais PURPUROX ; les anciens signets de versions précédentes sont seulement reconnus en lecture puis migrés automatiquement.",
     })
     registerEntry({
         id = "server_scan",
@@ -5937,13 +6070,21 @@ UI.MainMenu = (function()
     -- ========================================================================
     local refreshSidebarVisuals
 
+    -- Ordre de priorite des roles pour la table de correspondance RGB. Il ne
+    -- fixe PAS la liste des roles : buildThemeMap ajoute ensuite, par ordre
+    -- alphabetique, tout role present dans les palettes mais absent d'ici.
+    -- Un nouveau role ajoute a Core.Config.UI.Palettes est donc retint
+    -- automatiquement sans modifier les composants.
     local THEME_ROLE_ORDER = {
         "DEEP_VIOLET", "BUTTON", "DARK", "PANEL", "SIDEBAR", "SURFACE", "SURFACE_ALT",
         "DEEP_VIOLET_HOVER", "ELECTRIC_VIOLET", "ELECTRIC_VIOLET_SOFT", "WHITE", "MUTED",
         "MUTED_DIM", "BORDER", "FLING_ON", "FLING_OFF", "FLING_ACTIVE_BORDER", "ADMIN_RED",
         "ADMIN_RED_BG", "ADMIN_RED_TEXT", "MOD_ORANGE", "FRIEND_BADGE", "FRIEND_BG",
         "DISABLED_BG", "DISABLED_TEXT", "SUCCESS_BG", "SUCCESS_GREEN", "SUCCESS_TEXT",
-        "WARN_BG", "WARN_AMBER", "ERROR_BG", "ERROR_RED", "RED", "GREEN", "BLUE", "ORANGE", "PURPLE",
+        "WARN_BG", "WARN_AMBER", "ERROR_BG", "ERROR_RED", "ERROR_TEXT",
+        "INFO_BG", "INFO_TEXT", "INFO_BORDER", "HIGH_BG", "HIGH_TEXT", "HIGH_BORDER",
+        "LOW_BG", "LOW_TEXT", "LOW_BORDER", "TOGGLE_OFF", "TOGGLE_OFF_LOCKED",
+        "RED", "GREEN", "BLUE", "ORANGE", "PURPLE",
     }
 
     local function rgbKey(color)
@@ -5957,7 +6098,31 @@ UI.MainMenu = (function()
 
     local function buildThemeMap(oldPalette, newPalette)
         local map = {}
+        local seenRole = {}
         for _, role in ipairs(THEME_ROLE_ORDER) do
+            seenRole[role] = true
+            local oc, nc = oldPalette[role], newPalette[role]
+            if typeof(oc) == "Color3" and typeof(nc) == "Color3" then
+                local key = rgbKey(oc)
+                if map[key] == nil then map[key] = nc end
+            end
+        end
+        -- Roles supplementaires declares dans les palettes (ex. future palette
+        -- ou role ajoute a Core.Config.UI.Colors) : ajoutes de facon stable.
+        local extra = {}
+        local function collect(palette)
+            if type(palette) ~= "table" then return end
+            for role, color in pairs(palette) do
+                if type(role) == "string" and not seenRole[role] then
+                    seenRole[role] = true
+                    table.insert(extra, role)
+                end
+            end
+        end
+        collect(oldPalette)
+        collect(newPalette)
+        table.sort(extra)
+        for _, role in ipairs(extra) do
             local oc, nc = oldPalette[role], newPalette[role]
             if typeof(oc) == "Color3" and typeof(nc) == "Color3" then
                 local key = rgbKey(oc)
@@ -5972,10 +6137,37 @@ UI.MainMenu = (function()
         return map[rgbKey(color)] or color
     end
 
+    -- Les ESP (joueurs, GunDrop) portent une palette FIXE blanc + rose-rouge
+    -- (Core.Config.ESP.Colors) independante des themes : le retint les ignore
+    -- toujours, dans le menu comme dans le radar ou les snapshots AllOff.
+    local THEME_EXEMPT_NAMES = {
+        LocalESPContainer = true,
+        LocalESPHighlight = true,
+        LocalESPNameTag = true,
+        LocalGunDropESP = true,
+    }
+
+    local function isThemeExempt(inst)
+        local node = inst
+        local guard = 0
+        while node and guard < 16 do
+            if THEME_EXEMPT_NAMES[node.Name] == true then return true end
+            local tag = nil
+            pcall(function() tag = node:GetAttribute("PC_ThemeExempt") end)
+            if tag == true then return true end
+            node = node.Parent
+            guard = guard + 1
+        end
+        return false
+    end
+
     local function recolorTree(root, map)
         if not root then return end
+        if isThemeExempt(root) then return end
         for _, d in ipairs(root:GetDescendants()) do
-            if d:IsA("GuiObject") then
+            if isThemeExempt(d) then
+                -- ignore (ESP a palette fixe)
+            elseif d:IsA("GuiObject") then
                 local bg = mapColor(d.BackgroundColor3, map)
                 if d.BackgroundColor3 ~= bg then d.BackgroundColor3 = bg end
                 if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
@@ -5998,6 +6190,7 @@ UI.MainMenu = (function()
                 local sc = mapColor(d.Color, map)
                 if d.Color ~= sc then d.Color = sc end
             end
+            if not isThemeExempt(d) then
             local base = d:GetAttribute("BaseColor")
             if typeof(base) == "Color3" then
                 local newBase = mapColor(base, map)
@@ -6011,6 +6204,7 @@ UI.MainMenu = (function()
                     if d.BackgroundColor3 ~= newBase then d.BackgroundColor3 = newBase end
                 end
             end
+            end
         end
     end
 
@@ -6018,8 +6212,13 @@ UI.MainMenu = (function()
     local allOffPrev = {}
 
     function Menu.RefreshThemeVisuals(mode, oldMode)
-        local nextMode = (mode == "light") and "light" or "dark"
-        local prevMode = oldMode or (nextMode == "light" and "dark" or "light")
+        local nextMode = Core.Theme.IsValidName(mode) and string.lower(mode) or Core.Theme.Get()
+        local prevMode = oldMode
+        if not Core.Theme.IsValidName(prevMode) then
+            prevMode = (nextMode == "light") and "dark" or "light"
+        else
+            prevMode = string.lower(prevMode)
+        end
         local oldPalette = Core.Theme.GetPalette(prevMode)
         local newPalette = Core.Theme.GetPalette(nextMode)
         local map = buildThemeMap(oldPalette, newPalette)
@@ -6161,7 +6360,7 @@ UI.MainMenu = (function()
                             local bar = obj:FindFirstChild("StatusIndicator")
                             if bar then
                                 local isOn = string.sub(tostring(obj.Text or ""), -4) == ": ON"
-                                bar.BackgroundColor3 = isOn and C.ELECTRIC_VIOLET or Color3.fromRGB(92, 96, 122)
+                                bar.BackgroundColor3 = isOn and C.ELECTRIC_VIOLET or C.TOGGLE_OFF
                             end
                             local st = obj:FindFirstChildOfClass("UIStroke")
                             applyHoverVisual(obj, st, nil, true)
@@ -6241,7 +6440,7 @@ UI.MainMenu = (function()
         statusBar.AnchorPoint = Vector2.new(0, 0.5)
         statusBar.Position = UDim2.new(0, -12, 0.5, 0)
         statusBar.Size = UDim2.fromOffset(3, barHeight)
-        statusBar.BackgroundColor3 = Color3.fromRGB(92, 96, 122)
+        statusBar.BackgroundColor3 = C.TOGGLE_OFF
         statusBar.BorderSizePixel = 0
         statusBar.ZIndex = button.ZIndex + 1
         statusBar.Parent = button
@@ -7700,7 +7899,7 @@ UI.MainMenu = (function()
         for _, dot in ipairs(mm2LockManaged.dots) do
             if dot and dot.Parent then
                 local orig = captureOriginalColor(dot, "OrigBgColor", "BackgroundColor3")
-                dot.BackgroundColor3 = locked and Color3.fromRGB(92, 94, 108) or (orig or C.MUTED)
+                dot.BackgroundColor3 = locked and C.TOGGLE_OFF_LOCKED or (orig or C.MUTED)
             end
         end
 
@@ -7736,7 +7935,7 @@ UI.MainMenu = (function()
                     btn.TextColor3 = C.DISABLED_TEXT
                     local bar = btn:FindFirstChild("StatusIndicator")
                     if bar then
-                        bar.BackgroundColor3 = Color3.fromRGB(70, 72, 82)
+                        bar.BackgroundColor3 = C.DISABLED_BG
                     end
                     local st = btn:FindFirstChildOfClass("UIStroke")
                     if st then
@@ -7896,7 +8095,7 @@ UI.MainMenu = (function()
         noticeLbl.Size = UDim2.new(1, -28, 1, 0)
         noticeLbl.BackgroundTransparency = 1
         noticeLbl.Text = "Section disponible uniquement dans Murder Mystery 2 — les contrôles MM2 sont verrouillés hors du jeu."
-        noticeLbl.TextColor3 = Color3.fromRGB(246, 214, 140)
+        noticeLbl.TextColor3 = C.WARN_AMBER
         noticeLbl.Font = Enum.Font.Gotham
         noticeLbl.TextSize = 12
         noticeLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -8004,7 +8203,7 @@ UI.MainMenu = (function()
             "GUN DROP ESP",
             "Affiche ou masque le marqueur du GunDrop au sol dans l'ESP en direct.",
             "Synchronisé avec Modules.ESP sans impacter Murderer/Sheriff ESP.",
-            Color3.fromRGB(242, 190, 100),
+            C.WARN_AMBER,
             24, 362, 188,
             "MM2GunDropToggle",
             "GUN DROP ESP : ON"
@@ -8734,15 +8933,15 @@ UI.MainMenu = (function()
         local C = Core.Config.UI.Colors
         if level == "Élevé" or level == "Protection confirmée"
             or level == "Disponible et répliquée dans un environnement autorisé" then
-            return Color3.fromRGB(22, 62, 46), Color3.fromRGB(92, 232, 168), Color3.fromRGB(58, 185, 130)
+            return C.SUCCESS_BG, C.SUCCESS_GREEN, C.SUCCESS_GREEN
         elseif level == "Disponible localement" then
-            return Color3.fromRGB(28, 36, 68), Color3.fromRGB(168, 188, 255), Color3.fromRGB(118, 138, 235)
+            return C.INFO_BG, C.INFO_TEXT, C.INFO_BORDER
         elseif level == "Moyen" or level == "Protection supposée"
             or level == "Nécessite une validation serveur"
             or level == "Dépend des permissions disponibles" then
-            return Color3.fromRGB(64, 50, 22), Color3.fromRGB(244, 198, 96), Color3.fromRGB(210, 160, 62)
+            return C.WARN_BG, C.WARN_AMBER, C.WARN_AMBER
         elseif level == "Faible" then
-            return Color3.fromRGB(68, 22, 28), Color3.fromRGB(255, 118, 128), Color3.fromRGB(218, 66, 78)
+            return C.ERROR_BG, C.ERROR_RED, C.ERROR_RED
         else
             return C.SURFACE_ALT, C.MUTED, C.BORDER
         end
@@ -8751,15 +8950,15 @@ UI.MainMenu = (function()
     local function getCheatStatusPalette(statusText)
         local C = Core.Config.UI.Colors
         if statusText == "Détection confirmée" then
-            return Color3.fromRGB(68, 20, 26), Color3.fromRGB(255, 118, 128), Color3.fromRGB(228, 64, 82)
+            return C.ERROR_BG, C.ERROR_RED, C.ERROR_RED
         elseif statusText == "Forte suspicion" then
-            return Color3.fromRGB(64, 38, 18), Color3.fromRGB(255, 174, 92), Color3.fromRGB(235, 128, 52)
+            return C.HIGH_BG, C.HIGH_TEXT, C.HIGH_BORDER
         elseif statusText == "Suspicion modérée" then
-            return Color3.fromRGB(58, 50, 20), Color3.fromRGB(246, 206, 98), Color3.fromRGB(210, 168, 62)
+            return C.WARN_BG, C.WARN_AMBER, C.WARN_AMBER
         elseif statusText == "Faible suspicion" then
-            return Color3.fromRGB(36, 32, 54), Color3.fromRGB(220, 194, 255), Color3.fromRGB(146, 114, 218)
+            return C.LOW_BG, C.LOW_TEXT, C.LOW_BORDER
         else
-            return C.SURFACE_ALT, Color3.fromRGB(132, 228, 176), C.BORDER
+            return C.SURFACE_ALT, C.SUCCESS_GREEN, C.BORDER
         end
     end
 
@@ -9036,7 +9235,7 @@ UI.MainMenu = (function()
             local msg = getChatMessage()
             if msg == "" then
                 chatToolsStatus.Text = Core.Localization.Translate("Message vide : écris quelque chose d'abord.")
-                chatToolsStatus.TextColor3 = Color3.fromRGB(245, 175, 90)
+                chatToolsStatus.TextColor3 = C.WARN_AMBER
                 return false
             end
             local chatMod = Core.ModuleManager.GetModule("ChatSender")
@@ -10269,7 +10468,7 @@ UI.MainMenu = (function()
                 addLine(cgCard, "• " .. tostring(row), C.MUTED, Enum.Font.Code, 12, idx + 1)
             end
 
-            local feasCard = createReportCard("PhysicsFeasibilityCard", C.DARK, Color3.fromRGB(255, 170, 72))
+            local feasCard = createReportCard("PhysicsFeasibilityCard", C.DARK, C.HIGH_BORDER)
             addLine(feasCard, "FAISABILITÉ FLING → VIDE SUR SERVEUR TIERS (EXECUTOR EXTERNE)", C.WHITE, Enum.Font.GothamBold, 13, 1)
             local feasRows = phys.feasibilityRows or {}
             if #feasRows == 0 then
@@ -10287,7 +10486,7 @@ UI.MainMenu = (function()
                 addLine(targetsCard, "• Aucun autre joueur présent pour l'évaluation physique.", C.MUTED, Enum.Font.Code, 13, 2)
             else
                 for idx, trow in ipairs(targetRows) do
-                    local col = trow.available and Color3.fromRGB(92, 232, 168) or Color3.fromRGB(255, 130, 136)
+                    local col = trow.available and C.SUCCESS_GREEN or C.ERROR_RED
                     local prefix = trow.available and "[DISPONIBLE]" or "[INDISPONIBLE]"
                     addLine(
                         targetsCard,
@@ -11177,8 +11376,8 @@ UI.MainMenu = (function()
         previewBtn.Name = "POVPreviewButton"
         previewBtn.Position = UDim2.fromOffset(10, 45)
         previewBtn.Size = UDim2.fromOffset(224, 140)
-        previewBtn.BackgroundColor3 = Color3.fromRGB(14, 17, 26)
-        previewBtn:SetAttribute("BaseColor", Color3.fromRGB(14, 17, 26))
+        previewBtn.BackgroundColor3 = C.DARK
+        previewBtn:SetAttribute("BaseColor", C.DARK)
         previewBtn.BackgroundTransparency = 1
         previewBtn:SetAttribute("BaseBgTrans", 1)
         previewBtn.Text = ""
@@ -11196,7 +11395,7 @@ UI.MainMenu = (function()
         local viewport = Instance.new("ViewportFrame")
         viewport.Name = "MiniPOVViewport"
         viewport.Size = UDim2.fromScale(1, 1)
-        viewport.BackgroundColor3 = Color3.fromRGB(14, 17, 26)
+        viewport.BackgroundColor3 = C.DARK
         viewport.BackgroundTransparency = 0.04
         viewport:SetAttribute("BaseBgTrans", 0.04)
         viewport.ImageTransparency = 0
@@ -11582,11 +11781,11 @@ UI.MainMenu = (function()
                 spyActiveBadge.BackgroundColor3 = C.DEEP_VIOLET
                 spyActiveBadge.TextColor3 = Color3.fromRGB(255, 208, 118)
             elseif isSpyActiveCard then
-                cardStroke.Color = Color3.fromRGB(255, 170, 72)
+                cardStroke.Color = C.HIGH_BORDER
                 cardStroke.Thickness = 2
                 cardStroke:SetAttribute("HoverPrevTrans", 0.02)
                 setBaseStrokeTrans(cardStroke, 0.02)
-                previewStroke.Color = Color3.fromRGB(255, 170, 72)
+                previewStroke.Color = C.HIGH_BORDER
                 previewTargetTrans = 0.04
                 spyActiveBadge.Visible = true
                 spyActiveBadge.Size = UDim2.fromOffset(96, 15)
@@ -12158,7 +12357,7 @@ Modules.Invisibility = (function()
     local Mod = {}
     local ctx = nil
     local boundRuntimeId = nil
-    local RENDER_RESTORE_NAME = "NEXUMInvisibilityRestore"
+    local RENDER_RESTORE_NAME = "PURPUROXInvisibilityRestore"
     local SAFE_ALTITUDE_OFFSET = 50000
     local MAX_RING_ENTRIES = 40
 
@@ -13125,7 +13324,7 @@ Modules.Aimbot = (function()
             btn.TextColor3 = C.DISABLED_TEXT
             local bar = btn:FindFirstChild("StatusIndicator")
             if bar then
-                bar.BackgroundColor3 = Color3.fromRGB(70, 72, 82)
+                bar.BackgroundColor3 = C.DISABLED_BG
             end
             local hint = btn:FindFirstChild("KeyHint")
             if hint then
@@ -14137,13 +14336,14 @@ Modules.ESP = (function()
         local humanoid = character:FindFirstChildOfClass("Humanoid")
         if not head or not humanoid then return end
 
-        local C = ctx.Config.UI.Colors
+        -- Palette ESP fixe (blanc + rose-rouge), indépendante du thème actif.
+        local EspColors = ctx.Config.ESP.Colors
 
         local highlight = Instance.new("Highlight")
         highlight.Name = "LocalESPHighlight"
         highlight.Adornee = character
-        highlight.FillColor = C.WHITE
-        highlight.OutlineColor = C.WHITE
+        highlight.FillColor = EspColors.White
+        highlight.OutlineColor = EspColors.White
         highlight.FillTransparency = 0.6
         highlight.OutlineTransparency = 0
         highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
@@ -14163,7 +14363,7 @@ Modules.ESP = (function()
         label.Name = "TagLabel"
         label.Size = UDim2.fromScale(1, 1)
         label.BackgroundTransparency = 1
-        label.TextColor3 = C.WHITE
+        label.TextColor3 = EspColors.White
         label.Font = Enum.Font.GothamBold
         label.TextScaled = true
         label.TextStrokeTransparency = 0.3
@@ -14262,7 +14462,7 @@ Modules.ESP = (function()
         local localRoot = localCharacter and localCharacter:FindFirstChild("HumanoidRootPart")
         if not localRoot then return end
 
-        local C = ctx.Config.UI.Colors
+        local EspColors = ctx.Config.ESP.Colors
         local lockedTarget = ctx.State.Get("aimbotLockedTarget")
 
         for _, target in ipairs(Players:GetPlayers()) do
@@ -14303,9 +14503,9 @@ Modules.ESP = (function()
                         end
 
                         if target == lockedTarget then
-                            objects.highlight.FillColor = Color3.fromRGB(255, 0, 0)
-                            objects.highlight.OutlineColor = Color3.fromRGB(255, 40, 40)
-                            objects.label.TextColor3 = Color3.fromRGB(255, 60, 60)
+                            objects.highlight.FillColor = EspColors.LockedFill
+                            objects.highlight.OutlineColor = EspColors.LockedOutline
+                            objects.label.TextColor3 = EspColors.LockedText
                         elseif mm2Color and staffColor then
                             -- Préservation totale des couleurs MM2 (Murderer/Sheriff) tout en signalant Admin/Mod sur le contour
                             objects.highlight.FillColor = mm2Color
@@ -14321,10 +14521,10 @@ Modules.ESP = (function()
                             objects.label.TextColor3 = staffColor
                         else
                             objects.highlight.FillColor = humanoid.Health > 0
-                                and Color3.fromRGB(214, 92, 117)
-                                or Color3.fromRGB(100, 45, 65)
-                            objects.highlight.OutlineColor = C.WHITE
-                            objects.label.TextColor3 = C.WHITE
+                                and EspColors.RoseRed
+                                or EspColors.RoseRedDead
+                            objects.highlight.OutlineColor = EspColors.White
+                            objects.label.TextColor3 = EspColors.White
                         end
 
                         if not objects.highlight.Enabled then objects.highlight.Enabled = true end
@@ -14394,7 +14594,7 @@ Modules.ESP = (function()
         label.Size = UDim2.fromScale(1, 1)
         label.BackgroundTransparency = 1
         label.Text = "SHERIFF GUN"
-        label.TextColor3 = Color3.fromRGB(242, 190, 100)
+        label.TextColor3 = ctx.Config.ESP.Colors.GunDropText
         label.Font = Enum.Font.GothamBold
         label.TextSize = 14
         label.TextStrokeTransparency = 0.2
@@ -14600,7 +14800,7 @@ Modules.Flight = (function()
     local Mod = {}
     local ctx = nil
 
-    -- [[[NEXUM-BANK-BEGIN]]]
+    -- [[[PURPUROX-BANK-BEGIN]]]
     -- Noyau PUR du roulis lateral : nombres uniquement, aucune API Roblox.
     -- Extraire/tester hors jeu : tools/test-bank.sh. Ne pas ajouter de
     -- Vector3/CFrame ici, sinon le banc refuse de charger le bloc.
@@ -14637,7 +14837,7 @@ Modules.Flight = (function()
         local alpha = 1 - math.exp(-rate * clampedDt)
         return current + (target - current) * alpha
     end
-    -- [[[NEXUM-BANK-END]]]
+    -- [[[PURPUROX-BANK-END]]]
 
     Mod.Bank = Bank
     local boundRuntimeId = nil
@@ -15760,7 +15960,7 @@ Modules.HeadTracking = (function()
             ctx.Maid:CleanTask("Signal_HeadTrackRender")
         end
         if isRenderBound and ctx and ctx.Services.RunService then
-            local bindName = ctx.Config.HeadTracking.RenderStepName or "NEXUMHeadTracking"
+            local bindName = ctx.Config.HeadTracking.RenderStepName or "PURPUROXHeadTracking"
             pcall(function()
                 ctx.Services.RunService:UnbindFromRenderStep(bindName)
             end)
@@ -15775,7 +15975,7 @@ Modules.HeadTracking = (function()
 
         local myRuntimeId = boundRuntimeId
         local cfg = ctx.Config.HeadTracking
-        local bindName = cfg.RenderStepName or "NEXUMHeadTracking"
+        local bindName = cfg.RenderStepName or "PURPUROXHeadTracking"
 
         -- Stepped s'exécute après PreAnimation (Transform à jour avant le rendu physique)
         ctx.Diag.SafeConnect(ctx.Maid, RunService.Stepped, "HeadTracking", "HeadTrackStepped", function(_, stepDt)
@@ -22036,7 +22236,7 @@ Modules.MM2 = (function()
             btn.BackgroundColor3 = C.DISABLED_BG
             btn.TextColor3 = C.DISABLED_TEXT
             if bar then
-                bar.BackgroundColor3 = Color3.fromRGB(70, 72, 82)
+                bar.BackgroundColor3 = C.DISABLED_BG
             end
             if stroke then
                 stroke.Color = C.BORDER
@@ -22060,7 +22260,7 @@ Modules.MM2 = (function()
                 UI.MainMenu.SetStrokeBaseTransparency(stroke, targetTrans)
             end
             if bar then
-                bar.BackgroundColor3 = isOn and C.ELECTRIC_VIOLET or Color3.fromRGB(92, 96, 122)
+                bar.BackgroundColor3 = isOn and C.ELECTRIC_VIOLET or C.TOGGLE_OFF
             end
             UI.MainMenu.ApplyHoverVisual(btn, stroke, { lift = 0.07 }, true)
         end
@@ -23322,7 +23522,7 @@ Modules.MM2 = (function()
                 UI.Feedback.CyberFeedback(
                     "uiClick",
                     nextVal and "GUN DROP ESP : ON" or "GUN DROP ESP : OFF",
-                    Color3.fromRGB(242, 190, 100),
+                    C.WARN_AMBER,
                     0.14
                 )
             end)
@@ -25962,7 +26162,7 @@ Modules.ChatSender = (function()
         local raw = el.chatInput and tostring(el.chatInput.Text or "") or ""
         local msg = trimText(raw)
         if msg == "" then
-            setStatus("MESSAGE REFUSÉ : champ vide (saisissez un texte).", Color3.fromRGB(245, 175, 90))
+            setStatus("MESSAGE REFUSÉ : champ vide (saisissez un texte).", C.WARN_AMBER)
             return false
         end
 
@@ -26001,7 +26201,7 @@ Modules.ChatSender = (function()
                 recordDispatch(thisSeq, "ENVOI TEMPORAIREMENT LIMITÉ", detail, transport)
                 setStatus(
                     string.format("ENVOI TEMPORAIREMENT LIMITÉ (#%d) : %s", thisSeq, tostring(detail)),
-                    Color3.fromRGB(245, 175, 90)
+                    C.WARN_AMBER
                 )
             elseif outcome == "REFUSED" then
                 refusedCount += 1
@@ -26054,7 +26254,7 @@ Modules.ChatSender = (function()
             elseif outcome == "RATE_LIMITED" then
                 rateLimitedCount += 1
                 recordDispatch(thisSeq, "ENVOI TEMPORAIREMENT LIMITÉ", detail, transport)
-                setStatus(string.format("ENVOI TEMPORAIREMENT LIMITÉ (#%d) : %s", thisSeq, tostring(detail)), Color3.fromRGB(245, 175, 90))
+                setStatus(string.format("ENVOI TEMPORAIREMENT LIMITÉ (#%d) : %s", thisSeq, tostring(detail)), C.WARN_AMBER)
             elseif outcome == "REFUSED" then
                 refusedCount += 1
                 recordDispatch(thisSeq, "MESSAGE REFUSÉ", detail, transport)
@@ -26339,7 +26539,7 @@ Modules.EmotesSystem = (function()
         emotesEnv = nil
     end
 
-    -- PONTS NEXUM 3.8.0 : exposition propre, vers la section Emotes du menu
+    -- PONTS PURPUROX 3.8.0 : exposition propre, vers la section Emotes du menu
     -- principal, des fonctionnalites du moteur isole (wrappeur + wheel).
     -- Les fonctions restent definies dans l'env isole (identifiants historiques
     -- inchanges, persistance 7yd7/ conservee) ; seuls des alias stables sont
@@ -26361,7 +26561,7 @@ Modules.EmotesSystem = (function()
             toggleSpeedEmote = env.toggleSpeedEmote,
             toggleFavoriteMode = env.toggleFavoriteMode,
             toggleAutoReload = env.toggleAutoReload,
-            toggleMode = env.toggleModeNexum,
+            toggleMode = env.toggleModePurpurox,
             toggleFavorite = env.toggleFavorite,
             toggleFavoriteAnimation = env.toggleFavoriteAnimation,
             searchEmotes = env.searchEmotes,
@@ -26384,7 +26584,7 @@ Modules.EmotesSystem = (function()
             SwitchEmotePage = env.SwitchEmotePage,
             EmotesThemesRef = env.EmotesThemesRef,
             EmotesCurrentThemeNameRef = env.EmotesCurrentThemeNameRef,
-            getCurrentPageItemsNexum = env.getCurrentPageItemsNexum,
+            getCurrentPageItemsPurpurox = env.getCurrentPageItemsPurpurox,
             pickRandomItemForMode = env.pickRandomItemForMode,
         }
         local hasAny = false
@@ -27071,7 +27271,7 @@ Modules.EmotesSystem = (function()
                 end
 
                 -- ==========================================================
-                -- NEXUM 3.10.1 : neutralisation du zoom au survol.
+                -- PURPUROX 3.10.1 : neutralisation du zoom au survol.
                 -- Le script distant OpenEmote.lua (bouton flottant d'emotes
                 -- mobiles) agrandit son bouton de 10% au survol via un
                 -- TweenService sur Size (setupHoverEffect). On retire l'appel
@@ -27083,11 +27283,11 @@ Modules.EmotesSystem = (function()
                 if type(content) == "string" and content:find("setupHoverEffect", 1, true) then
                     content = content:gsub(
                         "setupHoverEffect%(button%)",
-                        "-- setupHoverEffect neutralise par NEXUM : aucun changement de taille au survol"
+                        "-- setupHoverEffect neutralise par PURPUROX : aucun changement de taille au survol"
                     )
                     content = content .. [==[
 
--- NEXUM 3.10.1 : garde anti-redimensionnement + surbrillance au survol
+-- PURPUROX 3.10.1 : garde anti-redimensionnement + surbrillance au survol
 do
     pcall(function()
         local cgOpen = game:GetService("CoreGui")
@@ -28303,7 +28503,7 @@ end
             local themes = LoadThemes()
             local currentThemeName = Config.SelectedTheme or themes.Selected or "Default"
 
-            -- PONTS NEXUM (3.8.0) : exposition dans l'env isole pour la
+            -- PONTS PURPUROX (3.8.0) : exposition dans l'env isole pour la
             -- section Emotes (noms + application de theme). L'import de
             -- backup reassignant `themes` met a jour cette reference.
             EmotesThemesRef = themes
@@ -30423,11 +30623,11 @@ end
                 return items
             end
 
-            -- PONTS NEXUM (3.8.0) : items de la page courante, meme
+            -- PONTS PURPUROX (3.8.0) : items de la page courante, meme
             -- decoupage que updateEmotes/updateAnimations (categories,
             -- random en tete de 1re page portant le random). Lecture seule :
             -- ne modifie ni State ni la roue.
-            function getCurrentPageItemsNexum()
+            function getCurrentPageItemsPurpurox()
                 local categories = getCategoryStats()
                 local accumulated = 0
                 for _, cat in ipairs(categories) do
@@ -32897,10 +33097,10 @@ end
                 end
             end
 
-            -- PONTS NEXUM (3.8.0) : bascule emote<->animation reutilisant
+            -- PONTS PURPUROX (3.8.0) : bascule emote<->animation reutilisant
             -- EXACTEMENT la logique du bouton Changepage de la roue
             -- (meme sequence, memes monitors), exposee pour la section.
-            function toggleModeNexum()
+            function toggleModePurpurox()
                 stopEmoteClickDetection()
                 if State.animImageSpamConn then
                     State.animImageSpamConn:Disconnect()
@@ -35043,7 +35243,7 @@ end
         end
         bootEmotesBody()
 
-        -- PONTS NEXUM (3.8.0) : les references de l'environnement isole sont
+        -- PONTS PURPUROX (3.8.0) : les references de l'environnement isole sont
         -- publiees ICI seulement : toute reference ulterieure via l'env est
         -- matérialisee contre la table _ENV a ce moment-la, donc stable.
         publishEmotesApi(emotesEnv)
@@ -35101,7 +35301,7 @@ end
     end
 
     -- ========================================================================
-    -- API PUBLIQUE NEXUM (3.8.0) — consommee par la section Emotes du menu.
+    -- API PUBLIQUE PURPUROX (3.8.0) — consommee par la section Emotes du menu.
     -- Chaque fonction delegue a la reference publiee par publishEmotesApi
     -- (env isole) ; si le moteur n'a pas encore demarre ou a echoue, elle
     -- refuse proprement (false + raison) au lieu d'echouer silencieusement.
@@ -35374,10 +35574,10 @@ end
 
     function Mod.GetCurrentPageItems()
         local envRef = emotesEnv
-        if not envRef or type(envRef.getCurrentPageItemsNexum) ~= "function" then
+        if not envRef or type(envRef.getCurrentPageItemsPurpurox) ~= "function" then
             return {}, nil
         end
-        local ok, items, category = pcall(envRef.getCurrentPageItemsNexum)
+        local ok, items, category = pcall(envRef.getCurrentPageItemsPurpurox)
         if not ok or type(items) ~= "table" then
             return {}, nil
         end
@@ -35710,7 +35910,7 @@ function App.Bootstrap()
         btn.TextColor3 = C.DISABLED_TEXT
         local bar = btn:FindFirstChild("StatusIndicator")
         if bar then
-            bar.BackgroundColor3 = Color3.fromRGB(70, 72, 82)
+            bar.BackgroundColor3 = C.DISABLED_BG
         end
         local hint = btn:FindFirstChild("KeyHint")
         if hint then
