@@ -63,6 +63,13 @@
         ne modifie jamais Humanoid.WalkSpeed et demande a WalkSpeed.Reapply() de
         reaffirmer la valeur a sa sortie ; Tout desactiver suspend/restaure le
         module sans effacer la valeur personnalisee.
+      - Fling : corps local NON ancre teleporte au contact de la position
+        predite de la cible (toute distance, aucune limite de portee) avec
+        rotation extreme du HumanoidRootPart local (contrainte AngularVelocity
+        repliquee, propriete reseau de ce client) ; aucune ecriture sur les
+        pieces de la cible ; retour a l'origine et destruction de la contrainte
+        a l'arret. Resultat non garanti (propriete reseau, filtrage serveur,
+        cibles ancrees, collisions entre joueurs desactivees cote serveur).
       - Nettoyage global strictement idempotent.
       - Aucun module n'envoie de RemoteEvent vers un protocole tiers non
         explicite : voir le bloc reseau du module Flight.
@@ -2530,8 +2537,8 @@ Core.Localization = (function()
         ["Effacer le texte ou cliquer sur le bouton « ✕ » pour réafficher tous les joueurs."] = "Clear the text or click the “✕” button to show all players again.",
         ["Les cartes masquées par le filtre conservent leur état et sont ignorées par le budget de rendu POV."] = "Cards hidden by the filter keep their state and are ignored by the POV rendering budget.",
         ["Fling ciblé / Bouton 🗡️"] = "Targeted Fling / 🗡️ button",
-        ["Épingle le corps local autour de la cible (rotation extrême, aucune vitesse linéaire locale) pour envoyer la cible dans le vide tout en gardant le joueur local protégé."] = "Pins the local body around the target (extreme rotation, no local linear velocity) to send the target flying while keeping the local player protected.",
-        ["Déclencher le fling uniquement sur la cible choisie, avec filet de sécurité, prédiction de mouvement et restauration de l'état à l'arrêt."] = "Trigger the fling only on the chosen target, with a safety net, motion prediction and state restoration on stop.",
+        ["Corps local non ancré téléporté au contact de la cible (toute distance) avec rotation extrême du HumanoidRootPart local pour projeter la cible dans le vide, puis retour à l'origine."] = "Unanchored local body teleported into contact with the target (any distance) with extreme rotation of the local HumanoidRootPart to send the target flying, then returns to origin.",
+        ["Déclencher le fling uniquement sur la cible choisie, à toute distance, avec prédiction de mouvement, détection d'envol et restauration de l'état à l'arrêt."] = "Trigger the fling only on the chosen target, at any distance, with motion prediction, launch detection and state restoration on stop.",
         ["Liste des joueurs > Carte joueur > Bouton 🗡️"] = "Player list > Player card > 🗡️ button",
         ["Cliquer sur 🗡️ (KILL/Fling) sur la carte du joueur ciblé ; un nouvel appui arrête et restaure."] = "Click 🗡️ (KILL/Fling) on the targeted player's card; pressing again stops and restores.",
         ["Nouvel appui sur le bouton, succès confirmé, mort/respawn local ou activation de Tout désactiver."] = "Press the button again, confirmed success, local death/respawn or enabling Disable all.",
@@ -3075,9 +3082,10 @@ Core.Localization = (function()
         ["Chaque client ne possède que la simulation locale ; le serveur arbitre les autres joueurs"] = "Each client only owns the local simulation; the server arbitrates other players",
         ["VITESSE : "] = "SPEED: ",
         ["En observation (Spy · "] = "Observing (Spy · ",
-        ["Tentative client (executor externe) : le Fling épingle le corps local sur la position prédite de la cible (rotation extrême + chevauchement, AUCUNE projection linéaire de soi), aligne le Groupe de collision local sur celui de la cible et force CanCollide=true sur les pièces locales (propriété réseau de ce client, donc répliquées)."] = "Client attempt (external executor): Fling pins the local body onto the target's predicted position (extreme rotation + overlap, NO linear projection of the self).",
+        ["Tentative client (executor externe) : le corps local NON ancré est téléporté à chaque frame au contact de la position prédite de la cible (toute distance, aucune limite de portée) ; son HumanoidRootPart (propriété réseau de CE client, donc répliqué) reçoit une rotation extrême (contrainte AngularVelocity + AssemblyAngularVelocity/RotVelocity). Le Groupe de collision local est aligné sur celui de la cible et CanCollide=true est forcé sur les pièces locales."] = "Client attempt (external executor): the UNANCHORED local body is teleported every frame into contact with the target's predicted position (any distance, no range limit); its HumanoidRootPart (network property of THIS client, therefore replicated) receives extreme rotation (AngularVelocity constraint + AssemblyAngularVelocity/RotVelocity). The local collision group is aligned with the target's and CanCollide=true is forced on local parts.",
         ["Si la paire de groupes est collidable cote serveur -> le contact transfere l'impulsion : la cible est projetee (dans le vide selon l'angle)."] = "If the group pair is collidable server-side -> the contact transfers the impulse: the target is projected (into the void depending on the angle).",
         ["Cible distante non proprietaire : ni sa CachedPosition, ni sa vélocité, ni son Anchored/CanCollide ne sont modifiables durablement par ce client sans Remote du jeu (absent d'un fling generique)."] = "Remote target not owned: neither its CachedPosition, nor its velocity, nor its Anchored/CanCollide can be durably modified by this client without the game's Remote (absent).",
+        ["Aucune ecriture n'est faite sur les pieces de la cible (non possedees par ce client : sans effet en FE)."] = "No write is made to the target's parts (not owned by this client: no effect in FE).",
         ["FallenPartsDestroyHeight = NaN ne supprime que les pieces SANS proprietaire ancrees ; il ne projette pas un joueur distant."] = "FallenPartsDestroyHeight = NaN only removes UNOWNED unanchored parts; it does not project a remote player.",
         ["Évaluation non destructive : %d cible(s) collidable(s), %d bloquée(s)/indisponible(s). Groupes bloqués avec le joueur local : %d."] = "Non-destructive assessment: %d collidable target(s), %d blocked/unavailable. Groups blocked with the local player: %d.",
         ["{name} (@{user})  ·  UserId : {id}  ·  ÉTAT : {state}"] = "{name} (@{user})  ·  UserId : {id}  ·  STATE: {state}",
@@ -3153,7 +3161,7 @@ Core.Localization = (function()
         ["VEILLE"] = "STANDBY",
         ["PROCHE"] = "NEARBY",
         ["Si la paire est Bloquee cote serveur (ex. Players <-> Players) -> la collision n'existe pas cote serveur : aucun transfert, quel que soit l'effort local. Changer la CollisionGroup d'une piece distante est refuse/no-op (propriete reseau de SON client)."] = "If the group pair is blocked server-side (e.g. Players <-> Players) -> the collision does not exist server-side: no transfer, regardless of local effort. Changing a remote part's CollisionGroup is refused/no-op (network property of ITS client).",
-        ["Verification en jeu : journal PHYSICS_BLOCKED_BYPASSED puis COLLISION_BYPASS_ATTEMPT ; si la cible ne bouge pas cote serveur, la paire de groupes est server-side bloquee -> verdict = contournement impossible sans faille/Remote du jeu, documente ici."] = "In-game verification: log PHYSICS_BLOCKED_BYPASSED then COLLISION_BYPASS_ATTEMPT; if the target does not move server-side, the group pair is server-side blocked -> verdict = bypass impossible without a game flaw/Remote, documented here.",
+        ["Verification en jeu : journaux SEQUENCE_START, IMPACT_REPORT puis SEQUENCE_COMPLETED ; si la cible ne bouge pas cote serveur, la paire de groupes est server-side bloquee ou la cible est ancree -> contournement impossible sans faille/Remote du jeu, documente ici."] = "In-game check: SEQUENCE_START, IMPACT_REPORT then SEQUENCE_COMPLETED logs; if the target does not move server-side, the group pair is blocked server-side or the target is anchored -> bypass impossible without a game flaw/Remote, documented here.",
         ["DOCUMENTATION"] = "DOCUMENTATION",
         ["SCAN SERVEUR"] = "SERVER SCAN",
         ["LISTE DES JOUEURS"] = "PLAYER LIST",
@@ -5433,8 +5441,8 @@ Core.Documentation = (function()
         id = "player_fling",
         category = "players",
         name = "Fling ciblé / Bouton 🗡️",
-        description = "Épingle le corps local autour de la cible (rotation extrême, aucune vitesse linéaire locale) pour envoyer la cible dans le vide tout en gardant le joueur local protégé.",
-        utility = "Déclencher le fling uniquement sur la cible choisie, avec filet de sécurité, prédiction de mouvement et restauration de l'état à l'arrêt.",
+        description = "Corps local non ancré téléporté au contact de la cible (toute distance) avec rotation extrême du HumanoidRootPart local pour projeter la cible dans le vide, puis retour à l'origine.",
+        utility = "Déclencher le fling uniquement sur la cible choisie, à toute distance, avec prédiction de mouvement, détection d'envol et restauration de l'état à l'arrêt.",
         location = "Liste des joueurs > Carte joueur > Bouton 🗡️",
         shortcut = "Aucun",
         activation = "Cliquer sur 🗡️ (KILL/Fling) sur la carte du joueur ciblé ; un nouvel appui arrête et restaure.",
@@ -18963,12 +18971,13 @@ Modules.PhysicsDiagnostics = (function()
         -- Faisabilite reelle sur serveur tiers (ex. MM2), executor externe :
         -- ce bloc est le seul endroit ou l'impossibilite est documentee.
         local feasibilityRows = {
-            "Tentative client (executor externe) : le Fling épingle le corps local sur la position prédite de la cible (rotation extrême + chevauchement, AUCUNE projection linéaire de soi), aligne le Groupe de collision local sur celui de la cible et force CanCollide=true sur les pièces locales (propriété réseau de ce client, donc répliquées).",
+            "Tentative client (executor externe) : le corps local NON ancré est téléporté à chaque frame au contact de la position prédite de la cible (toute distance, aucune limite de portée) ; son HumanoidRootPart (propriété réseau de CE client, donc répliqué) reçoit une rotation extrême (contrainte AngularVelocity + AssemblyAngularVelocity/RotVelocity). Le Groupe de collision local est aligné sur celui de la cible et CanCollide=true est forcé sur les pièces locales.",
             "Si la paire de groupes est collidable cote serveur -> le contact transfere l'impulsion : la cible est projetee (dans le vide selon l'angle).",
             "Si la paire est Bloquee cote serveur (ex. Players <-> Players) -> la collision n'existe pas cote serveur : aucun transfert, quel que soit l'effort local. Changer la CollisionGroup d'une piece distante est refuse/no-op (propriete reseau de SON client).",
             "Cible distante non proprietaire : ni sa CachedPosition, ni sa vélocité, ni son Anchored/CanCollide ne sont modifiables durablement par ce client sans Remote du jeu (absent d'un fling generique).",
+            "Aucune ecriture n'est faite sur les pieces de la cible (non possedees par ce client : sans effet en FE).",
             "FallenPartsDestroyHeight = NaN ne supprime que les pieces SANS proprietaire ancrees ; il ne projette pas un joueur distant.",
-            "Verification en jeu : journal PHYSICS_BLOCKED_BYPASSED puis COLLISION_BYPASS_ATTEMPT ; si la cible ne bouge pas cote serveur, la paire de groupes est server-side bloquee -> verdict = contournement impossible sans faille/Remote du jeu, documente ici.",
+            "Verification en jeu : journaux SEQUENCE_START, IMPACT_REPORT puis SEQUENCE_COMPLETED ; si la cible ne bouge pas cote serveur, la paire de groupes est server-side bloquee ou la cible est ancree -> contournement impossible sans faille/Remote du jeu, documente ici.",
         }
 
         lastReport = {
@@ -19030,100 +19039,82 @@ Modules.Fling = (function()
     local boundRuntimeId = nil
     local flingThread = nil
     local restoreThread = nil
-    local pinThread = nil
     local savedOriginCFrame = nil
     local savedOriginCharacter = nil
     local flingStopRequested = false
     local launchedConfirmed = false
     local contactCount = 0
-    local pinCorrectionCount = 0
     -- Etat de collision sauvegarde AVANT la premiere modification locale.
     -- Porte au niveau du module (et non local a StartFling) : un second appel
     -- ne doit pas re-sauvegarder des valeurs DEJA modifiees, sinon le groupe
     -- d'origine est perdu et la restauration definitive devient impossible.
     local savedCollisionState = {}
-    -- Etat d'ancrage sauvegarde AVANT l'ancrage (meme regle d'idempotence :
-    -- ne jamais re-sauvegarder des valeurs deja modifiees).
-    local savedAnchoredState = {}
-    -- Etat partage avec le fil de securite (epinglage du corps local).
-    local pinCharacter = nil
-    local pinRoot = nil
-    local pinCFrame = nil
-    local pinSpin = nil
-    local pinOriginPos = nil
+    -- Contrainte de rotation creee sur le HumanoidRootPart LOCAL (proprietaire
+    -- reseau = ce client) : aucune piece locale n'est ancree.
+    local spinAttachment = nil
+    local spinConstraint = nil
 
     -- ==================================================================
-    -- FLING RECONSTRUIT (3.15.0) — la CIBLE part, jamais le joueur local.
+    -- FLING PAR CONTACT EN ROTATION (FE / serveurs tiers, executor externe)
     --   * appui sur le bouton (couteau) de la Liste des joueurs = ON ;
-    --   * sauvegarde de la position d'origine du joueur local, une fois ;
-    --   * le corps local n'est JAMAIS projete : aucune vitesse lineaire
-    --     ne lui est ecrite (c'est l'ancienne cause du joueur local dans
-    --     le vide). Il est epingle par CFrame sur la cible et ne recoit
-    --     qu'une ROTATION extreme (FLING_MAX_SPIN) : le contact transfere
-    --     l'energie tangentielle sans translation propre ;
-    --   * poses de contact alternees autour de la cible (interieur du
-    --     torse, jambes, tete, cotes) : le chevauchement est toujours
-    --     effectif, d'ou qu'on parte et quelle que soit la trajectoire ;
-    --   * position visee = position cible + avance predictive (latence +
-    --     une frame, plafonnee) : une cible qui court, saute ou dash est
-    --     suivie chaque frame ;
-    --   * fil de securite independant (pin watchdog) : toute translation
-    --     ou derive du corps local est annulee immediatement et le corps
-    --     est replace sur la pose de frappe ; au pire il reste sur la
-    --     cible, jamais dans le vide ;
-    --   * bonus opportuniste : si ce client possede reellement l'assemblage
-    --     de la cible (rare), des ecritures de vitesse sur la cible la
-    --     propulsent directement ; sinon le moteur les ignore ;
-    --   * arret automatique quand la cible part dans le vide (vitesse,
-    --     chute ou eloignement confirmes sur DEUX frames consecutives pour
-    --     ne jamais confondre une ecriture locale non repliquee avec un
-    --     vrai envol), puis retour a la position d'origine ;
-    --   * desactivation du bouton = arret immediat + retour a l'origine ;
-    --     un respawn local en pleine sequence annule sans teleporter le
-    --     nouveau personnage vers l'ancienne position.
+    --   * la position d'origine du joueur local est sauvegardee une fois ;
+    --   * le corps local n'est JAMAIS ancre : une piece ancree ignore toute
+    --     vitesse et n'applique aucune impulsion. Il est teleporte a chaque
+    --     frame AU CONTACT de la position predite de la cible, quelle que
+    --     soit la distance de depart (aucune limite de portee) ;
+    --   * le HumanoidRootPart local (propriete reseau de CE client, donc
+    --     replique aux autres) recoit une rotation extreme
+    --     (AssemblyAngularVelocity + RotVelocity + contrainte AngularVelocity).
+    --     Sur le client de la cible, le chevauchement avec ce corps en
+    --     rotation a vitesse tangentielle extreme resout la collision et
+    --     projette la cible. Le joueur local est repositionne chaque frame
+    --     (jamais projete durablement) puis restaure a son origine ;
+    --   * Humanoid local en PlatformStand + state Physics : la simulation du
+    --     corps n'est pas freinee par le Humanoid ;
+    --   * collision locale alignee sur le groupe de la cible + CanCollide
+    --     forces sur les pieces locales (proprietes de CE client) ;
+    --   * avance predictive (latence + une frame, plafonnee) pour suivre une
+    --     cible qui court, saute ou dash ;
+    --   * aucune ecriture sur les pieces de la cible (non possedees par ce
+    --     client : sans effet en FE, et source de faux positifs) ;
+    --   * arret automatique quand la cible part dans le vide (chute, vitesse
+    --     ou deplacement confirmes sur DEUX frames consecutives), quand sa
+    --     sante tombe a 0 ou quand son personnage disparait apres frappe ;
+    --   * desactivation = arret immediat + retour a l'origine ; respawn local
+    --     en pleine sequence = arret sans teleportation vers l'ancienne.
     -- Limites assumees : client uniquement. L'issue depend du serveur
-    -- (physique, propriete reseau, filtrage, protections) ; aucune reussite
-    -- n'est garantie.
+    -- (propriete reseau, filtrage, protections, cibles ancrees, collision
+    -- entre joueurs desactivee cote serveur) ; aucune reussite n'est garantie.
     -- ==================================================================
-    local FLING_MAX_SPIN = 1e6          -- rotation de contact (rad/s), jamais de translation locale
-    local FLING_DIRECT_SPEED = 5000     -- bonus cible si ce client en possede l'assemblage (studs/s)
-    local FLING_DIRECT_SPIN = 5000      -- bonus rotation cible (rad/s)
+    local FLING_SPIN = 1e6              -- rotation de contact (rad/s) du corps local, jamais ancre
     local FLING_FRAME_TIME = 1 / 60
     local FLING_LEAD_MAX = 16           -- plafond d'avance predictive (studs)
     local FLING_LAUNCH_SPEED = 500      -- vitesse cible = projection confirmee
     local FLING_LAUNCH_DELTA = 150      -- gain minimal si la cible etait deja rapide
     local FLING_VOID_DROP = 80          -- chute sous l'Y de depart = cible dans le vide
-    local FLING_LAUNCH_DISTANCE = 120   -- eloignement horizontal equivalent
+    local FLING_LAUNCH_DISTANCE = 120   -- deplacement horizontal equivalent
     local FLING_LOG_EVERY = 60          -- diagnostic periodique (frappes)
     local FLING_MISSING_FRAMES = 12     -- frames sans piece cible avant de conclure
     local FLING_CONFIRM_FRAMES = 2      -- confirmation d'envol sur 2 frames consecutives
-    local FLING_PIN_MAX_DRIFT = 12      -- derive toleree du corps local avant rappel (studs)
-    local FLING_PIN_MAX_SPEED = 400     -- vitesse lineaire locale anormale -> annulee
     local FLING_STABILIZE_TIME = 1.25   -- maintien a l'origine apres arret (s)
     local FLING_STABLE_FRAMES = 6       -- frames stables avant de relacher
-    -- Orbite de frappe (principe des scripts de fling publics : le corps local
-    -- tourne tres vite au contact de la cible ; ici il est ANCRE et borne
-    -- autour de sa position d'origine pour ne JAMAIS sortir de la carte).
-    local FLING_ORBIT_RADIUS = 3.2      -- rayon d'orbite autour de la cible (studs)
-    local FLING_ORBIT_STEP = 2.4        -- avance angulaire par frame (rad)
-    local FLING_LOCAL_MAX_RADIUS = 36   -- eloignement horizontal max du joueur local (studs)
-    local FLING_LOCAL_MAX_DROP = 12     -- descente max sous l'origine (studs)
-    local FLING_LOCAL_MAX_RISE = 24     -- montee max au-dessus de l'origine (studs)
-    local FLING_RANGE_MARGIN = 4        -- marge de securite pour considerer la cible atteignable
+    -- Contact : le corps local est teleporte dans le volume de la cible, avec
+    -- une petite orbite pour balayer les points de contact et les axes.
+    local FLING_CONTACT_RADIUS = 0.6    -- rayon d'orbite autour du centre de la cible (studs)
+    local FLING_CONTACT_HEIGHT = 0.5    -- hauteur moyenne du point de contact (studs)
+    local FLING_CONTACT_STEP = 2.4      -- avance angulaire par frappe (rad)
 
-    -- Poses de frappe : decalages autour de la cible (toujours en
-    -- chevauchement), orientation alternee, axe de rotation et direction
-    -- d'ejection preferentielle. Varier les poses empeche la cible de se
-    -- coincer dans un seul axe et balaie toutes les directions.
+    -- Axes de rotation alternes : varier l'axe a chaque frappe empeche la
+    -- cible de se coincer dans une seule direction et balaie tout l'espace.
     local FLING_POSES = {
-        { off = Vector3.new(0, 0, 0),        tiltX = 90,   tiltY = 0,   tiltZ = 0,   axis = Vector3.new(1, 0, 0),   dir = Vector3.new(1, 0, 0) },
-        { off = Vector3.new(0, 1.4, 0),      tiltX = 0,    tiltY = 90,  tiltZ = 90,  axis = Vector3.new(0, 0, 1),   dir = Vector3.new(0, 0, 1) },
-        { off = Vector3.new(1.6, 0.8, 0),    tiltX = 70,   tiltY = 0,   tiltZ = -70, axis = Vector3.new(1, 0, -1),  dir = Vector3.new(-1, 0, 0) },
-        { off = Vector3.new(-1.6, -0.8, 0),  tiltX = -70,  tiltY = 0,   tiltZ = 70,  axis = Vector3.new(-1, 0, 1),  dir = Vector3.new(0, 0, -1) },
-        { off = Vector3.new(0, 0.8, 1.6),    tiltX = 45,   tiltY = 45,  tiltZ = -45, axis = Vector3.new(0, 1, -1),  dir = Vector3.new(1, 0, 1) },
-        { off = Vector3.new(0, -0.8, -1.6),  tiltX = -45,  tiltY = -45, tiltZ = 45,  axis = Vector3.new(0, -1, 1),  dir = Vector3.new(-1, 0, 1) },
-        { off = Vector3.new(0, -2.2, 0),     tiltX = 180,  tiltY = 0,   tiltZ = 90,  axis = Vector3.new(0, 1, 0),   dir = Vector3.new(0, 0, -1) },
-        { off = Vector3.new(1.1, 2.0, -1.1), tiltX = 120,  tiltY = 60,  tiltZ = -30, axis = Vector3.new(1, 0, 1),   dir = Vector3.new(1, 0, -1) },
+        { tiltX = 90,   tiltY = 0,   tiltZ = 0,   axis = Vector3.new(1, 0, 0) },
+        { tiltX = 0,    tiltY = 90,  tiltZ = 90,  axis = Vector3.new(0, 0, 1) },
+        { tiltX = 70,   tiltY = 0,   tiltZ = -70, axis = Vector3.new(1, 0, -1) },
+        { tiltX = -70,  tiltY = 0,   tiltZ = 70,  axis = Vector3.new(-1, 0, 1) },
+        { tiltX = 45,   tiltY = 45,  tiltZ = -45, axis = Vector3.new(0, 1, -1) },
+        { tiltX = -45,  tiltY = -45, tiltZ = 45,  axis = Vector3.new(0, -1, 1) },
+        { tiltX = 180,  tiltY = 0,   tiltZ = 90,  axis = Vector3.new(0, 1, 0) },
+        { tiltX = 120,  tiltY = 60,  tiltZ = -30, axis = Vector3.new(1, 0, 1) },
     }
 
     -- Restaure les groupes / CanCollide sauvegardes. Idempotent : appele par
@@ -19143,58 +19134,6 @@ Modules.Fling = (function()
         table.clear(savedCollisionState)
     end
 
-    -- Restaure exactement l'ancrage d'origine des parties locales. Idempotent.
-    local function restoreAnchoredState()
-        for _, e in ipairs(savedAnchoredState) do
-            if e.part then
-                if e.part.Parent then
-                    pcall(function() e.part.Anchored = e.anchored end)
-                end
-                pcall(function() e.part:SetAttribute("PC_FlingSavedAnchored", nil) end)
-            end
-        end
-        table.clear(savedAnchoredState)
-    end
-
-    -- Ancrage du corps local pendant toute la frappe : une piece ancree ne
-    -- peut recevoir AUCUNE impulsion physique. Le joueur local reste donc
-    -- maitrise (positions CFrame bornees), jamais projete hors de la carte.
-    local function applyLocalAnchor(character)
-        if #savedAnchoredState > 0 then
-            ctx.Diag.Warn("Fling", "ANCHOR_ALREADY_APPLIED",
-                "[FLING] ancrage local deja applique -> aucune nouvelle sauvegarde")
-            return
-        end
-        if not character or not character.Parent then return end
-        for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                table.insert(savedAnchoredState, { part = part, anchored = part.Anchored })
-                pcall(function() part:SetAttribute("PC_FlingSavedAnchored", part.Anchored) end)
-                pcall(function() part.Anchored = true end)
-            end
-        end
-        ctx.Diag.Info("Fling", "LOCAL_ANCHORED",
-            "[FLING] corps local ancré pendant la séquence (aucune projection possible)")
-    end
-
-    -- Borne une pose de frappe dans une zone sure autour de l'origine : le
-    -- joueur local ne peut ni s'eloigner au-dela de FLING_LOCAL_MAX_RADIUS,
-    -- ni chuter/monter au-dela des limites verticales.
-    local function clampPoseToOrigin(poseCf, originPos)
-        if not poseCf or not originPos then return poseCf end
-        local p = poseCf.Position
-        local dx, dz = p.X - originPos.X, p.Z - originPos.Z
-        local flatMag = math.sqrt(dx * dx + dz * dz)
-        if flatMag > FLING_LOCAL_MAX_RADIUS and flatMag > 0 then
-            local scale = FLING_LOCAL_MAX_RADIUS / flatMag
-            dx *= scale
-            dz *= scale
-        end
-        local dy = math.clamp(p.Y - originPos.Y, -FLING_LOCAL_MAX_DROP, FLING_LOCAL_MAX_RISE)
-        local delta = Vector3.new(originPos.X + dx - p.X, originPos.Y + dy - p.Y, originPos.Z + dz - p.Z)
-        return poseCf + delta
-    end
-
     local function zeroCharacterMotion(character)
         if not character or not character.Parent then return end
         for _, part in ipairs(character:GetDescendants()) do
@@ -19207,9 +19146,9 @@ Modules.Fling = (function()
         end
     end
 
-    -- Annule UNIQUEMENT la translation du corps local (la rotation de
-    -- frappe est preservee). Appele avant/apres chaque pose et par le fil
-    -- de securite : le corps local ne peut jamais accumuler de vitesse.
+    -- Annule la translation du corps local avant de reposer la pose de
+    -- contact (la rotation est reecrite juste apres). Le corps local n'est
+    -- jamais ancre : seule sa position est repositionnee chaque frame.
     local function zeroLinearMotion(character, root)
         if root and root.Parent then
             pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
@@ -19232,15 +19171,58 @@ Modules.Fling = (function()
         end
     end
 
-    -- Epinglage d'une pose de frappe : translation locale nulle, pose
-    -- imposee, puis rotation extreme. C'est cette rotation (jamais une
-    -- vitesse lineaire sur soi) qui transmet l'energie a la cible.
+    -- Contrainte AngularVelocity sur le HumanoidRootPart LOCAL : elle
+    -- maintient la rotation extreme pendant toute la frame, cote client
+    -- proprietaire du personnage, donc repliquee aux autres clients. Le
+    -- corps local reste ANCRE = false (une piece ancree ignore toute vitesse
+    -- et n'applique aucune impulsion a ce qu'elle touche).
+    local function destroySpinMover()
+        if spinConstraint then
+            pcall(function() spinConstraint:Destroy() end)
+            spinConstraint = nil
+        end
+        if spinAttachment then
+            pcall(function() spinAttachment:Destroy() end)
+            spinAttachment = nil
+        end
+    end
+
+    local function createSpinMover(root, spinVec)
+        destroySpinMover()
+        if not root or not root.Parent then return end
+        pcall(function() root.Anchored = false end)
+        local ok = pcall(function()
+            local att = Instance.new("Attachment")
+            att.Name = "PC_FlingSpinAttachment"
+            att.Parent = root
+            Core.Runtime.TagInstance(att)
+            spinAttachment = att
+            local av = Instance.new("AngularVelocity")
+            av.Name = "PC_FlingSpin"
+            av.Attachment0 = att
+            av.RelativeTo = Enum.ActuatorRelativeTo.World
+            av.MaxTorque = math.huge
+            av.AngularVelocity = spinVec
+            av.Parent = root
+            Core.Runtime.TagInstance(av)
+            spinConstraint = av
+        end)
+        if not ok then destroySpinMover() end
+    end
+
+    -- Frappe par contact : le corps local (non ancre) est pose DANS le volume
+    -- de la cible, puis tourne a vitesse extreme. Sur le client de la cible,
+    -- ce corps en rotation au contact resout la collision a vitesse
+    -- tangentielle enorme et projette la cible.
     local function strikeLocalBody(character, root, cf, spinVec)
         if not root or not root.Parent or not cf then return false end
-        pcall(function() root.Anchored = true end)
+        pcall(function() root.Anchored = false end)
         zeroLinearMotion(character, root)
         applyCharacterCFrame(character, root, cf)
         zeroLinearMotion(character, root)
+        if spinConstraint then
+            pcall(function() spinConstraint.AngularVelocity = spinVec end)
+        end
         if spinVec then
             pcall(function() root.AssemblyAngularVelocity = spinVec end)
             pcall(function() root.RotVelocity = spinVec end)
@@ -19259,17 +19241,6 @@ Modules.Fling = (function()
         end
     end
 
-    local function stopPinWatchdog()
-        pinCharacter, pinRoot, pinCFrame, pinSpin, pinOriginPos = nil, nil, nil, nil, nil
-        if pinThread then
-            local running = coroutine.running()
-            if pinThread ~= running then
-                pcall(function() task.cancel(pinThread) end)
-            end
-            pinThread = nil
-        end
-    end
-
     -- Remet immediatement le joueur local a sa position initiale exacte
     -- (oldPos), puis maintient la position ~1,25 s pour absorber toute
     -- inertie residuelle. Ne teleporte JAMAIS un personnage different
@@ -19285,8 +19256,7 @@ Modules.Fling = (function()
             return
         end
 
-        pinCharacter, pinRoot, pinCFrame, pinSpin, pinOriginPos = nil, nil, nil, nil, nil
-        restoreAnchoredState()
+        destroySpinMover()
         zeroCharacterMotion(character)
         applyCharacterCFrame(character, root, originCf)
         zeroCharacterMotion(character)
@@ -19443,83 +19413,11 @@ Modules.Fling = (function()
         return speed >= FLING_LAUNCH_SPEED
     end
 
-    -- Fil de securite independant : pendant toute la sequence, surveille le
-    -- corps local. Toute derive par rapport a la pose de frappe ou toute
-    -- vitesse lineaire anormale (reaction de contact) est annulee
-    -- immediatement et le corps est replace sur la pose. Le joueur local ne
-    -- peut donc jamais partir dans le vide, meme si la boucle principale
-    -- rencontre une erreur ou un ralentissement.
-    local function startPinWatchdog(runService)
-        stopPinWatchdog()
-        local myRuntimeId = boundRuntimeId
-        pinThread = Core.Runtime.Spawn(function()
-            local RunService = runService
-            local function waitBeat()
-                if RunService and RunService.Heartbeat then
-                    RunService.Heartbeat:Wait()
-                else
-                    task.wait()
-                end
-            end
-            while not flingStopRequested do
-                if not Core.Runtime.IsCurrentAlive(myRuntimeId) then break end
-                local ch = pinCharacter
-                local r = pinRoot
-                local cf = pinCFrame
-                local spinVec = pinSpin
-                local originPos = pinOriginPos
-                if ch and r and cf and ch.Parent and r.Parent then
-                    local lp = ctx and ctx.Env.LocalPlayer
-                    if lp and lp.Character == ch then
-                        local pos = Vector3.zero
-                        local okPos = pcall(function() pos = r.Position end)
-                        if okPos then
-                            local drift = (pos - cf.Position).Magnitude
-                            local spd = readPartSpeed(r)
-                            local outOfBounds = false
-                            if originPos then
-                                local dx, dz = pos.X - originPos.X, pos.Z - originPos.Z
-                                local flat = math.sqrt(dx * dx + dz * dz)
-                                if flat > (FLING_LOCAL_MAX_RADIUS + 2)
-                                    or pos.Y < (originPos.Y - FLING_LOCAL_MAX_DROP - 4)
-                                    or pos.Y > (originPos.Y + FLING_LOCAL_MAX_RISE + 8) then
-                                    outOfBounds = true
-                                end
-                            end
-                            if outOfBounds
-                                or drift > FLING_PIN_MAX_DRIFT or spd > FLING_PIN_MAX_SPEED
-                                or pos.Y < cf.Position.Y - FLING_PIN_MAX_DRIFT then
-                                pcall(function() r.Anchored = true end)
-                                zeroLinearMotion(ch, r)
-                                applyCharacterCFrame(ch, r, cf)
-                                zeroLinearMotion(ch, r)
-                                if spinVec then
-                                    pcall(function() r.AssemblyAngularVelocity = spinVec end)
-                                    pcall(function() r.RotVelocity = spinVec end)
-                                end
-                                local hm = ch:FindFirstChildOfClass("Humanoid")
-                                if hm and hm.Parent then
-                                    hm.PlatformStand = true
-                                    hm.AutoRotate = false
-                                end
-                                pinCorrectionCount += 1
-                            end
-                        end
-                    end
-                end
-                waitBeat()
-            end
-            pinThread = nil
-        end)
-    end
-
     function Mod.Stop()
         if not ctx then return end
         flingStopRequested = true
         local previousTarget = ctx.State.Get("flingActiveTarget")
         ctx.State.Set("flingActiveTarget", nil)
-
-        stopPinWatchdog()
 
         if flingThread then
             local running = coroutine.running()
@@ -19528,6 +19426,7 @@ Modules.Fling = (function()
             end
             flingThread = nil
         end
+        destroySpinMover()
 
         -- Filet de securite : parties marquees PC_FlingSaved* encore presentes.
         local lp0 = ctx.Env.LocalPlayer
@@ -19541,15 +19440,10 @@ Modules.Fling = (function()
                         pcall(function() part:SetAttribute("PC_FlingSavedCanCollide", nil) end)
                         pcall(function() part:SetAttribute("PC_FlingSavedGroup", nil) end)
                     end
-                    if part:GetAttribute("PC_FlingSavedAnchored") ~= nil then
-                        pcall(function() part.Anchored = part:GetAttribute("PC_FlingSavedAnchored") end)
-                        pcall(function() part:SetAttribute("PC_FlingSavedAnchored", nil) end)
-                    end
                 end
             end
         end
         restoreCollisionState()
-        restoreAnchoredState()
 
         local originToRestore = savedOriginCFrame
         local originChar = savedOriginCharacter
@@ -19574,7 +19468,6 @@ Modules.Fling = (function()
         flingStopRequested = false
         launchedConfirmed = false
         contactCount = 0
-        pinCorrectionCount = 0
 
         if previousTarget then
             ctx.Bus.Emit("PlayerList:SetFlingState", previousTarget, false)
@@ -19634,27 +19527,9 @@ Modules.Fling = (function()
             end
         end
 
-        -- Portée : si la cible est hors de la zone accessible SANS que le
-        -- joueur local quitte sa zone sure, on échoue proprement (aucune
-        -- téléportation hors carte, aucun état modifié).
-        do
-            local originPosNow = root.CFrame.Position
-            local okTp, targetPosNow = pcall(function() return targetRoot.Position end)
-            if okTp and targetPosNow then
-                local dx = targetPosNow.X - originPosNow.X
-                local dz = targetPosNow.Z - originPosNow.Z
-                local flatDist = math.sqrt(dx * dx + dz * dz)
-                local dy = math.abs(targetPosNow.Y - originPosNow.Y)
-                if flatDist > (FLING_LOCAL_MAX_RADIUS - FLING_RANGE_MARGIN)
-                    or dy > (FLING_LOCAL_MAX_RISE + FLING_LOCAL_MAX_DROP) then
-                    ctx.Diag.Warn("Fling", "TARGET_OUT_OF_RANGE", string.format(
-                        "[FLING] cible hors de portée sûre (%.1f studs) -> arrêt propre, joueur local non déplacé",
-                        flatDist))
-                    ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
-                    return
-                end
-            end
-        end
+        -- Aucune limite de portee : le corps local est teleporte au contact
+        -- de la cible a chaque frame (sa position d'origine est restauree a
+        -- l'arret). Une cible a 40, 200 ou 500 studs est donc atteignable.
 
         -- Verdict PhysicsDiagnostics : informatif, ne bloque jamais la tentative.
         local physDiag = ctx.GetModule and ctx.GetModule("PhysicsDiagnostics")
@@ -19675,7 +19550,6 @@ Modules.Fling = (function()
         flingStopRequested = false
         launchedConfirmed = false
         contactCount = 0
-        pinCorrectionCount = 0
 
         -- Position d'origine du joueur local, sauvegardee une fois pour
         -- toute la sequence (le personnage local, lui, ne bouge qu'en
@@ -19686,10 +19560,13 @@ Modules.Fling = (function()
         if humanoid and humanoid.Parent then
             humanoid.PlatformStand = true
             humanoid.AutoRotate = false
+            pcall(function()
+                humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+            end)
         end
-        -- Ancrage AVANT le bypass collision : le corps local ne peut plus
-        -- recevoir aucune impulsion, même au contact d'une cible lancée.
-        applyLocalAnchor(character)
+        -- Contrainte de rotation sur le HumanoidRootPart LOCAL (non ancre) :
+        -- c'est le contact de ce corps en rotation qui projette la cible.
+        createSpinMover(root, FLING_POSES[1].axis.Unit * FLING_SPIN)
         applyLocalCollisionBypass(character, targetRoot)
 
         if restoreThread then
@@ -19712,11 +19589,8 @@ Modules.Fling = (function()
         local RunService = ctx.Services.RunService
 
         ctx.Diag.Info("Fling", "SEQUENCE_START", string.format(
-            "[FLING] séquence LANCÉE sur %s · rotation max %.0f · corps local épinglé (aucune projection de soi) · origine sauvegardée",
-            tostring(targetPlayer.Name), FLING_MAX_SPIN))
-
-        -- Filet de securite actif AVANT la premiere frappe.
-        startPinWatchdog(RunService)
+            "[FLING] séquence LANCÉE sur %s · rotation contact %.0f rad/s · corps local non ancré téléporté au contact · origine sauvegardée",
+            tostring(targetPlayer.Name), FLING_SPIN))
 
         flingThread = Core.Runtime.Spawn(function()
             local myRunId = boundRuntimeId
@@ -19737,10 +19611,8 @@ Modules.Fling = (function()
             local currentTargetRoot = targetRoot
             local base = baseline
             local candidateFrames = 0
-            local directWritesEnabled = true
             local charReplaced = false
             local orbitPhase = 0
-            local originPos = (savedOriginCFrame and savedOriginCFrame.Position) or root.Position
 
             -- Boucle protegee : meme en cas d'erreur interne, le nettoyage
             -- ci-dessous s'execute (collisions, origine, bouton, etat).
@@ -19807,7 +19679,6 @@ Modules.Fling = (function()
                         if candidateFrames > 0 then
                             ctx.Diag.Warn("Fling", "LAUNCH_UNCONFIRMED",
                                 "[FLING] mouvement cible non confirmé sur 2 frames (probablement local) -> poursuite des frappes")
-                            directWritesEnabled = false
                             candidateFrames = 0
                         end
                     end
@@ -19853,80 +19724,42 @@ Modules.Fling = (function()
                     end
                     local aimPos = targetPos + lead
 
-                    -- Si la cible s'eloigne au-dela de la zone sure autour de
-                    -- l'origine, on ne la poursuit PAS : arrêt propre et retour.
-                    do
-                        local dxo, dzo = targetPos.X - originPos.X, targetPos.Z - originPos.Z
-                        local flatDist = math.sqrt(dxo * dxo + dzo * dzo)
-                        if flatDist > (FLING_LOCAL_MAX_RADIUS - 2) then
-                            ctx.Diag.Warn("Fling", "TARGET_OUT_OF_RANGE", string.format(
-                                "[FLING] cible sortie de la zone sûre (%.1f studs) -> arrêt sans suivre hors carte",
-                                flatDist))
-                            break
-                        end
-                    end
-
                     poseIndex += 1
                     local pose = FLING_POSES[((poseIndex - 1) % #FLING_POSES) + 1]
-                    -- Orbite rapide autour de la cible (principe du fling par
-                    -- rotation/contact) : positions bornées autour de l'origine.
-                    orbitPhase += FLING_ORBIT_STEP
-                    local orbitOffset = Vector3.new(
-                        math.cos(orbitPhase) * FLING_ORBIT_RADIUS,
-                        1.2 + math.sin(orbitPhase * 1.7) * 1.2,
-                        math.sin(orbitPhase) * FLING_ORBIT_RADIUS
+                    -- Contact centre sur la position predite de la cible :
+                    -- petite orbite DANS son volume pour balayer les points
+                    -- de contact et les axes, sans aucune borne de distance
+                    -- par rapport a l'origine (toute distance est atteignable).
+                    orbitPhase += FLING_CONTACT_STEP
+                    local contactPos = aimPos + Vector3.new(
+                        math.cos(orbitPhase) * FLING_CONTACT_RADIUS,
+                        FLING_CONTACT_HEIGHT + math.sin(orbitPhase * 1.7) * (FLING_CONTACT_HEIGHT * 0.5),
+                        math.sin(orbitPhase) * FLING_CONTACT_RADIUS
                     )
-                    local orbitPos = aimPos + orbitOffset
                     local lookTarget = aimPos + Vector3.new(0, 0.6, 0)
-                    local dirVec = lookTarget - orbitPos
+                    local dirVec = lookTarget - contactPos
                     local baseCf
                     if dirVec.Magnitude > 0.01 then
-                        baseCf = CFrame.lookAt(orbitPos, lookTarget)
+                        baseCf = CFrame.lookAt(contactPos, lookTarget)
                     else
-                        baseCf = CFrame.new(orbitPos)
+                        baseCf = CFrame.new(contactPos)
                     end
-                    local poseCf = clampPoseToOrigin(
-                        baseCf * CFrame.Angles(math.rad(pose.tiltX), math.rad(pose.tiltY), math.rad(pose.tiltZ)),
-                        originPos
-                    )
-                    local spinVec = pose.axis.Unit * FLING_MAX_SPIN
+                    local poseCf = baseCf * CFrame.Angles(math.rad(pose.tiltX), math.rad(pose.tiltY), math.rad(pose.tiltZ))
+                    local spinVec = pose.axis.Unit * FLING_SPIN
 
-                    -- Publication de la pose pour le fil de securite, puis
-                    -- frappe : position epinglee + rotation extreme, AUCUNE
-                    -- vitesse lineaire sur le corps local.
-                    pinCharacter = characterNow
-                    pinRoot = rootNow
-                    pinCFrame = poseCf
-                    pinSpin = spinVec
-                    pinOriginPos = originPos
+                    -- Frappe par contact : corps local NON ancre, pose dans le
+                    -- volume de la cible, rotation extreme sur le HRP local
+                    -- (propriete reseau de ce client). Aucune ecriture sur les
+                    -- pieces de la cible.
                     strikeLocalBody(characterNow, rootNow, poseCf, spinVec)
                     contactCount += 1
-
-                    -- Bonus opportuniste : si ce client possede reellement
-                    -- l'assemblage de la cible (rare), ces ecritures la
-                    -- propulsent directement ; sinon le moteur les ignore
-                    -- (aucun effet cote client) et la frappe par contact
-                    -- reste le mecanisme principal.
-                    if directWritesEnabled then
-                        local away = Vector3.new(targetPos.X - originPos.X, 0, targetPos.Z - originPos.Z)
-                        if away.Magnitude < 0.01 then
-                            away = pose.dir
-                        end
-                        local directDir = (away.Unit * 0.85 + Vector3.new(0, 0.55, 0)).Unit
-                        local directVel = directDir * FLING_DIRECT_SPEED
-                        local directSpin = spinVec.Unit * FLING_DIRECT_SPIN
-                        pcall(function() targetRootNow.AssemblyLinearVelocity = directVel end)
-                        pcall(function() targetRootNow.AssemblyAngularVelocity = directSpin end)
-                        pcall(function() targetRootNow.Velocity = directVel end)
-                        pcall(function() targetRootNow.RotVelocity = directSpin end)
-                    end
 
                     if contactCount - lastReport >= FLING_LOG_EVERY then
                         lastReport = contactCount
                         ctx.Diag.Info("Fling", "IMPACT_REPORT", string.format(
-                            "[FLING] %d frappe(s) · %.1f s · cible=%s · vitesse cible=%.0f · corrections locales=%d",
+                            "[FLING] %d frappe(s) · %.1f s · cible=%s · vitesse cible=%.0f · contrainte rotation=%s",
                             contactCount, os.clock() - startedAt, targetName,
-                            readPartSpeed(targetRootNow), pinCorrectionCount))
+                            readPartSpeed(targetRootNow), tostring(spinConstraint ~= nil)))
                     end
 
                     waitFrame()
@@ -19939,9 +19772,8 @@ Modules.Fling = (function()
             local contactsDone = contactCount
             local wasCancelled = flingStopRequested
 
-            stopPinWatchdog()
+            destroySpinMover()
             restoreCollisionState()
-            restoreAnchoredState()
 
             local originToRestore = savedOriginCFrame
             local originChar = savedOriginCharacter
@@ -19969,8 +19801,8 @@ Modules.Fling = (function()
 
             if success then
                 ctx.Diag.Info("Fling", "SEQUENCE_COMPLETED", string.format(
-                    "[FLING] cible envoyée dans le vide (%d frappes, %.2f s, %d correction(s) locale(s)) -> retour à la position initiale : %s",
-                    contactsDone, elapsed, pinCorrectionCount, targetName))
+                    "[FLING] cible envoyée dans le vide (%d frappes, %.2f s) -> retour à la position initiale : %s",
+                    contactsDone, elapsed, targetName))
                 UI.Feedback.CyberFeedback("targetAction", "CIBLE ENVOYÉE DANS LE VIDE · RETOUR POSITION", Color3.fromRGB(120, 255, 160), 0.18)
             elseif wasCancelled then
                 ctx.Diag.Warn("Fling", "SEQUENCE_CANCELLED", string.format(
@@ -20053,14 +19885,12 @@ Modules.Fling = (function()
     function Mod.GetDiagnostics()
         return {
             threadActive = flingThread ~= nil,
-            pinThreadActive = pinThread ~= nil,
+            spinMoverActive = spinConstraint ~= nil,
             hasSavedOrigin = savedOriginCFrame ~= nil,
             collisionModified = #savedCollisionState > 0,
-            localAnchored = #savedAnchoredState > 0,
             contacts = contactCount,
-            pinCorrections = pinCorrectionCount,
-            orbitRadius = FLING_ORBIT_RADIUS,
-            localMaxRadius = FLING_LOCAL_MAX_RADIUS,
+            contactRadius = FLING_CONTACT_RADIUS,
+            spinRate = FLING_SPIN,
         }
     end
 
