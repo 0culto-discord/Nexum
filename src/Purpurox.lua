@@ -67,8 +67,10 @@
         predite de la cible (toute distance, aucune limite de portee) avec
         rotation extreme du HumanoidRootPart local (contrainte AngularVelocity
         repliquee, propriete reseau de ce client) ; aucune ecriture sur les
-        pieces de la cible ; retour a l'origine et destruction de la contrainte
-        a l'arret. Resultat non garanti (propriete reseau, filtrage serveur,
+        pieces de la cible ; destruction de la contrainte a l'arret ; retour
+        a l'origine maintenu (HRP local ancre a l'origine ~0,4 a 1,25 s apres
+        la sequence, vitesses nulles, puis desancre et Humanoid rendu).
+        Resultat non garanti (propriete reseau, filtrage serveur,
         cibles ancrees, collisions entre joueurs desactivees cote serveur).
       - Nettoyage global strictement idempotent.
       - Aucun module n'envoie de RemoteEvent vers un protocole tiers non
@@ -19046,6 +19048,15 @@ Modules.Fling = (function()
     -- reseau = ce client) : aucune piece locale n'est ancree.
     local spinAttachment = nil
     local spinConstraint = nil
+    -- Maintien a l'origine APRES la sequence : le HumanoidRootPart local est
+    -- ancre a sa position initiale pendant la fenetre de stabilisation. La
+    -- projection de la cible est deja appliquee a ce moment : l'ancrage local
+    -- ne l'annule pas, il empeche seulement le corps local de subir a son tour
+    -- une impulsion residuelle (contre-coup de collision, correction reseau)
+    -- qui l'envoyait dans le vide.
+    local originHoldRoot = nil
+    local originHoldCharacter = nil
+    local originHoldWasAnchored = nil
 
     -- ==================================================================
     -- FLING PAR CONTACT EN ROTATION (FE / serveurs tiers, executor externe)
@@ -19091,6 +19102,7 @@ Modules.Fling = (function()
     local FLING_CONFIRM_FRAMES = 2      -- confirmation d'envol sur 2 frames consecutives
     local FLING_STABILIZE_TIME = 1.25   -- maintien a l'origine apres arret (s)
     local FLING_STABLE_FRAMES = 6       -- frames stables avant de relacher
+    local FLING_HOLD_MIN_TIME = 0.4     -- maintien minimal ancre a l'origine (s) avant relache
     -- Contact : le corps local est teleporte dans le volume de la cible, avec
     -- une petite orbite pour balayer les points de contact et les axes.
     local FLING_CONTACT_RADIUS = 0.6    -- rayon d'orbite autour du centre de la cible (studs)
@@ -19234,10 +19246,53 @@ Modules.Fling = (function()
         end
     end
 
+    -- Relache le maintien a l'origine : vitesses nulles, desancrage (etat
+    -- d'origine restaure) et Humanoid rendu au joueur. Idempotent.
+    local function releaseOriginHold()
+        local root = originHoldRoot
+        local wasAnchored = originHoldWasAnchored == true
+        local ch = originHoldCharacter
+        originHoldRoot = nil
+        originHoldCharacter = nil
+        originHoldWasAnchored = nil
+        if root and root.Parent then
+            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+            pcall(function() root.AssemblyAngularVelocity = Vector3.zero end)
+            pcall(function() root.Velocity = Vector3.zero end)
+            pcall(function() root.RotVelocity = Vector3.zero end)
+            pcall(function() root.Anchored = wasAnchored end)
+        end
+        if ch and ch.Parent then resetHumanoid(ch) end
+    end
+
+    -- Epingle le HRP local a l'origine pendant la stabilisation. Appele
+    -- UNIQUEMENT une fois la sequence terminee (la projection de la cible est
+    -- deja appliquee : on n'ecrit jamais sur la cible).
+    local function beginOriginHold(character, root)
+        if not root or not root.Parent then return end
+        if originHoldRoot and (originHoldRoot ~= root or not originHoldRoot.Parent) then
+            releaseOriginHold()
+        end
+        if originHoldRoot == nil then
+            originHoldRoot = root
+            originHoldCharacter = character
+            local prev = false
+            pcall(function() prev = root.Anchored == true end)
+            originHoldWasAnchored = prev
+        end
+        pcall(function() root.Anchored = true end)
+        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+        pcall(function() root.AssemblyAngularVelocity = Vector3.zero end)
+        pcall(function() root.Velocity = Vector3.zero end)
+        pcall(function() root.RotVelocity = Vector3.zero end)
+    end
+
     -- Remet immediatement le joueur local a sa position initiale exacte
-    -- (oldPos), puis maintient la position ~1,25 s pour absorber toute
-    -- inertie residuelle. Ne teleporte JAMAIS un personnage different
-    -- (respawn) vers l'ancienne position.
+    -- (oldPos), l'y maintient ANCRE pendant la fenetre de stabilisation
+    -- (duree minimale FLING_HOLD_MIN_TIME, jusqu'a FLING_STABILIZE_TIME si
+    -- une impulsion residuelle est detectee), puis le relache proprement.
+    -- Ne teleporte JAMAIS un personnage different (respawn) vers l'ancienne
+    -- position et ne touche JAMAIS aux pieces de la cible.
     local function restoreToOrigin(originCf, originCharacter)
         if not originCf or not ctx then return end
         local lp = ctx.Env.LocalPlayer
@@ -19249,12 +19304,6 @@ Modules.Fling = (function()
             return
         end
 
-        destroySpinMover()
-        zeroCharacterMotion(character)
-        applyCharacterCFrame(character, root, originCf)
-        zeroCharacterMotion(character)
-        resetHumanoid(character)
-
         if restoreThread then
             local running = coroutine.running()
             if restoreThread ~= running then
@@ -19263,35 +19312,55 @@ Modules.Fling = (function()
             restoreThread = nil
         end
 
+        destroySpinMover()
+        zeroCharacterMotion(character)
+        applyCharacterCFrame(character, root, originCf)
+        zeroCharacterMotion(character)
+        beginOriginHold(character, root)
+        zeroCharacterMotion(character)
+        resetHumanoid(character)
+
         local myRuntimeId = boundRuntimeId
+        local holdStart = os.clock()
         restoreThread = Core.Runtime.Spawn(function()
-            local deadline = os.clock() + FLING_STABILIZE_TIME
+            local deadline = holdStart + FLING_STABILIZE_TIME
             local stableFrames = 0
             while os.clock() < deadline do
                 if not Core.Runtime.IsCurrentAlive(myRuntimeId) then break end
+                -- Une nouvelle sequence a demarre (StartFling a libere le
+                -- maintien) : on ne touche plus au corps local.
                 if ctx.State.Get("flingActiveTarget") ~= nil then break end
                 local curChar = lp and lp.Character
                 if originCharacter and curChar ~= originCharacter then break end
                 local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
                 if not curChar or not curRoot or not curRoot.Parent then break end
 
+                -- Re-verrouille l'ancrage (une reinitialisation peut l'avoir
+                -- retire) et repose la pose exacte si elle a bouge.
+                pcall(function() curRoot.Anchored = true end)
                 local curPos = curRoot.Position
                 local dist = (curPos - originCf.Position).Magnitude
                 local spd = 0
                 pcall(function() spd = curRoot.AssemblyLinearVelocity.Magnitude end)
-                if dist > 2.5 or spd > 6 or curPos.Y < originCf.Position.Y - 25 then
+                if dist > 0.01 then
                     zeroCharacterMotion(curChar)
                     applyCharacterCFrame(curChar, curRoot, originCf)
-                    zeroCharacterMotion(curChar)
+                end
+                zeroCharacterMotion(curChar)
+                if dist > 2.5 or spd > 6 or curPos.Y < originCf.Position.Y - 25 then
                     stableFrames = 0
                 else
                     stableFrames += 1
-                    if stableFrames >= FLING_STABLE_FRAMES then break end
+                    if stableFrames >= FLING_STABLE_FRAMES and (os.clock() - holdStart) >= FLING_HOLD_MIN_TIME then
+                        break
+                    end
                 end
-                resetHumanoid(curChar)
                 task.wait(0.02)
             end
-            resetHumanoid(lp and lp.Character)
+            -- Relache sauf si une nouvelle sequence a pris la main.
+            if ctx.State.Get("flingActiveTarget") == nil then
+                releaseOriginHold()
+            end
             restoreThread = nil
         end)
     end
@@ -19436,7 +19505,6 @@ Modules.Fling = (function()
                 end
             end
         end
-        restoreCollisionState()
 
         local originToRestore = savedOriginCFrame
         local originChar = savedOriginCharacter
@@ -19451,12 +19519,16 @@ Modules.Fling = (function()
             else
                 resetHumanoid(character)
             end
-        else
+        elseif originHoldRoot == nil then
+            -- Aucun maintien en cours : simple remise au repos.
             local lp = ctx.Env.LocalPlayer
             local character = lp and lp.Character
             resetHumanoid(character)
             zeroCharacterMotion(character)
         end
+        -- Collisions restaurees APRES le retour / l'ancrage a l'origine : le
+        -- corps local ne peut plus etre projete par le contact de la cible.
+        restoreCollisionState()
 
         flingStopRequested = false
         launchedConfirmed = false
@@ -19547,6 +19619,17 @@ Modules.Fling = (function()
         -- Position d'origine du joueur local, sauvegardee une fois pour
         -- toute la sequence (le personnage local, lui, ne bouge qu'en
         -- position epinglee sur la cible puis revient ici).
+        -- Un maintien a l'origine encore actif (fin naturelle precedente) est
+        -- libere AVANT de repartir : le corps local doit etre mobile.
+        if restoreThread then
+            local running = coroutine.running()
+            if restoreThread ~= running then
+                pcall(function() task.cancel(restoreThread) end)
+            end
+            restoreThread = nil
+        end
+        releaseOriginHold()
+
         savedOriginCFrame = root.CFrame
         savedOriginCharacter = character
         humanoid = humanoid or character:FindFirstChildOfClass("Humanoid")
@@ -19561,14 +19644,6 @@ Modules.Fling = (function()
         -- c'est le contact de ce corps en rotation qui projette la cible.
         createSpinMover(root, FLING_POSES[1].axis.Unit * FLING_SPIN)
         applyLocalCollisionBypass(character, targetRoot)
-
-        if restoreThread then
-            local running = coroutine.running()
-            if restoreThread ~= running then
-                pcall(function() task.cancel(restoreThread) end)
-            end
-            restoreThread = nil
-        end
 
         -- Latence aller estimee (GetNetworkPing renvoie un aller-retour).
         local latencyOneWay = 0
@@ -19766,7 +19841,11 @@ Modules.Fling = (function()
             local wasCancelled = flingStopRequested
 
             destroySpinMover()
-            restoreCollisionState()
+            -- Etat libere AVANT le retour : le thread de maintien ne doit pas
+            -- s'arreter immediatement (il ne sort que si une AUTRE sequence
+            -- demarre). C'etait la cause du joueur local entraine dans le vide
+            -- apres une projection reussie : aucun maintien ne s'executait.
+            ctx.State.Set("flingActiveTarget", nil)
 
             local originToRestore = savedOriginCFrame
             local originChar = savedOriginCharacter
@@ -19776,6 +19855,7 @@ Modules.Fling = (function()
             if originToRestore and not charReplaced and curChar == originChar then
                 restoreToOrigin(originToRestore, originChar)
             else
+                releaseOriginHold()
                 if not charReplaced and curChar then
                     resetHumanoid(curChar)
                     if not originToRestore then
@@ -19783,8 +19863,9 @@ Modules.Fling = (function()
                     end
                 end
             end
-
-            ctx.State.Set("flingActiveTarget", nil)
+            -- Collisions restaurees APRES le retour et l'ancrage : le corps
+            -- local ne peut plus etre projete par le contact de la cible.
+            restoreCollisionState()
             ctx.Bus.Emit("PlayerList:SetFlingState", targetPlayer, false)
 
             if not okLoop and not wasCancelled then
@@ -19880,6 +19961,7 @@ Modules.Fling = (function()
             threadActive = flingThread ~= nil,
             spinMoverActive = spinConstraint ~= nil,
             hasSavedOrigin = savedOriginCFrame ~= nil,
+            originHoldActive = originHoldRoot ~= nil,
             collisionModified = #savedCollisionState > 0,
             contacts = contactCount,
             contactRadius = FLING_CONTACT_RADIUS,
