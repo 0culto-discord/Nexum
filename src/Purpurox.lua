@@ -36,7 +36,7 @@
         Diagnostics, Maid (ResourceManager), EventBus, StateStore, RoleInspector,
         Preferences, Theme, Localization, AllOff, ModuleManager, Documentation.
       - UI : Feedback (sons, effets & notifications), MainMenu (panneau 1080x720,
-        sidebar a 7 sections + separateur : General, Liste des joueurs, Tchat,
+        sidebar a 7 sections + separateur : General, Joueur, Tchat,
         Scan serveur, Documentation, MM2, et Parametres epingle en bas).
       - Documentation integree : 33 fiches bilingues FR/EN (7 categories),
         recherche bilingue, reconstruction a chaud au changement de langue
@@ -2326,7 +2326,7 @@ Core.Localization = (function()
     local EN = {
         -- Navigation & sections
         ["Général"] = "General",
-        ["Liste des joueurs"] = "Player list",
+        ["Joueur"] = "Player",
         ["Tchat"] = "Chat",
         ["Scan serveur"] = "Server scan",
         ["Documentation"] = "Documentation",
@@ -2501,7 +2501,7 @@ Core.Localization = (function()
         ["Téléportation vers un joueur (✨)"] = "Teleport to a player (✨)",
         ["Déplace instantanément le HumanoidRootPart local juste devant ou au niveau du joueur ciblé."] = "Instantly moves the local HumanoidRootPart just in front of or level with the targeted player.",
         ["Rejoindre immédiatement un joueur spécifique dans l'espace de test."] = "Immediately join a specific player in the test space.",
-        ["Liste des joueurs > Carte joueur > Bouton ✨"] = "Player list > Player card > ✨ button",
+        ["Joueur > Carte joueur > Bouton ✨"] = "Player > Player card > ✨ button",
         ["Aucun"] = "None",
         ["Cliquer sur le bouton ✨ sur la ligne du joueur souhaité."] = "Click the ✨ button on the desired player's row.",
         ["Action ponctuelle instantanée."] = "Instant one-off action.",
@@ -2509,21 +2509,21 @@ Core.Localization = (function()
         ["Suivi continu (👤)"] = "Continuous follow (👤)",
         ["Maintient le personnage local positionné derrière le joueur sélectionné à chaque image RenderStepped."] = "Keeps the local character positioned behind the selected player on every RenderStepped frame.",
         ["Accompagner les déplacements d'un joueur automatiquement."] = "Automatically accompany a player's movements.",
-        ["Liste des joueurs > Carte joueur > Bouton 👤"] = "Player list > Player card > 👤 button",
+        ["Joueur > Carte joueur > Bouton 👤"] = "Player > Player card > 👤 button",
         ["Cliquer sur 👤 (passe en 👥 lorsque le suivi est actif)."] = "Click 👤 (switches to 👥 while following is active).",
         ["Cliquer à nouveau sur 👥 sur la même carte ou sélectionner un autre joueur."] = "Click 👥 again on the same card or select another player.",
         ["S'arrête automatiquement si le joueur ciblé quitte la partie."] = "Stops automatically if the targeted player leaves the game.",
         ["Traque guidée / Stalk (🧍)"] = "Guided stalk / Stalk (🧍)",
         ["Trace un chemin pointillé 3D vers la cible et guide le personnage avec MoveTo (ou caméra si invisible)."] = "Draws a dotted 3D path to the target and guides the character with MoveTo (or the camera if invisible).",
         ["Visualiser la trajectoire vers un joueur et le poursuivre automatiquement au sol."] = "Visualize the path to a player and automatically chase them on the ground.",
-        ["Liste des joueurs > Carte joueur > Bouton 🧍"] = "Player list > Player card > 🧍 button",
+        ["Joueur > Carte joueur > Bouton 🧍"] = "Player > Player card > 🧍 button",
         ["Cliquer sur 🧍 (passe en 🚶 pendant la traque)."] = "Click 🧍 (switches to 🚶 while stalking).",
         ["Cliquer à nouveau sur 🚶 pour supprimer la trajectoire et libérer le contrôle."] = "Click 🚶 again to remove the path and release control.",
         ["Suspend temporairement le déplacement d'invisibilité pour préserver la cohérence physique."] = "Temporarily suspends invisibility displacement to preserve physics consistency.",
         ["Mode Spy réel, Perspectives & Mini-aperçus POV"] = "Real Spy mode, Perspectives & POV mini-previews",
         ["1 clic gère la sélection exclusive stricte (0 ou 1 joueur) ; double-clic sur un aperçu POV active, bascule ou désactive directement le véritable mode Spy sur le joueur ciblé, de façon totalement indépendante de la sélection simple clic. Toutes les miniatures restent exclusivement en 1re personne."] = "A single click handles strict exclusive selection (0 or 1 player); double-clicking a POV preview toggles the real Spy mode directly on the targeted player, fully independent from single-click selection. All thumbnails stay first-person only.",
         ["Sélectionner un joueur ou basculer l'observation caméra entre plusieurs cibles sans corruption croisée et en conservant la perspective Spy (1re ou 3e personne)."] = "Select a player or switch camera observation between targets without cross-corruption while keeping the Spy perspective (1st or 3rd person).",
-        ["Liste des joueurs > Clic simple (sélection) · Double-clic (mode Spy) · Contrôles Spy en en-tête"] = "Player list > Single click (selection) · Double-click (Spy mode) · Spy controls in the header",
+        ["Joueur > Clic simple (sélection) · Double-clic (mode Spy) · Contrôles Spy en en-tête"] = "Player > Single click (selection) · Double-click (Spy mode) · Spy controls in the header",
         ["Double-clic aperçu POV (re-double-clic ou « QUITTER SPY » pour sortir)"] = "Double-click POV preview (double-click again or “QUIT SPY” to exit)",
         ["1 clic pour sélectionner/désélectionner exclusivement ; double-clic sur un joueur pour lancer ou basculer le mode Spy."] = "Single click to exclusively select/deselect; double-click a player to start or toggle Spy mode.",
         ["Double-cliquer sur le joueur déjà espionné ou cliquer sur « QUITTER SPY » dans l'en-tête."] = "Double-click the already spied player or click “QUIT SPY” in the header.",
@@ -2531,7 +2531,7 @@ Core.Localization = (function()
         ["Barre de recherche des joueurs"] = "Player search bar",
         ["Filtre dynamiquement et sans latence la liste des joueurs par pseudonyme (nom et nom d'affichage), sans détruire ni reconstruire les cartes."] = "Dynamically filters the player list by nickname (name and display name) with no latency and without destroying or rebuilding cards.",
         ["Retrouver instantanément un joueur dans les serveurs très peuplés tout en conservant l'actualisation automatique lors des connexions/déconnexions."] = "Instantly find a player on crowded servers while keeping automatic refresh on join/leave.",
-        ["Liste des joueurs > Barre de recherche en haut de la grille"] = "Player list > Search bar at the top of the grid",
+        ["Joueur > Barre de recherche en haut de la grille"] = "Player > Search bar at the top of the grid",
         ["Saisie directe (insensible à la casse)"] = "Direct input (case-insensitive)",
         ["Saisir tout ou partie du pseudonyme dans « Rechercher un joueur... »."] = "Type all or part of the nickname in “Search a player...”.",
         ["Effacer le texte ou cliquer sur le bouton « ✕ » pour réafficher tous les joueurs."] = "Clear the text or click the “✕” button to show all players again.",
@@ -2539,14 +2539,14 @@ Core.Localization = (function()
         ["Fling ciblé / Bouton 🗡️"] = "Targeted Fling / 🗡️ button",
         ["Corps local non ancré téléporté au contact de la cible (toute distance) avec rotation extrême du HumanoidRootPart local pour projeter la cible dans le vide, puis retour à l'origine."] = "Unanchored local body teleported into contact with the target (any distance) with extreme rotation of the local HumanoidRootPart to send the target flying, then returns to origin.",
         ["Déclencher le fling uniquement sur la cible choisie, à toute distance, avec prédiction de mouvement, détection d'envol et restauration de l'état à l'arrêt."] = "Trigger the fling only on the chosen target, at any distance, with motion prediction, launch detection and state restoration on stop.",
-        ["Liste des joueurs > Carte joueur > Bouton 🗡️"] = "Player list > Player card > 🗡️ button",
+        ["Joueur > Carte joueur > Bouton 🗡️"] = "Player > Player card > 🗡️ button",
         ["Cliquer sur 🗡️ (KILL/Fling) sur la carte du joueur ciblé ; un nouvel appui arrête et restaure."] = "Click 🗡️ (KILL/Fling) on the targeted player's card; pressing again stops and restores.",
         ["Nouvel appui sur le bouton, succès confirmé, mort/respawn local ou activation de Tout désactiver."] = "Press the button again, confirmed success, local death/respawn or enabling Disable all.",
         ["L'efficacité réelle côté serveur dépend de la propriété réseau, de l'autorité serveur, des cibles ancrées et des collisions entre joueurs ; elle n'est pas garantie. Vérifie aussi le rapport Scan serveur > Physique & KILL."] = "Real server-side effectiveness depends on network ownership, server authority, anchored targets and player-player collisions; it is not guaranteed. Also check the Server scan > Physics & KILL report.",
         ["Priorité Amis & Rôles vérifiables"] = "Friends & verifiable roles priority",
         ["Place les administrateurs/modérateurs vérifiés (rouge) et les amis officiels ([AMI]) en tête de liste sans reconstruire les cartes."] = "Places verified administrators/moderators (red) and official friends ([FRIEND]) at the top of the list without rebuilding cards.",
         ["Identifier immédiatement vos amis et les membres d'équipe vérifiables via les API officielles Roblox."] = "Immediately identify your friends and team members verifiable through official Roblox APIs.",
-        ["Liste des joueurs > Tri automatique"] = "Player list > Automatic sorting",
+        ["Joueur > Tri automatique"] = "Player > Automatic sorting",
         ["Aucun (actualisation dynamique)"] = "None (dynamic refresh)",
         ["Automatique dès qu'un joueur rejoint, quitte ou que le statut de relation évolue."] = "Automatic as soon as a player joins, leaves or a relationship status changes.",
         ["Toujours actif sur la liste ; aucune déduction par pseudonyme ou comportement."] = "Always active on the list; no inference from nicknames or behaviour.",
@@ -3164,7 +3164,7 @@ Core.Localization = (function()
         ["Verification en jeu : journaux SEQUENCE_START, IMPACT_REPORT puis SEQUENCE_COMPLETED ; si la cible ne bouge pas cote serveur, la paire de groupes est server-side bloquee ou la cible est ancree -> contournement impossible sans faille/Remote du jeu, documente ici."] = "In-game check: SEQUENCE_START, IMPACT_REPORT then SEQUENCE_COMPLETED logs; if the target does not move server-side, the group pair is blocked server-side or the target is anchored -> bypass impossible without a game flaw/Remote, documented here.",
         ["DOCUMENTATION"] = "DOCUMENTATION",
         ["SCAN SERVEUR"] = "SERVER SCAN",
-        ["LISTE DES JOUEURS"] = "PLAYER LIST",
+        ["JOUEUR"] = "PLAYER",
         ["TCHAT"] = "CHAT",
     }
 
@@ -5378,7 +5378,7 @@ Core.Documentation = (function()
         name = "Téléportation vers un joueur (✨)",
         description = "Déplace instantanément le HumanoidRootPart local juste devant ou au niveau du joueur ciblé.",
         utility = "Rejoindre immédiatement un joueur spécifique dans l'espace de test.",
-        location = "Liste des joueurs > Carte joueur > Bouton ✨",
+        location = "Joueur > Carte joueur > Bouton ✨",
         shortcut = "Aucun",
         activation = "Cliquer sur le bouton ✨ sur la ligne du joueur souhaité.",
         deactivation = "Action ponctuelle instantanée.",
@@ -5391,7 +5391,7 @@ Core.Documentation = (function()
         name = "Suivi continu (👤)",
         description = "Maintient le personnage local positionné derrière le joueur sélectionné à chaque image RenderStepped.",
         utility = "Accompagner les déplacements d'un joueur automatiquement.",
-        location = "Liste des joueurs > Carte joueur > Bouton 👤",
+        location = "Joueur > Carte joueur > Bouton 👤",
         shortcut = "Aucun",
         activation = "Cliquer sur 👤 (passe en 👥 lorsque le suivi est actif).",
         deactivation = "Cliquer à nouveau sur 👥 sur la même carte ou sélectionner un autre joueur.",
@@ -5404,7 +5404,7 @@ Core.Documentation = (function()
         name = "Traque guidée / Stalk (🧍)",
         description = "Trace un chemin pointillé 3D vers la cible et guide le personnage avec MoveTo (ou caméra si invisible).",
         utility = "Visualiser la trajectoire vers un joueur et le poursuivre automatiquement au sol.",
-        location = "Liste des joueurs > Carte joueur > Bouton 🧍",
+        location = "Joueur > Carte joueur > Bouton 🧍",
         shortcut = "Aucun",
         activation = "Cliquer sur 🧍 (passe en 🚶 pendant la traque).",
         deactivation = "Cliquer à nouveau sur 🚶 pour supprimer la trajectoire et libérer le contrôle.",
@@ -5417,7 +5417,7 @@ Core.Documentation = (function()
         name = "Mode Spy réel, Perspectives & Mini-aperçus POV",
         description = "1 clic gère la sélection exclusive stricte (0 ou 1 joueur) ; double-clic sur un aperçu POV active, bascule ou désactive directement le véritable mode Spy sur le joueur ciblé, de façon totalement indépendante de la sélection simple clic. Toutes les miniatures restent exclusivement en 1re personne.",
         utility = "Sélectionner un joueur ou basculer l'observation caméra entre plusieurs cibles sans corruption croisée et en conservant la perspective Spy (1re ou 3e personne).",
-        location = "Liste des joueurs > Clic simple (sélection) · Double-clic (mode Spy) · Contrôles Spy en en-tête",
+        location = "Joueur > Clic simple (sélection) · Double-clic (mode Spy) · Contrôles Spy en en-tête",
         shortcut = "Double-clic aperçu POV (re-double-clic ou « QUITTER SPY » pour sortir)",
         activation = "1 clic pour sélectionner/désélectionner exclusivement ; double-clic sur un joueur pour lancer ou basculer le mode Spy.",
         deactivation = "Double-cliquer sur le joueur déjà espionné ou cliquer sur « QUITTER SPY » dans l'en-tête.",
@@ -5430,7 +5430,7 @@ Core.Documentation = (function()
         name = "Barre de recherche des joueurs",
         description = "Filtre dynamiquement et sans latence la liste des joueurs par pseudonyme (nom et nom d'affichage), sans détruire ni reconstruire les cartes.",
         utility = "Retrouver instantanément un joueur dans les serveurs très peuplés tout en conservant l'actualisation automatique lors des connexions/déconnexions.",
-        location = "Liste des joueurs > Barre de recherche en haut de la grille",
+        location = "Joueur > Barre de recherche en haut de la grille",
         shortcut = "Saisie directe (insensible à la casse)",
         activation = "Saisir tout ou partie du pseudonyme dans « Rechercher un joueur... ».",
         deactivation = "Effacer le texte ou cliquer sur le bouton « ✕ » pour réafficher tous les joueurs.",
@@ -5443,7 +5443,7 @@ Core.Documentation = (function()
         name = "Fling ciblé / Bouton 🗡️",
         description = "Corps local non ancré téléporté au contact de la cible (toute distance) avec rotation extrême du HumanoidRootPart local pour projeter la cible dans le vide, puis retour à l'origine.",
         utility = "Déclencher le fling uniquement sur la cible choisie, à toute distance, avec prédiction de mouvement, détection d'envol et restauration de l'état à l'arrêt.",
-        location = "Liste des joueurs > Carte joueur > Bouton 🗡️",
+        location = "Joueur > Carte joueur > Bouton 🗡️",
         shortcut = "Aucun",
         activation = "Cliquer sur 🗡️ (KILL/Fling) sur la carte du joueur ciblé ; un nouvel appui arrête et restaure.",
         deactivation = "Nouvel appui sur le bouton, succès confirmé, mort/respawn local ou activation de Tout désactiver.",
@@ -5456,7 +5456,7 @@ Core.Documentation = (function()
         name = "Priorité Amis & Rôles vérifiables",
         description = "Place les administrateurs/modérateurs vérifiés (rouge) et les amis officiels ([AMI]) en tête de liste sans reconstruire les cartes.",
         utility = "Identifier immédiatement vos amis et les membres d'équipe vérifiables via les API officielles Roblox.",
-        location = "Liste des joueurs > Tri automatique",
+        location = "Joueur > Tri automatique",
         shortcut = "Aucun (actualisation dynamique)",
         activation = "Automatique dès qu'un joueur rejoint, quitte ou que le statut de relation évolue.",
         deactivation = "Toujours actif sur la liste ; aucune déduction par pseudonyme ou comportement.",
@@ -6154,6 +6154,31 @@ UI.MainMenu = (function()
         applyHoverVisual(button, stroke, opts, instant)
     end
 
+    -- Source unique de l'apparence d'un bouton bascule : recalculee depuis
+    -- l'etat logique porte par son texte courant ("... : ON" / "... : OFF")
+    -- et la palette active. Aucun instantane memorise -> l'apparence reflete
+    -- toujours l'etat reel (verrou MM2, changement de theme, etc.).
+    function Menu.RefreshToggleVisual(button)
+        if not button or not button.Parent then return end
+        local C = Core.Config.UI.Colors
+        local isOn = string.sub(button.Text, -4) == ": ON"
+        local baseCol = isOn and C.DEEP_VIOLET or C.BUTTON
+        button:SetAttribute("BaseColor", baseCol)
+        button.TextColor3 = isOn and C.WHITE or C.MUTED
+        local stroke = button:FindFirstChildOfClass("UIStroke")
+        if stroke then
+            stroke.Color = isOn and C.ELECTRIC_VIOLET or C.BORDER
+            local targetTrans = isOn and 0.10 or 0.26
+            stroke:SetAttribute("HoverPrevTrans", targetTrans)
+            setBaseStrokeTrans(stroke, targetTrans)
+        end
+        local bar = button:FindFirstChild("StatusIndicator")
+        if bar then
+            bar.BackgroundColor3 = isOn and C.ELECTRIC_VIOLET or C.TOGGLE_OFF
+        end
+        applyHoverVisual(button, stroke, { lift = 0.07 }, true)
+    end
+
     -- ========================================================================
     -- PURPUROX 3.16.0 : thème réel (palettes), langue, verrou global
     -- ========================================================================
@@ -6628,16 +6653,7 @@ UI.MainMenu = (function()
             if button:GetAttribute("Disabled") == true then
                 return
             end
-            local isOn = string.sub(button.Text, -4) == ": ON"
-            local baseCol = isOn and C.DEEP_VIOLET or C.BUTTON
-            button:SetAttribute("BaseColor", baseCol)
-            button.TextColor3 = isOn and C.WHITE or C.MUTED
-            stroke.Color = isOn and C.ELECTRIC_VIOLET or C.BORDER
-            local targetTrans = isOn and 0.10 or 0.26
-            stroke:SetAttribute("HoverPrevTrans", targetTrans)
-            setBaseStrokeTrans(stroke, targetTrans)
-            applyHoverVisual(button, stroke, { lift = 0.07 }, true)
-            statusBar.BackgroundColor3 = isOn and C.ELECTRIC_VIOLET or Color3.fromRGB(92, 96, 122)
+            Menu.RefreshToggleVisual(button)
         end
 
         applyToggleVisual()
@@ -8428,15 +8444,8 @@ UI.MainMenu = (function()
                 btn.Active = not locked
                 btn:SetAttribute("Disabled", locked)
                 if locked then
-                    -- Memorise l'apparence reelle avant grisage (une seule fois).
-                    if btn:GetAttribute("OrigBtnBaseColor") == nil then
-                        btn:SetAttribute("OrigBtnBaseColor", btn.BackgroundColor3)
-                        btn:SetAttribute("OrigBtnTextColor", btn.TextColor3)
-                        local st0 = btn:FindFirstChildOfClass("UIStroke")
-                        if st0 then btn:SetAttribute("OrigBtnStrokeColor", st0.Color) end
-                        local bar0 = btn:FindFirstChild("StatusIndicator")
-                        if bar0 then btn:SetAttribute("OrigBtnBarColor", bar0.BackgroundColor3) end
-                    end
+                    -- Aucun instantane memorise : le deverrouillage recalcule
+                    -- l'apparence depuis le texte courant du bouton.
                     btn:SetAttribute("IsHovered", false)
                     btn:SetAttribute("BaseColor", C.DISABLED_BG)
                     btn.BackgroundColor3 = C.DISABLED_BG
@@ -8453,25 +8462,9 @@ UI.MainMenu = (function()
                     end
                     applyHoverVisual(btn, btn:FindFirstChildOfClass("UIStroke"), nil, true)
                 else
-                    local origBase = btn:GetAttribute("OrigBtnBaseColor")
-                    local origText = btn:GetAttribute("OrigBtnTextColor")
-                    local origStroke = btn:GetAttribute("OrigBtnStrokeColor")
-                    local origBar = btn:GetAttribute("OrigBtnBarColor")
-                    local baseCol = typeof(origBase) == "Color3" and origBase or C.BUTTON
-                    btn:SetAttribute("BaseColor", baseCol)
-                    btn.BackgroundColor3 = baseCol
-                    btn.TextColor3 = typeof(origText) == "Color3" and origText or C.MUTED
-                    local st = btn:FindFirstChildOfClass("UIStroke")
-                    if st then
-                        st.Color = typeof(origStroke) == "Color3" and origStroke or C.BORDER
-                        st:SetAttribute("HoverPrevTrans", 0.26)
-                        setBaseStrokeTrans(st, 0.26)
-                    end
-                    local bar = btn:FindFirstChild("StatusIndicator")
-                    if bar then
-                        bar.BackgroundColor3 = typeof(origBar) == "Color3" and origBar or C.TOGGLE_OFF
-                    end
-                    applyHoverVisual(btn, st, { lift = 0.07 }, true)
+                    -- Recree depuis l'etat logique courant (texte : ON / : OFF) :
+                    -- ne restaure jamais un instantane perime (flash puis retour).
+                    Menu.RefreshToggleVisual(btn)
                 end
             end
         end
@@ -11560,7 +11553,7 @@ UI.MainMenu = (function()
 
         Menu.RegisterSection({
             id = "players",
-            label = "Liste des joueurs",
+            label = "Joueur",
             subtitle = "SURVEILLANCE POV & ACTIONS",
             order = 2,
             hasBadge = true,
@@ -19056,7 +19049,7 @@ Modules.Fling = (function()
 
     -- ==================================================================
     -- FLING PAR CONTACT EN ROTATION (FE / serveurs tiers, executor externe)
-    --   * appui sur le bouton (couteau) de la Liste des joueurs = ON ;
+    --   * appui sur le bouton (couteau) de la section Joueur = ON ;
     --   * la position d'origine du joueur local est sauvegardee une fois ;
     --   * le corps local n'est JAMAIS ancre : une piece ancree ignore toute
     --     vitesse et n'applique aucune impulsion. Il est teleporte a chaque
