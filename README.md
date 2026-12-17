@@ -104,7 +104,7 @@ Purpurox ne suppose aucun protocole serveur : les actions restent locales ou str
 | Tout désactiver | Verrou global : instantané de l'état actif, arrêt de tous les modules, blocage des contrôles et des raccourcis, restauration exacte à la réactivation (`F8` reste disponible). |
 | Préférences | Langue et thème enregistrés dans `purpurox_preferences.txt` lorsque l'executor autorise l'écriture de fichiers ; sinon conservés pour la session. |
 | Diagnostics | Journaux bornés, `App.GetDiagnostics()`, handle global `PURPUROXApp`, isolation des modules en échec. |
-| Vérification | 9 bancs hors ligne (712 vérifications) exécutés avec Luau CLI, en complément de la compilation du source. |
+| Vérification | 11 bancs hors ligne (810 vérifications) exécutés avec Luau CLI, en complément de la compilation du source. |
 
 <a id="fr-modules"></a>
 
@@ -120,8 +120,8 @@ Les 24 modules sont enregistrés auprès de `Core.ModuleManager` avec leurs serv
 
 **Déplacement**
 
-- **`WalkSpeed`** — vitesse de marche de 0 à 1000 (défaut 16) par curseur, saisie directe ou préréglages ; la valeur est maintenue pendant l'activation.
-- **`Flight`** — vol R15 orienté caméra (`LinearVelocity`, `AlignOrientation`), vitesse 10 à 1000 (défaut 50), animations Hover/Movement et roulis latéral proportionnel au strafe.
+- **`WalkSpeed`** — vitesse de marche de 0 à 1000 (défaut 16) par curseur, saisie directe ou préréglages ; la valeur du menu est la référence permanente (état `walkSpeed`, jamais relue depuis `getgenv`), maintenue au sol et après chaque réapparition. Le vol ne la modifie jamais : elle est réaffirmée immédiatement à sa sortie. « Tout désactiver » suspend son application puis la restaure sans l'effacer.
+- **`Flight`** — vol R15 orienté caméra (`LinearVelocity`, `AlignOrientation`), vitesse 10 à 1000 (défaut 50), animations Hover/Movement et roulis latéral proportionnel au strafe. Ne touche jamais à `WalkSpeed` : à l'arrêt du vol (sortie de `PlatformStand`/`GettingUp`), il demande seulement à `WalkSpeed` de réaffirmer sa valeur de référence.
 - **`Noclip`** — désactive les collisions du personnage à chaque pas physique (`Stepped`), avec un contour phasé discret.
 - **`JumpForce`** — module toujours actif (même principe que `WalkSpeed`, sans bouton d'activation ni « Appliquer ») : applique `Humanoid.JumpPower` entre 50 et 500 dès qu'une valeur change (curseur, champ, préréglage) et la maintient après chaque réapparition. Préréglages 100 % numériques : la valeur normale détectée sur le `Humanoid` local (`JumpPower` au chargement, repli 50) puis 75, 100, 150, 250. `Tout désactiver` le suspend et restaure la valeur d'origine, puis le relance automatiquement. Limite : les jeux qui imposent `JumpHeight` ou réécrivent la propriété côté serveur.
 - **`ClickTeleport`** — clic gauche maintenu 0,5 s : anneau de charge, trajectoire, téléportation au point visé. Désactivé au chargement.
@@ -142,7 +142,7 @@ Les 24 modules sont enregistrés auprès de `Core.ModuleManager` avec leurs serv
 **MM2**
 
 - **`MM2`** — détecte le jeu (GameId, PlaceId, structure), colore Murderer, Sheriff et GunDrop dans l'ESP et verrouille la section hors MM2. Auto Gun Récup suspend l'invisibilité, récupère l'arme puis restaure la position.
-- **`Fling`** — épingle le corps local autour de la cible (rotation, aucune vitesse linéaire locale) pour envoyer la cible dans le vide sans entraîner le joueur local.
+- **`Fling`** — corps local non ancré téléporté au contact de la cible (toute distance) avec rotation extrême du `HumanoidRootPart` local (contrainte `AngularVelocity`) pour envoyer la cible dans le vide, puis retour à l'origine.
 
 **Diagnostic & session**
 
@@ -247,9 +247,11 @@ Chaque banc est un script autonome (`tools/test-*.sh`) qui charge le source rée
 | Banc | Objet | Vérifications |
 | --- | --- | --- |
 | `test-theme` | palettes, repli sombre, ajout de palette, ESP fixe | 133 |
-| `test-purpurox` | documentation, localisation, identité, version | 193 |
+| `test-walkspeed-flight` | interaction Vol / Vitesse de marche : vitesse au sol, cycles vol on/off, modification en vol, Tout désactiver, respawn, source de vérité, filet de sécurité | 37 |
+| `test-purpurox` | documentation, localisation, identité, version, séparation Vol / WalkSpeed | 219 |
 | `test-flinglab-static` | atelier Fling : noyau, gardes, bornes | 112 |
-| `test-fling3` | Fling ciblé et interface associée | 71 |
+| `test-fling3` | Fling ciblé (contact en rotation, non ancré, toute distance) et interface associée | 83 |
+| `test-fling-contact` | Fling comportemental : cible à 39,2 puis 200 studs, contrainte `AngularVelocity`, non-ancrage, origine restaurée, arrêt, aucune écriture cible | 43 |
 | `test-mm2autoaim` | MM2 et Aimbot | 58 |
 | `test-hover` | surbrillance unifiée sans changement de taille | 53 |
 | `test-emotes` | API du moteur d'emotes | 30 |
@@ -289,7 +291,7 @@ Le menu enregistre sept sections de navigation plus un séparateur visuel ; **Pa
 | ID interne | Libellé (FR / EN) | Rôle |
 | --- | --- | --- |
 | `general` | Général / General | Modules généraux, caméra et FOV, déplacement, force de saut, chat |
-| `players` | Liste des joueurs / Player list | Liste, aperçus POV en direct, mode Spy, action KILL |
+| `players` | Joueur / Player | Liste, aperçus POV en direct, mode Spy, action KILL |
 | `chat` | Tchat / Chat | Message libre, envoi unique ou en boucle, messages rapides |
 | `server_scan` | Scan serveur / Server scan | Diagnostics observables côté client et détection défensive |
 | `commands` | Documentation / Documentation | Centre de documentation bilingue (33 fiches, recherche) |
@@ -428,7 +430,7 @@ Le détail version par version est consigné dans [`CHANGELOG.md`](CHANGELOG.md)
 | [`src/FlingPhysicsLab.lua`](src/FlingPhysicsLab.lua) | atelier autonome d'étude de la physique du Fling |
 | [`docs/architecture.md`](docs/architecture.md) | cartographie des services, contrat de module, guide d'extension |
 | [`CHANGELOG.md`](CHANGELOG.md) | historique versionné |
-| [`tools/`](tools) | 9 bancs de vérification hors ligne et leurs lanceurs `.sh` |
+| [`tools/`](tools) | 11 bancs de vérification hors ligne et leurs lanceurs `.sh` |
 | [`test-results/`](test-results) | journaux des derniers passages |
 
 - **Étendre le projet** — l'ajout d'un module, d'une fiche de documentation ou d'un texte traduit suit une procédure décrite dans `docs/architecture.md`.
@@ -487,7 +489,7 @@ Purpurox assumes no server protocol: actions stay local or strictly declared.
 | Disable all | Global lock: snapshot of the active state, all modules stopped, controls and shortcuts blocked, exact restore on release (`F8` stays available). |
 | Preferences | Language and theme saved to `purpurox_preferences.txt` when the executor allows file writes; otherwise kept for the session. |
 | Diagnostics | Bounded logs, `App.GetDiagnostics()`, global `PURPUROXApp` handle, isolation of failed modules. |
-| Verification | 9 offline benches (712 checks) run with the Luau CLI, in addition to source compilation. |
+| Verification | 11 offline benches (810 checks) run with the Luau CLI, in addition to source compilation. |
 
 <a id="en-modules"></a>
 
@@ -503,8 +505,8 @@ All 24 modules are registered with `Core.ModuleManager` along with their require
 
 **Movement**
 
-- **`WalkSpeed`** — walk speed from 0 to 1000 (default 16) via slider, direct input or presets; the value is maintained while active.
-- **`Flight`** — camera-oriented R15 flight (`LinearVelocity`, `AlignOrientation`), speed 10 to 1000 (default 50), Hover/Movement animations and lateral roll proportional to strafing.
+- **`WalkSpeed`** — walk speed from 0 to 1000 (default 16) via slider, direct input or presets; the menu value is the permanent reference (`walkSpeed` state, never read back from `getgenv`), kept on the ground and after every respawn. Flight never changes it: it is immediately reasserted when flight ends. `Disable all` suspends its application then restores it without erasing it.
+- **`Flight`** — camera-oriented R15 flight (`LinearVelocity`, `AlignOrientation`), speed 10 to 1000 (default 50), Hover/Movement animations and lateral roll proportional to strafing. Never touches `WalkSpeed`: when flight stops (leaving `PlatformStand`/`GettingUp`), it only asks `WalkSpeed` to reassert its reference value.
 - **`Noclip`** — disables character collisions on every physics step (`Stepped`), with a discreet phased outline.
 - **`JumpForce`** — always-active module (same principle as `WalkSpeed`, with no enable or Apply button): applies `Humanoid.JumpPower` between 50 and 500 as soon as a value changes (slider, input, preset) and keeps it after each respawn. 100% numeric presets: the normal value detected on the local `Humanoid` (`JumpPower` on load, fallback 50), then 75, 100, 150, 250. `Disable all` suspends it and restores the original value, then restarts it automatically. Limit: games that enforce `JumpHeight` or rewrite the property server-side.
 - **`ClickTeleport`** — left mouse button held for 0.5 s: charge ring, trajectory, teleport to the targeted point. Off at load.
@@ -525,7 +527,7 @@ All 24 modules are registered with `Core.ModuleManager` along with their require
 **MM2**
 
 - **`MM2`** — detects the game (GameId, PlaceId, structure), colours Murderer, Sheriff and GunDrop in the ESP and locks the section outside MM2. Auto Gun Pickup suspends invisibility, collects the weapon and restores the position.
-- **`Fling`** — pins the local body around the target (rotation, no local linear velocity) so the target is sent flying without dragging the local player.
+- **`Fling`** — unanchored local body teleported into contact with the target (any distance) with extreme rotation of the local `HumanoidRootPart` (`AngularVelocity` constraint) to send the target flying, then returns to origin.
 
 **Diagnostics & session**
 
@@ -630,9 +632,11 @@ Each bench is a standalone script (`tools/test-*.sh`) that loads the real source
 | Bench | Scope | Checks |
 | --- | --- | --- |
 | `test-theme` | palettes, dark fallback, adding a palette, fixed ESP | 133 |
-| `test-purpurox` | documentation, localisation, identity, version | 193 |
+| `test-walkspeed-flight` | Flight / WalkSpeed interaction: ground speed, on/off flight cycles, mid-flight change, Disable all, respawn, single source of truth, safety net | 37 |
+| `test-purpurox` | documentation, localisation, identity, version, Flight / WalkSpeed separation | 219 |
 | `test-flinglab-static` | Fling lab: core, guards, bounds | 112 |
-| `test-fling3` | targeted Fling and related UI | 71 |
+| `test-fling3` | targeted Fling (rotating contact, unanchored, any distance) and related UI | 83 |
+| `test-fling-contact` | Fling behaviour: target at 39.2 then 200 studs, `AngularVelocity` constraint, unanchored, origin restored, stop, no target writes | 43 |
 | `test-mm2autoaim` | MM2 and Aimbot | 58 |
 | `test-hover` | unified hover without size changes | 53 |
 | `test-emotes` | emotes engine API | 30 |
@@ -672,7 +676,7 @@ The menu registers seven navigation sections plus a visual separator; **Settings
 | Internal ID | Label (FR / EN) | Role |
 | --- | --- | --- |
 | `general` | Général / General | General modules, camera and FOV, movement, jump power, chat |
-| `players` | Liste des joueurs / Player list | Player list, live POV previews, Spy mode, KILL action |
+| `players` | Joueur / Player | Player list, live POV previews, Spy mode, KILL action |
 | `chat` | Tchat / Chat | Free message, single send or loop, quick messages |
 | `server_scan` | Scan serveur / Server scan | Client-observable diagnostics and defensive detection |
 | `commands` | Documentation / Documentation | Bilingual documentation centre (33 sheets, search) |
@@ -811,7 +815,7 @@ Version-by-version details are recorded in [`CHANGELOG.md`](CHANGELOG.md). Recen
 | [`src/FlingPhysicsLab.lua`](src/FlingPhysicsLab.lua) | standalone lab for the physics of Fling |
 | [`docs/architecture.md`](docs/architecture.md) | service map, module contract, extension guide |
 | [`CHANGELOG.md`](CHANGELOG.md) | versioned history |
-| [`tools/`](tools) | 9 offline verification benches and their `.sh` launchers |
+| [`tools/`](tools) | 10 offline verification benches and their `.sh` launchers |
 | [`test-results/`](test-results) | logs from the latest runs |
 
 - **Extending the project** — adding a module, a documentation sheet or a translated string follows a procedure described in `docs/architecture.md`.
