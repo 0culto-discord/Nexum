@@ -40,7 +40,8 @@
         Scan serveur, Documentation, MM2, et Parametres epingle en bas).
       - Documentation integree : 33 fiches bilingues FR/EN (7 categories),
         recherche bilingue, reconstruction a chaud au changement de langue
-        ou de theme.
+        ou de theme ; clic droit contextuel sur un element documente ->
+        section Documentation en mode fiche unique + bouton Retour.
       - Modules (24, autonomes a faible couplage) : CameraFOV, Invisibility,
         Aimbot, WalkSpeed, Noclip, ESP, Flight, HeadTracking, ClickTeleport,
         Follow, Stalk, Spectate, Fling, PhysicsDiagnostics, PlayerList, Radar,
@@ -810,9 +811,9 @@ Core.Config = {
         Default = 50,
         Min = 50,
         Max = 500,
+        -- Valeurs supérieures proposées EN PLUS de la valeur normale détectée
+        -- (Humanoid.JumpPower au chargement), toujours affichées en numérique.
         Presets = { 75, 100, 150, 250 },
-        DefaultPresetLabel = "Par défaut",
-        PresetLabels = { "Par défaut", "Légère", "Élevée", "Très élevée", "Maximale" },
         MinDelta = 0.25,
         ReapplyInterval = 0.15,
     },
@@ -1012,7 +1013,6 @@ Core.Config = {
         mm2AutoGunPickupEnabled = false,
         espAdminEnabled = true,
         cheatDetectionEnabled = false,
-        jumpForceEnabled = false,
         jumpForceValue = 50,
         allOffActive = false,
         uiLanguage = "fr",
@@ -1976,7 +1976,6 @@ Core.StateStore = (function()
         headTrackingEnabled = false,
         espAdminEnabled = true,
         cheatDetectionEnabled = false,
-        jumpForceEnabled = false,
         jumpForceValue = Core.Config.JumpForce.Default,
         allOffActive = false,
         uiLanguage = "fr",
@@ -2352,7 +2351,6 @@ Core.Localization = (function()
         ["DÉPLACEMENT & ÉTAT"] = "MOVEMENT & STATUS",
         ["Actions instantanées & raccourcis"] = "Instant actions & shortcuts",
         ["FORCE DE SAUT"] = "JUMP POWER",
-        ["Par défaut"] = "Default",
         ["Inactif · R6 / R15 (Neck)"] = "Inactive · R6 / R15 (Neck)",
         ["Clic droit maintenu pour verrouiller la cible · Zone : Head ou UpperTorso"] = "Hold right click to lock a target · Zone: Head or UpperTorso",
         ["MM2 : activé et verrouillé sur UpperTorso dès l'acquisition du Gun ; désactivé et grisé sans Gun."] = "MM2: enabled and locked on UpperTorso once the Gun is acquired; disabled and greyed out without a Gun.",
@@ -2416,8 +2414,6 @@ Core.Localization = (function()
         ["Limitations"] = "Limitations",
         ["Incompatibilités"] = "Incompatibilities",
         ["FORCE DE SAUT"] = "JUMP POWER",
-        ["FORCE DE SAUT : OFF"] = "JUMP POWER : OFF",
-        ["FORCE DE SAUT : ON"] = "JUMP POWER : ON",
         ["VALEUR MANUELLE (50 — 500)"] = "MANUAL VALUE (50 — 500)",
         ["Entrer une valeur..."] = "Enter a value...",
         ["Humanoid.JumpPower"] = "Humanoid.JumpPower",
@@ -2644,13 +2640,18 @@ Core.Localization = (function()
         ["Cliquer à nouveau sur ce bouton pour arrêter l'analyse comportementale."] = "Click that button again to stop behavioural analysis.",
         ["Chaque catégorie (Déplacement, Combat, Comportement, Physique) tient compte du ping et du contexte ; l'indice % est heuristique et n'est pas une preuve."] = "Each category (Movement, Combat, Behaviour, Physics) accounts for ping and context; the % index is heuristic and is not proof.",
         ["Force de saut"] = "Jump power",
-        ["Module indépendant qui applique Humanoid.JumpPower entre 50 et 500 via un bouton ON/OFF, un curseur, un champ numérique et des préréglages rapides dont « Par défaut »."] = "Independent module that applies Humanoid.JumpPower between 50 and 500 through an ON/OFF button, a slider, a numeric input and quick presets including “Default”.",
-        ["Augmenter ou réduire la hauteur de saut du personnage local tout en conservant la valeur d'origine pour la restaurer à l'arrêt."] = "Increase or reduce the local character's jump height while keeping the original value to restore it on stop.",
+        ["Module toujours actif qui applique Humanoid.JumpPower entre 50 et 500 via un curseur, un champ numérique et des préréglages rapides 100 % numériques, sans bouton d'activation ni de validation."] = "Always-active module that applies Humanoid.JumpPower between 50 and 500 through a slider, a numeric input and 100% numeric quick presets, without any enable or apply button.",
+        ["Augmenter ou réduire la puissance de saut du personnage local ; la valeur normale détectée sur le Humanoid local sert de référence et l'original est restauré pendant Tout désactiver."] = "Increase or reduce the local character's jump power; the normal value detected on the local Humanoid is used as reference and the original is restored during Disable all.",
+        ["Aucun (curseur, champ numérique, préréglages numériques)"] = "None (slider, numeric input, numeric presets)",
+        ["Régler la valeur au curseur, au champ numérique (Entrée ou perte de focus) ou via un préréglage : elle est appliquée automatiquement et maintenue après chaque réapparition. Le premier préréglage affiche la valeur normale numérique détectée sur le Humanoid local (JumpPower au chargement, repli 50) ; les suivants (75, 100, 150, 250) sont des valeurs supérieures."] = "Set the value with the slider, the numeric input (Enter or focus lost) or a preset: it is applied automatically and kept after each respawn. The first preset shows the normal numeric value detected on the local Humanoid (JumpPower on load, fallback 50); the following ones (75, 100, 150, 250) are higher values.",
+        ["Aucune désactivation manuelle : le module reste actif. Tout désactiver le suspend et restaure JumpPower, JumpHeight et UseJumpPower d'origine ; la réactivation des modules le relance automatiquement."] = "No manual deactivation: the module stays active. Disable all suspends it and restores the original JumpPower, JumpHeight and UseJumpPower; re-enabling modules restarts it automatically.",
+        ["Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur ; si UseJumpPower vaut false ou si JumpPower n'est pas numérique, la valeur normale affichée retombe sur 50. L'effet réel dépend du jeu et n'est pas garanti."] = "Some games force JumpHeight or rewrite the property server-side; if UseJumpPower is false or JumpPower is not numeric, the displayed normal value falls back to 50. The real effect depends on the game and is not guaranteed.",
+        ["Valeur appliquée automatiquement. Maintenue après chaque réapparition. Suspendue par Tout désactiver."] = "Value applied automatically. Kept after each respawn. Suspended by Disable all.",
+        ["Bouton de la section Paramètres qui prend un instantané exact des modules actifs, arrête tous les modules, suspend Force de saut, grise les boutons et curseurs et bloque les raccourcis modules."] = "Settings button that captures an exact snapshot of active modules, stops every module, suspends Jump power, greys out buttons and sliders and blocks module shortcuts.",
+        ["Cliquer sur TOUT DÉSACTIVER : Aimbot, Invisibilité, Noclip, ESP, Vol, Head Tracking, Clic-TP, Radar, options MM2 et anti-cheat sont arrêtés ; Force de saut est suspendue (JumpPower d'origine restauré), ainsi que le suivi, la traque, le spectate et le Fling."] = "Click DISABLE ALL: Aimbot, Invisibility, Noclip, ESP, Flight, Head Tracking, Click-TP, Radar, MM2 options and anti-cheat are stopped; Jump power is suspended (original JumpPower restored), along with follow, stalk, spectate and Fling.",
+        ["Cliquer sur RÉACTIVER LES MODULES : les modules précédemment actifs sont relancés exactement, Force de saut est relancée automatiquement avec sa valeur mémorisée, les modules supprimés ou indisponibles sont ignorés."] = "Click RE-ENABLE MODULES: previously active modules are restarted exactly, Jump power restarts automatically with its saved value, removed or unavailable modules are ignored.",
+        ["Les réglages de vitesse et de force de saut, la langue et le thème sont conservés ; un réglage modifié pendant le verrou n'écrase pas l'état d'activation mémorisé."] = "Speed and jump power settings, language and theme are preserved; a setting changed while locked does not override the remembered activation state.",
         ["Général > Force de saut"] = "General > Jump power",
-        ["Aucun (bouton, curseur, champ, bouton APPLIQUER, préréglages)"] = "None (button, slider, input, APPLY button, presets)",
-        ["Activer FORCE DE SAUT : OFF puis régler la valeur au curseur, au champ, via APPLIQUER ou un préréglage (le premier « Par défaut » correspond au JumpPower détecté au chargement) ; la valeur est réappliquée pendant le saut."] = "Enable JUMP POWER : OFF then set the value with the slider, input, APPLY or a preset (the first “Default” matches the JumpPower detected on load); the value is reapplied while jumping.",
-        ["Basculer FORCE DE SAUT : ON sur OFF, ou activer Tout désactiver : JumpPower, JumpHeight et UseJumpPower d'origine sont restaurés."] = "Toggle JUMP POWER : ON to OFF, or enable Disable all: original JumpPower, JumpHeight and UseJumpPower are restored.",
-        ["Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur ; l'effet réel dépend du jeu et n'est pas garanti."] = "Some games force JumpHeight or rewrite the property server-side; the real effect depends on the game and is not guaranteed.",
         ["Langue de l'interface (Français / English)"] = "Interface language (Français / English)",
         ["Sélecteur FRANÇAIS / ENGLISH placé dans la section Paramètres épinglée en bas de la barre latérale."] = "FRANÇAIS / ENGLISH selector placed in the Settings section pinned at the bottom of the sidebar.",
         ["Basculer instantanément toute l'interface, la Documentation et les textes dynamiques entre le français et l'anglais."] = "Instantly switch the whole interface, Documentation and dynamic texts between French and English.",
@@ -2666,13 +2667,9 @@ Core.Localization = (function()
         ["Cliquer sur l'autre thème ; le choix est mémorisé si l'exécuteur autorise writefile, sinon conservé pour la session."] = "Click the other theme; the choice is remembered if the executor allows writefile, otherwise kept for the session.",
         ["Le thème clair utilise des surfaces claires, un texte foncé et des bordures adaptées ; les états sélectionnés/actifs conservent leur logique."] = "The light theme uses light surfaces, dark text and adapted borders; selected/active states keep their logic.",
         ["Tout désactiver (verrou global)"] = "Disable all (global lock)",
-        ["Bouton de la section Paramètres qui prend un instantané exact des modules actifs, arrête tous les modules, grise les boutons et curseurs et bloque les raccourcis modules."] = "Settings button that captures an exact snapshot of active modules, stops every module, greys out buttons and sliders and blocks module shortcuts.",
         ["Couper proprement toute l'activité du script en un clic et restaurer exactement l'état précédent à la réactivation."] = "Cleanly cut all script activity with one click and restore the exact previous state when re-enabled.",
         ["Paramètres > Verrou global > TOUT DÉSACTIVER"] = "Settings > Global lock > DISABLE ALL",
         ["Aucun (F1–F7 et clics souris bloqués quand le verrou est actif ; F8 reste actif)"] = "None (F1–F7 and mouse clicks are blocked while locked; F8 stays active)",
-        ["Cliquer sur TOUT DÉSACTIVER : Aimbot, Invisibilité, Noclip, ESP, Vol, Head Tracking, Clic-TP, Radar, options MM2, anti-cheat, Force de saut, suivi, traque, spectate et Fling sont arrêtés."] = "Click DISABLE ALL: Aimbot, Invisibility, Noclip, ESP, Flight, Head Tracking, Click-TP, Radar, MM2 options, anti-cheat, Jump force, follow, stalk, spectate and Fling are stopped.",
-        ["Cliquer sur RÉACTIVER LES MODULES : les modules précédemment actifs sont relancés exactement, les modules supprimés ou indisponibles sont ignorés."] = "Click RE-ENABLE MODULES: previously active modules are restarted exactly, removed or unavailable modules are ignored.",
-        ["Les réglages de vitesse, langue et thème sont conservés ; un réglage modifié pendant le verrou n'écrase pas l'état d'activation mémorisé."] = "Speed, language and theme settings are preserved; a setting changed while locked does not override the remembered activation state.",
         ["Sons de l'interface"] = "Interface sounds",
         ["Option des Paramètres qui active ou coupe uniquement les sons du menu Purpurox (clics, survols, notifications), sans jamais toucher aux sons du jeu."] = "Settings option that turns only Purpurox menu sounds on or off (clicks, hovers, notifications), without ever touching game sounds.",
         ["Garder le retour sonore du menu ou le désactiver complètement, selon la préférence, sans modifier l'audio de l'expérience."] = "Keep the menu sound feedback or disable it completely, depending on preference, without changing the experience audio.",
@@ -2694,7 +2691,6 @@ Core.Localization = (function()
         ["1RE PERS."] = "1ST PERSON",
         ["3E PERS."] = "3RD PERSON",
         ["ACTIVER LA DÉTECTION"] = "ENABLE DETECTION",
-        ["APPLIQUER"] = "APPLY",
         ["ASTUCES TCHAT"] = "CHAT TIPS",
         ["Affichage exclusif : joueurs suspects uniquement · Actualisation dynamique"] = "Exclusive view: suspect players only · Live refresh",
         ["CENTRE DE SURVEILLANCE · JOUEURS"] = "SURVEILLANCE CENTER · PLAYERS",
@@ -2702,7 +2698,6 @@ Core.Localization = (function()
         ["ECHEC"] = "FAILED",
         ["ENVIRONNEMENT : EN ATTENTE"] = "ENVIRONMENT: PENDING",
         ["ENVOYER (1 CLIC)"] = "SEND (1 CLICK)",
-        ["F8   INTERFACE"] = "F8   INTERFACE",
         ["Intervalle boucle (s) :"] = "Loop interval (s):",
         ["MESSAGE LIBRE"] = "FREE MESSAGE",
         ["MESSAGES RAPIDES"] = "QUICK MESSAGES",
@@ -3219,6 +3214,8 @@ Core.Localization = (function()
         if value then return "Value: " .. value end
         local flightSpeed = string.match(text, "^VITESSE VOL%s*:%s*(.+)$")
         if flightSpeed then return "FLIGHT SPEED: " .. flightSpeed end
+        local jumpForceVal = string.match(text, "^FORCE DE SAUT%s*:%s*(.+)$")
+        if jumpForceVal then return "JUMP POWER: " .. jumpForceVal end
         local manualValue = string.match(text, "^VALEUR MANUELLE %((.+)%)$")
         if manualValue then return "MANUAL VALUE (" .. manualValue .. ")" end
         local shortcut = string.match(text, "^Raccourci%s*:%s*(.*)$")
@@ -3619,7 +3616,7 @@ Core.AllOff = (function()
         "espEnabled", "aimbotEnabled", "noclipEnabled", "invisibilityEnabled",
         "clickTeleportEnabled", "flying", "headTrackingEnabled", "radarEnabled",
         "mm2ShowMurderer", "mm2ShowSheriff", "mm2GunDropESPEnabled",
-        "mm2AutoGunPickupEnabled", "cheatDetectionEnabled", "jumpForceEnabled",
+        "mm2AutoGunPickupEnabled", "cheatDetectionEnabled",
     }
 
     local function callModule(moduleName, methodName, ...)
@@ -3651,7 +3648,6 @@ Core.AllOff = (function()
         snap.values.walkSpeed = Core.StateStore.Get("walkSpeed")
         snap.values.flySpeed = Core.StateStore.Get("flySpeed")
         snap.values.cameraFOV = Core.StateStore.Get("cameraFOV")
-        snap.values.jumpForceValue = Core.StateStore.Get("jumpForceValue")
         return snap
     end
 
@@ -3726,7 +3722,8 @@ Core.AllOff = (function()
             callModule("ClickTeleport", "SetEnabled", st.clickTeleportEnabled)
             if st.radarEnabled then callModule("Radar", "StartRadar") else callModule("Radar", "Stop") end
             if st.cheatDetectionEnabled then callModule("CheatDetector", "StartDetection") else callModule("CheatDetector", "StopDetection") end
-            callModule("JumpForce", "SetEnabled", st.jumpForceEnabled, true)
+            -- Force de saut toujours active hors verrou : reactivation inconditionnelle.
+            callModule("JumpForce", "SetEnabled", true, true)
 
             local followTarget = values.followTarget
             if st.followTarget and followTarget then
@@ -5623,14 +5620,14 @@ Core.Documentation = (function()
         id = "jump_force",
         category = "movement",
         name = "Force de saut",
-        description = "Module indépendant qui applique Humanoid.JumpPower entre 50 et 500 via un bouton ON/OFF, un curseur, un champ numérique et des préréglages rapides dont « Par défaut ».",
-        utility = "Augmenter ou réduire la hauteur de saut du personnage local tout en conservant la valeur d'origine pour la restaurer à l'arrêt.",
+        description = "Module toujours actif qui applique Humanoid.JumpPower entre 50 et 500 via un curseur, un champ numérique et des préréglages rapides 100 % numériques, sans bouton d'activation ni de validation.",
+        utility = "Augmenter ou réduire la puissance de saut du personnage local ; la valeur normale détectée sur le Humanoid local sert de référence et l'original est restauré pendant Tout désactiver.",
         location = "Général > Force de saut",
-        shortcut = "Aucun (bouton, curseur, champ, bouton APPLIQUER, préréglages)",
-        activation = "Activer FORCE DE SAUT : OFF puis régler la valeur au curseur, au champ, via APPLIQUER ou un préréglage (le premier « Par défaut » correspond au JumpPower détecté au chargement) ; la valeur est réappliquée pendant le saut.",
-        deactivation = "Basculer FORCE DE SAUT : ON sur OFF, ou activer Tout désactiver : JumpPower, JumpHeight et UseJumpPower d'origine sont restaurés.",
+        shortcut = "Aucun (curseur, champ numérique, préréglages numériques)",
+        activation = "Régler la valeur au curseur, au champ numérique (Entrée ou perte de focus) ou via un préréglage : elle est appliquée automatiquement et maintenue après chaque réapparition. Le premier préréglage affiche la valeur normale numérique détectée sur le Humanoid local (JumpPower au chargement, repli 50) ; les suivants (75, 100, 150, 250) sont des valeurs supérieures.",
+        deactivation = "Aucune désactivation manuelle : le module reste actif. Tout désactiver le suspend et restaure JumpPower, JumpHeight et UseJumpPower d'origine ; la réactivation des modules le relance automatiquement.",
         dependencies = "Modules.JumpForce, Core.StateStore, RunService",
-        notes = "Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur ; l'effet réel dépend du jeu et n'est pas garanti.",
+        notes = "Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur ; si UseJumpPower vaut false ou si JumpPower n'est pas numérique, la valeur normale affichée retombe sur 50. L'effet réel dépend du jeu et n'est pas garanti.",
     })
     -- 29 : Paramètres et configuration
     registerEntry({
@@ -5663,14 +5660,14 @@ Core.Documentation = (function()
         id = "settings_alloff",
         category = "settings",
         name = "Tout désactiver (verrou global)",
-        description = "Bouton de la section Paramètres qui prend un instantané exact des modules actifs, arrête tous les modules, grise les boutons et curseurs et bloque les raccourcis modules.",
+        description = "Bouton de la section Paramètres qui prend un instantané exact des modules actifs, arrête tous les modules, suspend Force de saut, grise les boutons et curseurs et bloque les raccourcis modules.",
         utility = "Couper proprement toute l'activité du script en un clic et restaurer exactement l'état précédent à la réactivation.",
         location = "Paramètres > Verrou global > TOUT DÉSACTIVER",
         shortcut = "Aucun (F1–F7 et clics souris bloqués quand le verrou est actif ; F8 reste actif)",
-        activation = "Cliquer sur TOUT DÉSACTIVER : Aimbot, Invisibilité, Noclip, ESP, Vol, Head Tracking, Clic-TP, Radar, options MM2, anti-cheat, Force de saut, suivi, traque, spectate et Fling sont arrêtés.",
-        deactivation = "Cliquer sur RÉACTIVER LES MODULES : les modules précédemment actifs sont relancés exactement, les modules supprimés ou indisponibles sont ignorés.",
+        activation = "Cliquer sur TOUT DÉSACTIVER : Aimbot, Invisibilité, Noclip, ESP, Vol, Head Tracking, Clic-TP, Radar, options MM2 et anti-cheat sont arrêtés ; Force de saut est suspendue (JumpPower d'origine restauré), ainsi que le suivi, la traque, le spectate et le Fling.",
+        deactivation = "Cliquer sur RÉACTIVER LES MODULES : les modules précédemment actifs sont relancés exactement, Force de saut est relancée automatiquement avec sa valeur mémorisée, les modules supprimés ou indisponibles sont ignorés.",
         dependencies = "Core.AllOff, Core.StateStore, Modules.Hotkeys, UI.MainMenu",
-        notes = "Les réglages de vitesse, langue et thème sont conservés ; un réglage modifié pendant le verrou n'écrase pas l'état d'activation mémorisé.",
+        notes = "Les réglages de vitesse et de force de saut, la langue et le thème sont conservés ; un réglage modifié pendant le verrou n'écrase pas l'état d'activation mémorisé.",
     })
     registerEntry({
         id = "settings_sounds",
@@ -6143,6 +6140,10 @@ UI.MainMenu = (function()
     local docsController = nil
     local docReturnSection = nil
     local lastDocEntryId = nil
+    -- Mode "fiche unique" : quand une fiche est ouverte par clic droit,
+    -- seule cette fiche est affichee (categories, autres fiches et recherche
+    -- masquees). Nil = documentation complete.
+    local docSoloEntryId = nil
     local docBindSeq = 0
 
     -- Ordre de priorite des roles pour la table de correspondance RGB. Il ne
@@ -6350,7 +6351,7 @@ UI.MainMenu = (function()
         "invisibilityButton", "clickTeleportButton", "headTrackingButton", "flyButton",
         "fovResetButton", "walkSpeedInput", "mm2ShowMurderButton", "mm2ShowSheriffButton",
         "mm2GunDropButton", "mm2AutoGunButton", "mm2JoinServerButton", "scanCheatToggleBtn",
-        "scanRefreshButton", "jumpForceToggle", "jumpForceInput",
+        "scanRefreshButton", "jumpForceInput",
     }
     local ALLOFF_SLIDER_KEYS = { "fovSlider", "flightSlider", "walkSlider", "jumpForceSlider" }
     local ALLOFF_KNOB_KEYS = { "fovKnob", "flightSliderKnob", "walkSliderKnob", "jumpForceSliderKnob" }
@@ -6997,6 +6998,18 @@ UI.MainMenu = (function()
             if entry.disabled or navButton:GetAttribute("Disabled") == true then
                 return
             end
+            if allOffLocked and id ~= "settings" and id ~= activeSectionId then
+                return
+            end
+            if id == "commands" then
+                -- Navigation normale vers la Documentation : sort du mode fiche unique.
+                docReturnSection = nil
+                if activeSectionId == "commands" and docsController and docsController.showAll then
+                    docsController.showAll()
+                else
+                    docSoloEntryId = nil
+                end
+            end
             Menu.SelectSection(id)
         end)
 
@@ -7039,6 +7052,10 @@ UI.MainMenu = (function()
         if activeSectionId == sectionId then
             refreshSidebarVisuals()
             return true
+        end
+        if sectionId ~= "commands" then
+            docSoloEntryId = nil
+            docReturnSection = nil
         end
         activeSectionId = sectionId
         refreshSidebarVisuals()
@@ -7102,62 +7119,199 @@ UI.MainMenu = (function()
         return true
     end
 
+    -- Table centrale unique element -> identifiant de fiche documentaire.
+    -- Couvre les cartes, boutons, champs et elements cliquables de toutes les
+    -- sections (y compris MM2). Les identifiants references sont ceux de
+    -- Core.Documentation : aucune fiche n'est dupliquee ici.
     local MODULE_CARD_DOC_MAP = {
+        -- General : camera, vol, vitesse, force de saut, perception, deplacement
         CameraCard = "camera_fov",
+        CameraFOVReset = "camera_fov",
+        HeadTrackingToggle = "head_tracking",
         FlightCard = "flight",
+        FlyToggle = "flight",
         WalkSpeedCard = "walkspeed",
+        WalkSpeedInput = "walkspeed",
         JumpForceCard = "jump_force",
+        JumpForceInput = "jump_force",
         PerceptionCard = "aimbot_lock",
+        ESPToggle = "esp_players",
+        AimbotToggle = "aimbot_lock",
+        AimTargetHeadBtn = "aimbot_lock",
+        AimTargetTorsoBtn = "aimbot_lock",
         MovementCard = "noclip",
+        NoclipToggle = "noclip",
+        InvisibilityToggle = "invisibility",
+        ClickTeleportToggle = "click_tp",
+        TitleBar = "menu_toggle",
+        -- Joueurs & tchat
         PlayersHeader = "player_tp",
         PlayersSearchBar = "player_search",
+        PlayersSearchClearButton = "player_search",
+        SpyPerspFirstBtn = "player_spectate",
+        SpyPerspThirdBtn = "player_spectate",
         ChatSectionBanner = "chat_sender",
         ChatToolsCard = "chat_sender",
         ChatToolsQuickCard = "chat_sender",
         ChatToolsTipsCard = "chat_sender",
+        ChatToolsMessageInput = "chat_sender",
+        ChatToolsSendOnceButton = "chat_sender",
+        ChatToolsLoopButton = "chat_sender",
+        ChatToolsStopButton = "chat_sender",
+        ChatToolsIntervalInput = "chat_sender",
+        -- Scan serveur
         ScanBanner = "server_scan",
+        ScanCheatDetectToggle = "server_scan",
+        ScanRefreshButton = "server_scan",
+        ScanSpyStopBtn = "server_scan",
+        CheatClearHistory = "server_scan",
+        -- MM2
         MM2StatusBanner = "mm2_environment_lock",
         MM2MurderCard = "mm2_murderer_esp",
+        MM2MurderESPCard = "mm2_murderer_esp",
         MM2SheriffCard = "mm2_sheriff_esp",
+        MM2SheriffESPCard = "mm2_sheriff_esp",
         MM2GunDropCard = "mm2_gundrop_esp",
+        MM2GunDropESPCard = "mm2_gundrop_esp",
         MM2AutoGunCard = "mm2_auto_gun_pickup",
+        MM2ShowMurderToggle = "mm2_murderer_esp",
+        MM2ShowSheriffToggle = "mm2_sheriff_esp",
+        MM2GunDropToggle = "mm2_gundrop_esp",
+        MM2AutoGunToggle = "mm2_auto_gun_pickup",
         MM2JoinServerCard = "mm2_environment_lock",
+        MM2JoinLeastPopulatedButton = "mm2_environment_lock",
         MM2InfoCard = "mm2_environment_lock",
+        -- Parametres
         SettingsLanguageCard = "settings_language",
+        SettingsLangFrButton = "settings_language",
+        SettingsLangEnButton = "settings_language",
         SettingsThemeCard = "settings_theme",
+        SettingsThemeDarkButton = "settings_theme",
+        SettingsThemeLightButton = "settings_theme",
         SettingsAllOffCard = "settings_alloff",
+        SettingsAllOffButton = "settings_alloff",
         SettingsSoundsCard = "settings_sounds",
+        SettingsSoundsButton = "settings_sounds",
+        -- Documentation (elements de la section elle-meme)
+        CommandsHeader = "documentation_center",
+        DocsSearchInput = "documentation_center",
+        DocsBackButton = "documentation_center",
     }
 
-    local function bindModuleCardRightClick(card, entryId)
-        if not card or not entryId or card:GetAttribute("DocRightClickBound") == true then return end
-        card:SetAttribute("DocRightClickBound", true)
-        card:SetAttribute("DocEntryId", entryId)
-        pcall(function() card.Active = true end)
+    -- Correspondances par prefixe pour les elements generes dynamiquement
+    -- (prereglages, onglets, cartes joueurs, cartes suspects...).
+    local DOC_PREFIX_MAP = {
+        { prefix = "JumpForcePreset", entryId = "jump_force" },
+        { prefix = "WalkSpeedPreset", entryId = "walkspeed" },
+        { prefix = "ChatToolsQuick", entryId = "chat_sender" },
+        { prefix = "ScanTab_", entryId = "server_scan" },
+        { prefix = "SuspectCard_", entryId = "server_scan" },
+        { prefix = "SuspectSelect_", entryId = "server_scan" },
+        { prefix = "SuspectSpy_", entryId = "server_scan" },
+        { prefix = "ExpandCheat_", entryId = "server_scan" },
+        { prefix = "Card_", entryId = "player_tp" },
+        { prefix = "CardSelectHitbox", entryId = "player_tp" },
+        { prefix = "TPButton", entryId = "player_tp" },
+        { prefix = "POVPreviewButton", entryId = "player_spectate" },
+        { prefix = "FollowButton", entryId = "player_follow" },
+        { prefix = "StalkButton", entryId = "player_stalk" },
+        { prefix = "KillButton", entryId = "player_fling" },
+    }
+
+    local function resolveDocEntryIdByName(name)
+        if type(name) ~= "string" then return nil end
+        local mapped = MODULE_CARD_DOC_MAP[name]
+        if mapped then return mapped end
+        for _, item in ipairs(DOC_PREFIX_MAP) do
+            if string.sub(name, 1, #item.prefix) == item.prefix then
+                return item.entryId
+            end
+        end
+        return nil
+    end
+
+    local function isDocEntryId(entryId)
+        if type(entryId) ~= "string" or entryId == "" then return false end
+        if not (Core.Documentation and Core.Documentation.GetEntries) then return false end
+        for _, entry in ipairs(Core.Documentation.GetEntries()) do
+            if entry.id == entryId then return true end
+        end
+        return false
+    end
+
+    -- Resolution au moment du clic : attribut DocEntryId, puis nom exact /
+    -- prefixe de l'element, puis remontee des ancetres (carte parente).
+    local function resolveElementDocId(element)
+        local node = element
+        local depth = 0
+        while node and depth < 12 do
+            local attr = node:GetAttribute("DocEntryId")
+            if type(attr) == "string" and attr ~= "" then
+                return attr
+            end
+            local mapped = resolveDocEntryIdByName(node.Name)
+            if mapped then return mapped end
+            node = node.Parent
+            depth += 1
+        end
+        return nil
+    end
+
+    local function bindDocRightClick(element, entryId, isContainerCard)
+        if not element or not entryId then return end
+        if element:GetAttribute("DocRightClickBound") == true then return end
+        if not isDocEntryId(entryId) then return end
+        element:SetAttribute("DocRightClickBound", true)
+        element:SetAttribute("DocEntryId", entryId)
+        -- Seules les cartes conteneurs (deja transparentes au clic gauche)
+        -- deviennent actives pour capter le clic droit dans leurs zones vides.
+        if isContainerCard and element:IsA("Frame") then
+            pcall(function() element.Active = true end)
+        end
         docBindSeq += 1
         Core.Diagnostics.SafeConnect(
             maid,
-            card.InputBegan,
+            element.InputBegan,
             "UI.MainMenu",
             "DocRightClick_" .. tostring(docBindSeq),
             function(input)
                 if not input or input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
                 if allOffLocked then return end
-                Menu.OpenDocumentation(entryId, { fromSection = activeSectionId })
+                local id = resolveElementDocId(element) or entryId
+                if not id or not isDocEntryId(id) then return end
+                Menu.OpenDocumentation(id, { fromSection = activeSectionId })
             end
         )
     end
 
-    function Menu.BindModuleDocCards()
-        if not contentArea then return end
-        for _, d in ipairs(contentArea:GetDescendants()) do
-            if d:IsA("Frame") then
-                local entryId = MODULE_CARD_DOC_MAP[d.Name]
-                if entryId then
-                    bindModuleCardRightClick(d, entryId)
+    -- Lie tout element documente contenu dans `root` (cart es/boutons/champs
+    -- fixes comme dynamiques). Les elements sans fiche sont ignores sans erreur.
+    function Menu.BindDocElements(root)
+        if not root or not root.GetDescendants then return end
+        for _, d in ipairs(root:GetDescendants()) do
+            if d:IsA("GuiObject") then
+                local direct = resolveDocEntryIdByName(d.Name)
+                if not direct then
+                    local attr = d:GetAttribute("DocEntryId")
+                    if type(attr) == "string" and attr ~= "" then direct = attr end
+                end
+                local candidate = (direct ~= nil)
+                    or d:IsA("GuiButton")
+                    or d:IsA("TextBox")
+                    or (d:IsA("Frame") and d.Active == true)
+                if candidate and d:GetAttribute("DocRightClickBound") ~= true then
+                    local entryId = direct or resolveElementDocId(d)
+                    if entryId and isDocEntryId(entryId) then
+                        bindDocRightClick(d, entryId, direct ~= nil)
+                    end
                 end
             end
         end
+    end
+
+    function Menu.BindModuleDocCards()
+        if not panel then return end
+        Menu.BindDocElements(panel)
     end
 
     function Menu.GetActiveSection()
@@ -7676,7 +7830,7 @@ UI.MainMenu = (function()
         Core.StateStore.Set("jumpForceDefault", detectedJumpPower)
         Core.StateStore.Set("jumpForceValue", detectedJumpPower)
 
-        local jumpCard = createCard(container, "JumpForceCard", UDim2.fromOffset(leftX, 657), UDim2.fromOffset(leftW, 322), C.SURFACE)
+        local jumpCard = createCard(container, "JumpForceCard", UDim2.fromOffset(leftX, 657), UDim2.fromOffset(leftW, 283), C.SURFACE)
 
         local jumpTitle = Instance.new("TextLabel")
         jumpTitle.Position = UDim2.fromOffset(16, 12)
@@ -7728,24 +7882,11 @@ UI.MainMenu = (function()
             jumpCard,
             "JumpForceInput",
             UDim2.fromOffset(16, 88),
-            UDim2.fromOffset(226, 34),
+            UDim2.fromOffset(leftW - 32, 34),
             "Entrer une valeur...",
             tostring(detectedJumpPower)
         )
         jumpInput.TextSize = 14
-
-        local jumpApplyButton, jumpApplyStroke = createButton(
-            jumpCard,
-            "JumpForceApply",
-            "APPLIQUER",
-            UDim2.fromOffset(250, 88),
-            UDim2.fromOffset(142, 34),
-            C.BUTTON,
-            5
-        )
-        jumpApplyButton.TextSize = 12
-        jumpApplyButton.Font = Enum.Font.GothamBold
-        jumpApplyButton.TextColor3 = C.MUTED
 
         local jumpDivider = Instance.new("Frame")
         jumpDivider.Position = UDim2.fromOffset(16, 134)
@@ -7767,8 +7908,10 @@ UI.MainMenu = (function()
         jumpPresetsLabel.ZIndex = 7
         jumpPresetsLabel.Parent = jumpCard
 
-        -- Préréglages : premier = « Par défaut » (valeur détectée au chargement),
-        -- suivants = valeurs supérieures dans les limites supportées (50 — 500).
+        -- Préréglages 100 % numériques : le premier est la valeur normale
+        -- réellement détectée sur le Humanoid local (JumpPower au chargement),
+        -- les suivants sont des valeurs supérieures dans les limites 50 — 500.
+        -- Chaque bouton affiche exactement la valeur transmise à Mod.SetValue.
         local jumpPresetValues = { detectedJumpPower }
         for _, presetVal in ipairs(jumpCfg.Presets) do
             if presetVal > detectedJumpPower and presetVal <= jumpCfg.Max and #jumpPresetValues < 5 then
@@ -7777,36 +7920,29 @@ UI.MainMenu = (function()
         end
         local jumpForcePresetButtons = {}
         for index, presetValue in ipairs(jumpPresetValues) do
-            local isDefaultPreset = (index == 1)
             local presetButton, presetStroke = createButton(
                 jumpCard,
-                isDefaultPreset and "JumpForcePresetDefault" or ("JumpForcePreset" .. tostring(presetValue)),
-                isDefaultPreset and jumpCfg.DefaultPresetLabel or tostring(presetValue),
+                "JumpForcePreset" .. tostring(presetValue),
+                tostring(presetValue),
                 UDim2.fromOffset(16 + (index - 1) * 77, 170),
                 UDim2.fromOffset(68, 36),
                 C.BUTTON,
                 5
             )
-            if isDefaultPreset then
-                presetButton.Font = Enum.Font.GothamBold
-                presetButton.TextSize = 10
-            else
-                presetButton.Font = Enum.Font.Code
-                presetButton.TextSize = 14
-            end
+            presetButton.Font = Enum.Font.Code
+            presetButton.TextSize = 14
             table.insert(jumpForcePresetButtons, {
                 value = presetValue,
                 button = presetButton,
                 stroke = presetStroke,
-                isDefault = isDefaultPreset,
             })
         end
 
         local jumpHint = Instance.new("TextLabel")
         jumpHint.Position = UDim2.fromOffset(16, 214)
-        jumpHint.Size = UDim2.fromOffset(leftW - 32, 42)
+        jumpHint.Size = UDim2.fromOffset(leftW - 32, 40)
         jumpHint.BackgroundTransparency = 1
-        jumpHint.Text = "Force de saut appliquée via Humanoid.JumpPower. La valeur d'origine est restaurée à l'arrêt. Certains jeux imposent JumpHeight ou réécrivent la propriété côté serveur."
+        jumpHint.Text = "Valeur appliquée automatiquement. Maintenue après chaque réapparition. Suspendue par Tout désactiver."
         jumpHint.TextColor3 = C.MUTED_DIM
         jumpHint.Font = Enum.Font.Gotham
         jumpHint.TextSize = 12
@@ -7816,23 +7952,11 @@ UI.MainMenu = (function()
         jumpHint.ZIndex = 7
         jumpHint.Parent = jumpCard
 
-        local jumpToggle = createToggleButton(
-            jumpCard,
-            "JumpForceToggle",
-            "FORCE DE SAUT : OFF",
-            UDim2.fromOffset(16, 266),
-            UDim2.fromOffset(leftW - 32, 40),
-            nil
-        )
-        jumpToggle.TextSize = 13
-
-        elements.jumpForceToggle = jumpToggle
         elements.jumpForceValueLabel = jumpValueLabel
         elements.jumpForceSlider = jumpSlider
         elements.jumpForceSliderFill = jumpSliderFill
         elements.jumpForceSliderKnob = jumpSliderKnob
         elements.jumpForceInput = jumpInput
-        elements.jumpForceApplyButton = jumpApplyButton
         elements.jumpForcePresetButtons = jumpForcePresetButtons
 
         elements.fovValueLabel = fovValueLabel
@@ -9060,13 +9184,14 @@ UI.MainMenu = (function()
                 5
             )
             backButton.TextSize = 11
-            backButton.Visible = (docReturnSection ~= nil)
+            backButton.Visible = (docReturnSection ~= nil or docSoloEntryId ~= nil)
             backButton:SetAttribute("AllOffExempt", true)
             Core.Diagnostics.SafeConnect(maid, backButton.MouseButton1Click, "UI.MainMenu", "DocsBack", function()
                 if Core.AllOff and Core.AllOff.IsActive() then return end
                 local target = docReturnSection
                 docReturnSection = nil
-                if target then
+                docSoloEntryId = nil
+                if target and target ~= activeSectionId then
                     Menu.SelectSection(target)
                 end
                 rebuild()
@@ -9083,6 +9208,7 @@ UI.MainMenu = (function()
             searchInput.Font = Enum.Font.Gotham
             searchInput.TextSize = 13
             searchInput.Text = searchText
+            searchInput.Visible = (docSoloEntryId == nil)
 
             local scroll = Instance.new("ScrollingFrame")
             scroll.Name = "CommandsScroll"
@@ -9296,7 +9422,7 @@ UI.MainMenu = (function()
                         end
                         local haystack = string.lower(table.concat(haystackParts, " "))
 
-                        table.insert(cardRefs, { frame = card, haystack = haystack })
+                        table.insert(cardRefs, { frame = card, haystack = haystack, id = doc.id })
                     end
 
                     table.insert(categoryWidgets, {
@@ -9324,13 +9450,20 @@ UI.MainMenu = (function()
 
             local function applyFilter()
                 if not scroll.Parent or not searchInput.Parent then return end
-                local q = string.lower((searchInput.Text or ""):gsub("^%s*(.-)%s*$", "%1"))
+                local soloId = docSoloEntryId
+                local q = soloId and "" or string.lower((searchInput.Text or ""):gsub("^%s*(.-)%s*$", "%1"))
                 local visibleTotal = 0
                 local visibleCats = 0
                 for _, catW in ipairs(categoryWidgets) do
                     local visibleInCat = 0
                     for _, item in ipairs(catW.cards) do
-                        local match = (q == "") or (string.find(item.haystack, q, 1, true) ~= nil)
+                        local match
+                        if soloId ~= nil then
+                            -- Fiche exclusive : uniquement l'entree demandee.
+                            match = (item.id == soloId)
+                        else
+                            match = (q == "") or (string.find(item.haystack, q, 1, true) ~= nil)
+                        end
                         item.frame.Visible = match
                         if match then
                             visibleInCat += 1
@@ -9343,7 +9476,9 @@ UI.MainMenu = (function()
                         catW.countLabel.Text = countEntriesLabel(visibleInCat)
                     end
                 end
-                if visibleTotal == allEntriesCount then
+                if soloId ~= nil then
+                    docsCountLabel.Text = countEntriesLabel(visibleTotal)
+                elseif visibleTotal == allEntriesCount then
                     docsCountLabel.Text = tr(string.format("%d CATÉGORIES · %d COMMANDES RÉELLES", visibleCats, allEntriesCount))
                 else
                     docsCountLabel.Text = tr(string.format("%d CATÉGORIES · %d / %d COMMANDES", visibleCats, visibleTotal, allEntriesCount))
@@ -9357,6 +9492,7 @@ UI.MainMenu = (function()
                 "UI.MainMenu",
                 "CommandsFilter",
                 function()
+                    if docSoloEntryId ~= nil then return end
                     if Core.AllOff and Core.AllOff.IsActive() then
                         searchInput.Text = searchText
                         return
@@ -9396,10 +9532,17 @@ UI.MainMenu = (function()
                 scroll = scroll,
                 searchInput = searchInput,
                 openEntry = function(entryId)
+                    if not entryId then return end
                     lastDocEntryId = entryId
-                    if searchInput.Parent and searchInput.Text ~= "" then
-                        searchInput.Text = ""
+                    docSoloEntryId = entryId
+                    searchText = ""
+                    if searchInput.Parent then
+                        if searchInput.Text ~= "" then
+                            searchInput.Text = ""
+                        end
+                        searchInput.Visible = false
                     end
+                    applyFilter()
                     -- Laisse le temps a AutomaticSize de calculer la position reelle.
                     task.delay(0.06, function()
                         focusDocEntry(entryId)
@@ -9407,6 +9550,10 @@ UI.MainMenu = (function()
                             focusDocEntry(entryId)
                         end)
                     end)
+                end,
+                showAll = function()
+                    docSoloEntryId = nil
+                    rebuild()
                 end,
             }
         end
@@ -10886,6 +11033,9 @@ UI.MainMenu = (function()
                 end
             end
 
+            -- Cartes suspects dynamiques : lie le clic droit (fiche Scan serveur).
+            Menu.BindDocElements(scroll)
+
             task.defer(function()
                 if scroll.Parent and elements.scanLayout then
                     local contentH = elements.scanLayout.AbsoluteContentSize.Y + 28
@@ -11321,7 +11471,7 @@ UI.MainMenu = (function()
         local footerDivider = Instance.new("Frame")
         footerDivider.Name = "SidebarFooterDivider"
         footerDivider.AnchorPoint = Vector2.new(0, 1)
-        footerDivider.Position = UDim2.new(0, 14, 1, -88)
+        footerDivider.Position = UDim2.new(0, 14, 1, -72)
         footerDivider.Size = UDim2.fromOffset(cfg.SidebarWidth - 28, 1)
         footerDivider.BackgroundColor3 = C.BORDER
         footerDivider.BackgroundTransparency = 0.25
@@ -11333,7 +11483,7 @@ UI.MainMenu = (function()
         sidebarFooter.Name = "SidebarFooter"
         sidebarFooter.AnchorPoint = Vector2.new(0, 1)
         sidebarFooter.Position = UDim2.new(0, 14, 1, -16)
-        sidebarFooter.Size = UDim2.fromOffset(cfg.SidebarWidth - 28, 66)
+        sidebarFooter.Size = UDim2.fromOffset(cfg.SidebarWidth - 28, 46)
         sidebarFooter.BackgroundTransparency = 1
         sidebarFooter.ZIndex = 7
         sidebarFooter.Parent = sidebar
@@ -11345,18 +11495,6 @@ UI.MainMenu = (function()
 
         pinnedNavContainer = sidebarFooter
 
-        local footerHint = Instance.new("TextLabel")
-        footerHint.Name = "SidebarHint"
-        footerHint.LayoutOrder = 99
-        footerHint.Size = UDim2.new(1, 0, 0, 14)
-        footerHint.BackgroundTransparency = 1
-        footerHint.Text = "F8   INTERFACE"
-        footerHint.TextColor3 = C.MUTED_DIM
-        footerHint.Font = Enum.Font.Code
-        footerHint.TextSize = 11
-        footerHint.TextXAlignment = Enum.TextXAlignment.Center
-        footerHint.ZIndex = 7
-        footerHint.Parent = sidebarFooter
 
         -- Zone principale de contenu (851 x 667)
         contentArea = Instance.new("Frame")
@@ -12529,6 +12667,10 @@ UI.MainMenu = (function()
                 end
             end
         end)
+
+        -- Clic droit contextuel sur la carte et ses boutons (TP, Follow, Stalk,
+        -- KILL, POV, selection) : chaque element renvoie vers sa propre fiche.
+        Menu.BindDocElements(card)
 
         return {
             player = targetPlayer,
@@ -26176,6 +26318,11 @@ Modules.JumpForce = (function()
     local original = nil
     local reapplyAccum = 0
     local connectionMaid = nil
+    -- Force de saut = module TOUJOURS ACTIF (meme principe que WalkSpeed) :
+    -- aucune activation manuelle, la valeur est appliquee des qu'elle change.
+    -- moduleActive ne passe a false que pendant le verrou global Tout desactiver
+    -- ou a l'arret du module ; AllOff.Deactivate le reactive inconditionnellement.
+    local moduleActive = true
 
     local function getHumanoid()
         local lp = ctx and ctx.Env.LocalPlayer
@@ -26184,6 +26331,9 @@ Modules.JumpForce = (function()
         return character:FindFirstChildOfClass("Humanoid")
     end
 
+    -- Valeur normale = Humanoid.JumpPower reel du personnage local quand le
+    -- saut utilise JumpPower (UseJumpPower ~= false), borne dans 50..500.
+    -- Sinon repli sur Config.JumpForce.Default (50). Affichee en numerique.
     local function detectDefaultJumpPower()
         local cfg = ctx.Config.JumpForce
         local hum = getHumanoid()
@@ -26211,6 +26361,13 @@ Modules.JumpForce = (function()
         return math.clamp(math.round(raw), ctx.Config.JumpForce.Min, ctx.Config.JumpForce.Max)
     end
 
+    local function isSuspended()
+        if not moduleActive then return true end
+        if Core.AllOff and Core.AllOff.IsActive() then return true end
+        if ctx and ctx.State.Get("allOffActive") == true then return true end
+        return false
+    end
+
     local function updateUI()
         if not ctx then return end
         local el = UI.MainMenu.GetElements()
@@ -26230,7 +26387,7 @@ Modules.JumpForce = (function()
         if el.jumpForceInput and not el.jumpForceInput:IsFocused() then
             el.jumpForceInput.Text = tostring(value)
         end
-        -- Surbrillance du préréglage actif (sauf pendant le verrou global).
+        -- Surbrillance du prereglage actif (sauf pendant le verrou global).
         local locked = Core.AllOff and Core.AllOff.IsActive()
         if type(el.jumpForcePresetButtons) == "table" then
             for _, item in ipairs(el.jumpForcePresetButtons) do
@@ -26278,7 +26435,7 @@ Modules.JumpForce = (function()
     end
 
     local function applyToCharacter()
-        if not ctx or ctx.State.Get("jumpForceEnabled") ~= true or ctx.State.Get("allOffActive") == true then return end
+        if not ctx or isSuspended() then return end
         local hum = getHumanoid()
         if not hum then return end
         if appliedHumanoid ~= hum then
@@ -26308,7 +26465,7 @@ Modules.JumpForce = (function()
                 "HumanoidJumpPowerProp",
                 function()
                     if applying then return end
-                    if ctx.State.Get("jumpForceEnabled") ~= true or ctx.State.Get("allOffActive") == true then return end
+                    if isSuspended() then return end
                     applying = true
                     pcall(function() hum.JumpPower = desiredValue() end)
                     applying = false
@@ -26322,6 +26479,8 @@ Modules.JumpForce = (function()
         end
     end
 
+    -- Toute modification de valeur (curseur, champ, prereglage) est appliquee
+    -- automatiquement : plus de bouton APPLIQUER ni de bouton d'activation.
     function Mod.SetValue(value)
         if not ctx then return end
         local cfg = ctx.Config.JumpForce
@@ -26330,49 +26489,33 @@ Modules.JumpForce = (function()
         local clamped = math.clamp(math.round(numeric), cfg.Min, cfg.Max)
         ctx.State.Set("jumpForceValue", clamped)
         updateUI()
-        if ctx.State.Get("jumpForceEnabled") == true then
-            applyToCharacter()
-        end
+        applyToCharacter()
     end
 
+    -- Utilise par Core.AllOff (suspension/restauration) et le cycle de vie.
     function Mod.SetEnabled(enabled, silent)
         if not ctx then return false end
         local targetState = (enabled == true)
-        if targetState and (Core.AllOff and Core.AllOff.IsActive()) then
+        if targetState and Core.AllOff and Core.AllOff.IsActive() then
             return false
         end
-        local wasEnabled = ctx.State.Get("jumpForceEnabled") == true
-        if targetState == wasEnabled then
+        if targetState == moduleActive then
             if targetState then applyToCharacter() end
             return targetState
         end
-        ctx.State.Set("jumpForceEnabled", targetState)
-        local el = UI.MainMenu.GetElements()
-        local C = ctx.Config.UI.Colors
-        if el.jumpForceToggle then
-            el.jumpForceToggle.Text = targetState and "FORCE DE SAUT : ON" or "FORCE DE SAUT : OFF"
-            UI.MainMenu.SetButtonBaseColor(el.jumpForceToggle, targetState and C.DEEP_VIOLET or C.BUTTON)
-        end
+        moduleActive = targetState
         if targetState then
             original = nil
-            applyToCharacter()
-            if not silent then
-                UI.Feedback.ShowRobloxNotification("FORCE DE SAUT", true)
-            end
-        else
             clearConnections()
+            applyToCharacter()
+            updateUI()
+        else
+            dragging = false
+            reapplyAccum = 0
             restoreOriginal()
-            if not silent and wasEnabled then
-                UI.Feedback.ShowRobloxNotification("FORCE DE SAUT", false)
-            end
+            clearConnections()
         end
         return targetState
-    end
-
-    function Mod.Toggle()
-        if not ctx then return false end
-        if Core.AllOff and Core.AllOff.IsActive() then return false end
-        return Mod.SetEnabled(not (ctx.State.Get("jumpForceEnabled") == true))
     end
 
     local function setFromPosition(inputPosition)
@@ -26389,7 +26532,7 @@ Modules.JumpForce = (function()
     function Mod.Init(context)
         ctx = context
         boundRuntimeId = Core.Runtime.GetCurrentId()
-        ctx.State.Set("jumpForceEnabled", false)
+        moduleActive = true
         local detectedDefault = detectDefaultJumpPower()
         ctx.State.Set("jumpForceDefault", detectedDefault)
         if type(ctx.State.Get("jumpForceValue")) ~= "number" then
@@ -26398,12 +26541,6 @@ Modules.JumpForce = (function()
         local el = UI.MainMenu.GetElements()
         local UIS = ctx.Services.UserInputService
         local RunService = ctx.Services.RunService
-
-        if el.jumpForceToggle then
-            ctx.Diag.SafeConnect(ctx.Maid, el.jumpForceToggle.MouseButton1Click, "JumpForce", "ToggleClick", function()
-                Mod.Toggle()
-            end)
-        end
 
         local function applyFromInput()
             local el2 = UI.MainMenu.GetElements()
@@ -26416,21 +26553,19 @@ Modules.JumpForce = (function()
             Mod.SetValue(val)
         end
 
+        -- Champ numerique : application automatique a la validation (Entree ou
+        -- perte de focus), aucune confirmation supplementaire requise.
         if el.jumpForceInput then
-            ctx.Diag.SafeConnect(ctx.Maid, el.jumpForceInput.FocusLost, "JumpForce", "InputSubmit", function(enterPressed)
-                if enterPressed then applyFromInput() end
-            end)
-        end
-        local applyBtn = el.jumpForceApplyButton
-            or (el.jumpForceInput and el.jumpForceInput.Parent and el.jumpForceInput.Parent:FindFirstChild("JumpForceApply"))
-        if applyBtn then
-            ctx.Diag.SafeConnect(ctx.Maid, applyBtn.MouseButton1Click, "JumpForce", "ApplyClick", function()
-                if Core.AllOff and Core.AllOff.IsActive() then return end
+            ctx.Diag.SafeConnect(ctx.Maid, el.jumpForceInput.FocusLost, "JumpForce", "InputSubmit", function()
+                if Core.AllOff and Core.AllOff.IsActive() then
+                    el.jumpForceInput.Text = tostring(desiredValue())
+                    return
+                end
                 applyFromInput()
             end)
         end
 
-        -- Préréglages : « Par défaut » (valeur détectée) puis valeurs supérieures.
+        -- Prereglages numeriques : chaque bouton applique exactement sa valeur.
         if type(el.jumpForcePresetButtons) == "table" then
             for _, item in ipairs(el.jumpForcePresetButtons) do
                 local presetBtn = item.button
@@ -26439,10 +26574,11 @@ Modules.JumpForce = (function()
                         ctx.Maid,
                         presetBtn.MouseButton1Click,
                         "JumpForce",
-                        "PresetClick_" .. tostring(item.value) .. "_" .. tostring(item.isDefault and "D" or "V"),
+                        "PresetClick_" .. tostring(item.value),
                         function()
                             if Core.AllOff and Core.AllOff.IsActive() then return end
                             Mod.SetValue(item.value)
+                            UI.Feedback.CyberFeedback("slider", "FORCE DE SAUT : " .. tostring(item.value), Color3.fromRGB(70, 235, 190), 0.14)
                         end
                     )
                 end
@@ -26482,7 +26618,7 @@ Modules.JumpForce = (function()
 
         if RunService then
             ctx.Diag.SafeConnect(ctx.Maid, RunService.Heartbeat, "JumpForce", "ReapplyLoop", function(_, dt)
-                if ctx.State.Get("jumpForceEnabled") ~= true then return end
+                if isSuspended() then return end
                 reapplyAccum += dt or 0
                 if reapplyAccum < (ctx.Config.JumpForce.ReapplyInterval or 0.15) then return end
                 reapplyAccum = 0
@@ -26491,21 +26627,24 @@ Modules.JumpForce = (function()
         end
 
         ctx.Maid:GiveTask(ctx.Bus.On("Character:Added", "JumpForce", function()
-            if ctx.State.Get("jumpForceEnabled") == true then
-                original = nil
-                clearConnections()
-                task.defer(function()
-                    if ctx.State.Get("jumpForceEnabled") == true then applyToCharacter() end
-                end)
-            end
+            if isSuspended() then return end
+            original = nil
+            clearConnections()
+            task.defer(function()
+                if ctx and not isSuspended() then applyToCharacter() end
+            end)
         end), "BusCharAdded")
 
         ctx.Maid:GiveTask(Core.EventBus.On("AllOff:Changed", "JumpForce", function(active)
-            if not active and ctx.State.Get("jumpForceEnabled") == true then
-                original = nil
-                clearConnections()
-                applyToCharacter()
+            if active then
+                if moduleActive then Mod.SetEnabled(false, true) end
+            elseif not moduleActive then
+                -- Filet : si AllOff n'a pas deja reactive le module, on le fait.
+                if not (Core.AllOff and Core.AllOff.IsActive()) then
+                    Mod.SetEnabled(true, true)
+                end
             end
+            updateUI()
         end), "BusAllOffChanged")
 
         updateUI()
@@ -26513,16 +26652,25 @@ Modules.JumpForce = (function()
     end
 
     function Mod.Start()
+        Core.Runtime.Spawn(function()
+            if not ctx or isSuspended() then return end
+            local lp = ctx.Env.LocalPlayer
+            local character = lp and lp.Character
+            if not character then return end
+            local hum = character:WaitForChild("Humanoid", 10)
+            if hum and Core.Runtime.IsCurrentAlive(boundRuntimeId) and not isSuspended() then
+                applyToCharacter()
+            end
+        end)
         return true
     end
 
     function Mod.Stop()
+        moduleActive = false
         dragging = false
-        clearConnections()
+        reapplyAccum = 0
         restoreOriginal()
-        if ctx then
-            ctx.State.Set("jumpForceEnabled", false)
-        end
+        clearConnections()
     end
 
     function Mod.Destroy()
@@ -26533,8 +26681,9 @@ Modules.JumpForce = (function()
     function Mod.GetStatus()
         local hum = getHumanoid()
         return {
-            enabled = ctx and ctx.State.Get("jumpForceEnabled") == true or false,
+            enabled = (not isSuspended()) and moduleActive or false,
             value = ctx and desiredValue() or 0,
+            normalValue = ctx and detectDefaultJumpPower() or nil,
             jumpPower = hum and hum.JumpPower or nil,
             useJumpPower = hum and hum.UseJumpPower or nil,
         }
