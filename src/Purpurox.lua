@@ -59,6 +59,10 @@
 
     PRESERVATION INTEGRALE
       - Fonctionnalites existantes et raccourcis F1-F8 conserves sans regression.
+      - Vitesse de marche : State("walkSpeed") (menu) = source de verite ; le vol
+        ne modifie jamais Humanoid.WalkSpeed et demande a WalkSpeed.Reapply() de
+        reaffirmer la valeur a sa sortie ; Tout desactiver suspend/restaure le
+        module sans effacer la valeur personnalisee.
       - Nettoyage global strictement idempotent.
       - Aucun module n'envoie de RemoteEvent vers un protocole tiers non
         explicite : voir le bloc reseau du module Flight.
@@ -2463,7 +2467,7 @@ Core.Localization = (function()
         ["F5"] = "F5",
         ["Cliquer sur VOL : OFF ou appuyer sur F5 ; ajuster la vitesse avec le curseur (10 à 1000)."] = "Click FLY : OFF or press F5; adjust the speed with the slider (10 to 1000).",
         ["Cliquer sur VOL : ON ou appuyer sur F5 pour rétablir Humanoid.PlatformStand et nettoyer les effets de vol."] = "Click FLY : ON or press F5 to restore Humanoid.PlatformStand and clear flight effects.",
-        ["Le roulis est plafonné par Config.Flight.BankAmplitudeMaxDeg (30°). GetDiagnostics expose bank et replication.mode LOCAL_ONLY. La vitesse reste soumise aux plafonds du jeu ou du serveur."] = "Roll is capped by Config.Flight.BankAmplitudeMaxDeg (30°). GetDiagnostics exposes bank and replication.mode LOCAL_ONLY. Speed remains subject to game or server caps.",
+        ["Le roulis est plafonné par Config.Flight.BankAmplitudeMaxDeg (30°). GetDiagnostics expose bank et replication.mode LOCAL_ONLY. La vitesse de vol reste soumise aux plafonds du jeu ou du serveur. Le vol ne modifie jamais WalkSpeed : la vitesse de marche personnalisée reste la référence permanente, conservée pendant le vol et réaffirmée immédiatement à sa sortie."] = "Roll is capped by Config.Flight.BankAmplitudeMaxDeg (30°). GetDiagnostics exposes bank and replication.mode LOCAL_ONLY. Flight speed remains subject to game or server caps. Flight never changes WalkSpeed: the custom walk speed remains the permanent reference, preserved during flight and immediately reasserted when flight ends.",
         ["Vitesse de marche persistante"] = "Persistent walk speed",
         ["Modifie et maintient la propriété WalkSpeed de 0 à 1000 via curseur, saisie manuelle ou préréglages."] = "Changes and maintains the WalkSpeed property from 0 to 1000 via slider, manual input or presets.",
         ["Adapter instantanément la vitesse de déplacement au sol même si un script du jeu tente de la réinitialiser."] = "Instantly adapt ground movement speed even if a game script tries to reset it.",
@@ -2471,7 +2475,7 @@ Core.Localization = (function()
         ["Aucun (curseur, saisie ou préréglages 16–24)"] = "None (slider, input or presets 16–24)",
         ["Glisser le curseur, saisir une valeur (Entrée) ou cliquer sur un préréglage rapide."] = "Drag the slider, enter a value (Enter) or click a quick preset.",
         ["Sélectionner le préréglage 16 ou saisir 16 pour revenir à la valeur standard Roblox."] = "Select preset 16 or enter 16 to return to the standard Roblox value.",
-        ["La valeur choisie est réappliquée automatiquement lors de chaque réapparition. Le jeu ou le serveur peut imposer son propre plafond de vitesse."] = "The chosen value is reapplied automatically on every respawn. The game or server may impose its own speed cap.",
+        ["La valeur choisie est la référence permanente (état du menu) : elle est réappliquée après chaque réapparition et à la sortie du vol, quel que soit l'état de celui-ci. Tout désactiver suspend son application puis la restaure sans l'effacer ; seul le préréglage 16 ou la saisie de 16 revient à la valeur standard Roblox. Le jeu ou le serveur peut imposer son propre plafond de vitesse."] = "The chosen value is the permanent reference (menu state): it is reapplied after every respawn and when flight ends, regardless of the flight state. Disable all suspends its application then restores it without erasing it; only preset 16 or entering 16 returns to the standard Roblox value. The game or server may impose its own speed cap.",
         ["Noclip (Traversée d'obstacles)"] = "Noclip (Obstacle traversal)",
         ["Désactive à chaque pas physique (Stepped) les collisions du personnage local avec contour phasé violet discret."] = "Disables collisions on the local character at every physics step (Stepped) with a discreet phased violet outline.",
         ["Franchir murs ou obstacles en test tout en distinguant visuellement l'état actif."] = "Pass through walls or obstacles while testing, with a clear visual indicator of the active state.",
@@ -3675,6 +3679,7 @@ Core.AllOff = (function()
         callModule("Radar", "Stop")
         callModule("CheatDetector", "StopDetection")
         callModule("MM2", "SetAutoGunPickupEnabled", false)
+        callModule("WalkSpeed", "SetEnabled", false, true)
         callModule("JumpForce", "SetEnabled", false, true)
 
         for _, key in ipairs(BOOL_KEYS) do
@@ -3722,6 +3727,14 @@ Core.AllOff = (function()
             callModule("ClickTeleport", "SetEnabled", st.clickTeleportEnabled)
             if st.radarEnabled then callModule("Radar", "StartRadar") else callModule("Radar", "Stop") end
             if st.cheatDetectionEnabled then callModule("CheatDetector", "StartDetection") else callModule("CheatDetector", "StopDetection") end
+            -- Vitesse de marche : la valeur personnalisee (snapshot) est
+            -- conservee dans l'etat, jamais effacee ; le module est reactive
+            -- inconditionnellement hors verrou et reimpose cette valeur.
+            if type(values.walkSpeed) == "number"
+                and type(Core.StateStore.Get("walkSpeed")) ~= "number" then
+                Core.StateStore.Set("walkSpeed", values.walkSpeed)
+            end
+            callModule("WalkSpeed", "SetEnabled", true, true)
             -- Force de saut toujours active hors verrou : reactivation inconditionnelle.
             callModule("JumpForce", "SetEnabled", true, true)
 
@@ -5309,7 +5322,7 @@ Core.Documentation = (function()
         activation = "Cliquer sur VOL : OFF ou appuyer sur F5 ; ajuster la vitesse avec le curseur (10 à 1000).",
         deactivation = "Cliquer sur VOL : ON ou appuyer sur F5 pour rétablir Humanoid.PlatformStand et nettoyer les effets de vol.",
         dependencies = "Modules.Flight, UI.Feedback, RunService, UserInputService",
-        notes = "Le roulis est plafonné par Config.Flight.BankAmplitudeMaxDeg (30°). GetDiagnostics expose bank et replication.mode LOCAL_ONLY. La vitesse reste soumise aux plafonds du jeu ou du serveur.",
+        notes = "Le roulis est plafonné par Config.Flight.BankAmplitudeMaxDeg (30°). GetDiagnostics expose bank et replication.mode LOCAL_ONLY. La vitesse de vol reste soumise aux plafonds du jeu ou du serveur. Le vol ne modifie jamais WalkSpeed : la vitesse de marche personnalisée reste la référence permanente, conservée pendant le vol et réaffirmée immédiatement à sa sortie.",
     })
     registerEntry({
         id = "walkspeed",
@@ -5322,7 +5335,7 @@ Core.Documentation = (function()
         activation = "Glisser le curseur, saisir une valeur (Entrée) ou cliquer sur un préréglage rapide.",
         deactivation = "Sélectionner le préréglage 16 ou saisir 16 pour revenir à la valeur standard Roblox.",
         dependencies = "Modules.WalkSpeed, Modules.Respawn, UserInputService",
-        notes = "La valeur choisie est réappliquée automatiquement lors de chaque réapparition. Le jeu ou le serveur peut imposer son propre plafond de vitesse.",
+        notes = "La valeur choisie est la référence permanente (état du menu) : elle est réappliquée après chaque réapparition et à la sortie du vol, quel que soit l'état de celui-ci. Tout désactiver suspend son application puis la restaure sans l'effacer ; seul le préréglage 16 ou la saisie de 16 revient à la valeur standard Roblox. Le jeu ou le serveur peut imposer son propre plafond de vitesse.",
     })
     registerEntry({
         id = "noclip",
@@ -14505,31 +14518,78 @@ Modules.WalkSpeed = (function()
     local Mod = {}
     local ctx = nil
     local dragging = false
+    -- Vitesse de marche = module TOUJOURS ACTIF, comme JumpForce : la valeur
+    -- de reference permanente est State("walkSpeed") (celle du menu). Le vol
+    -- ne la modifie jamais. moduleActive ne passe a false que pendant le
+    -- verrou global Tout desactiver ou a l'arret du module ; AllOff le
+    -- restaure et le reactive inconditionnellement.
+    local moduleActive = true
+    local appliedHumanoid = nil
+    local original = nil
 
+    local function getSpeed()
+        local cfg = (ctx and ctx.Config.WalkSpeed) or Core.Config.WalkSpeed
+        local value = ctx and ctx.State.Get("walkSpeed")
+        if type(value) ~= "number" then
+            value = cfg.Default
+        end
+        return math.clamp(math.round(value), cfg.Min, cfg.Max)
+    end
+
+    -- Copie getgenv en LECTURE SEULE pour les scripts externes : jamais relue
+    -- pour decider de la vitesse appliquee (sinon toute ecriture exterieure
+    -- sur getgenv().WalkSpeedValue ecraserait le reglage du menu).
     local function syncGlobalEnvSpeed(value)
+        if not ctx then return end
         local envTable = ctx.Env.GetGlobalEnv()
-        envTable.WalkSpeedValue = value
+        if type(envTable) == "table" then
+            envTable.WalkSpeedValue = value
+        end
     end
 
     local function getTargetWalkSpeed()
-        local envTable, hasGetgenv = ctx.Env.GetGlobalEnv()
-        if hasGetgenv and type(envTable.WalkSpeedValue) == "number" then
-            return envTable.WalkSpeedValue
+        return getSpeed()
+    end
+
+    local function isSuspended()
+        if not moduleActive then return true end
+        if Core.AllOff and Core.AllOff.IsActive() then return true end
+        if ctx and ctx.State.Get("allOffActive") == true then return true end
+        return false
+    end
+
+    local function getHumanoid()
+        local lp = ctx and ctx.Env.LocalPlayer
+        local character = lp and lp.Character
+        if not character then return nil end
+        return character:FindFirstChildOfClass("Humanoid")
+    end
+
+    -- Valeur d'origine du Humanoid courant (capturee avant la premiere
+    -- application), utilisee uniquement quand le module est suspendu
+    -- (Tout desactiver / Stop). Conservee tant que le Humanoid ne change pas.
+    local function restoreOriginal()
+        local hum = appliedHumanoid or getHumanoid()
+        if hum and hum.Parent and original ~= nil and hum.WalkSpeed ~= original then
+            hum.WalkSpeed = original
         end
-        return ctx.State.Get("walkSpeed")
     end
 
     function Mod.Apply()
-        if not ctx then return end
-        local lp = ctx.Env.LocalPlayer
-        local character = lp and lp.Character
-        if not character then return end
+        if not ctx or isSuspended() then return end
+        local humanoid = getHumanoid()
+        if not humanoid or not humanoid.Parent then return end
 
-        local humanoid = character:FindFirstChildOfClass("Humanoid")
-        if not humanoid then return end
+        if appliedHumanoid ~= humanoid then
+            appliedHumanoid = humanoid
+            original = humanoid.WalkSpeed
+        end
 
         local targetSpeed = getTargetWalkSpeed()
-        humanoid.WalkSpeed = targetSpeed
+        syncGlobalEnvSpeed(targetSpeed)
+        if humanoid.WalkSpeed ~= targetSpeed then
+            humanoid.WalkSpeed = targetSpeed
+        end
 
         ctx.Maid:CleanTask("Signal_HumanoidWalkSpeedProp")
         ctx.Diag.SafeConnect(
@@ -14538,8 +14598,9 @@ Modules.WalkSpeed = (function()
             "WalkSpeed",
             "HumanoidWalkSpeedProp",
             function()
+                if humanoid ~= appliedHumanoid or not humanoid.Parent or isSuspended() then return end
                 local desired = getTargetWalkSpeed()
-                if humanoid.Parent and humanoid.WalkSpeed ~= desired then
+                if humanoid.WalkSpeed ~= desired then
                     humanoid.WalkSpeed = desired
                 end
             end
@@ -14583,7 +14644,10 @@ Modules.WalkSpeed = (function()
 
     function Mod.Init(context)
         ctx = context
-        syncGlobalEnvSpeed(ctx.State.Get("walkSpeed"))
+        moduleActive = true
+        appliedHumanoid = nil
+        original = nil
+        syncGlobalEnvSpeed(getSpeed())
 
         local el = UI.MainMenu.GetElements()
         local UIS = ctx.Services.UserInputService
@@ -14670,21 +14734,42 @@ Modules.WalkSpeed = (function()
         return true
     end
 
+    --- Reaffirme la valeur de reference sur le Humanoid courant sans changer
+    --- l'etat (sortie de vol, respawn, reprise). Sans effet si suspendu.
+    function Mod.Reapply()
+        if not ctx or isSuspended() then return end
+        Mod.Apply()
+    end
+
+    --- Suspend/Restaure l'application du module (Tout desactiver, cycle de vie).
+    --- La valeur personnalisee de State("walkSpeed") n'est jamais modifiee.
+    function Mod.SetEnabled(enabled, silent)
+        if not ctx then return end
+        if enabled == true then
+            moduleActive = true
+            Mod.Apply()
+        else
+            moduleActive = false
+            dragging = false
+            if ctx.Maid then
+                ctx.Maid:CleanTask("Signal_HumanoidWalkSpeedProp")
+            end
+            restoreOriginal()
+        end
+    end
+
     function Mod.Stop()
         dragging = false
+        moduleActive = false
         if ctx and ctx.Maid then
             ctx.Maid:CleanTask("Signal_HumanoidWalkSpeedProp")
         end
-        -- AUDIT Lot 1 : restaurer la vitesse par defaut et la valeur globale,
-        -- sinon le Stop laissait la vitesse modifiee indefiniment.
+        -- La valeur personnalisee de State("walkSpeed") est conservee : Stop
+        -- ne la reinitialise jamais. Seul le Humanoid est restaure vers sa
+        -- valeur d'origine et la copie getgenv est resynchronisee sur l'etat.
         if ctx then
-            syncGlobalEnvSpeed(ctx.Config.WalkSpeed.Default)
-            local lp = ctx.Env.LocalPlayer
-            local character = lp and lp.Character
-            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-            if humanoid and humanoid.Parent then
-                humanoid.WalkSpeed = ctx.Config.WalkSpeed.Default
-            end
+            restoreOriginal()
+            syncGlobalEnvSpeed(getSpeed())
         end
     end
 
@@ -14699,6 +14784,7 @@ Modules.WalkSpeed = (function()
         return {
             walkSpeed = ctx and ctx.State.Get("walkSpeed") or 16,
             dragging = dragging,
+            moduleActive = moduleActive,
         }
     end
 
@@ -14706,6 +14792,8 @@ Modules.WalkSpeed = (function()
         return {
             getgenvSupported = ctx and ctx.Env.Capabilities.Executor.getgenv or false,
             enforcedConnection = ctx and ctx.Maid:HasTask("Signal_HumanoidWalkSpeedProp") or false,
+            moduleActive = moduleActive,
+            sourceOfTruth = "state.walkSpeed",
         }
     end
 
@@ -15659,7 +15747,17 @@ Modules.Flight = (function()
             UI.MainMenu.SetButtonBaseColor(el.flyButton, C.RED)
         end
 
+        -- La vitesse de marche appartient a Modules.WalkSpeed : le vol ne la
+        -- modifie, ne l'ecrase et ne la reinitialise jamais. On demande
+        -- simplement au module de reaffirmer sa valeur de reference sur le
+        -- Humanoid apres PlatformStand/GettingUp (sans aucun changement d'etat).
         if wasActive then
+            local okWalk, walkModule = pcall(function()
+                return ctx.GetModule and ctx.GetModule("WalkSpeed")
+            end)
+            if okWalk and walkModule and type(walkModule.Reapply) == "function" then
+                pcall(walkModule.Reapply)
+            end
             UI.Feedback.CyberFeedback("flightOff", "PROPULSEURS COUPÉS", Color3.fromRGB(100, 190, 255))
         end
     end
@@ -15811,6 +15909,9 @@ Modules.Flight = (function()
             end
         end
 
+        -- Aucune ecriture sur humanoid.WalkSpeed ici : la propulsion passe
+        -- uniquement par PlatformStand/Physics et LinearVelocity, la vitesse
+        -- de marche personnalisee reste intacte pendant tout le vol.
         humanoid.PlatformStand = true
         humanoid.AutoRotate = false
         pcall(function()
@@ -26259,7 +26360,15 @@ Modules.Respawn = (function()
         Core.Runtime.Spawn(function()
             local humanoid = character:WaitForChild("Humanoid", 10)
             if humanoid and humanoid.Parent and ctx and Core.Runtime.IsCurrentAlive() then
-                humanoid.WalkSpeed = ctx.State.Get("walkSpeed")
+                -- La valeur de reference appartient a Modules.WalkSpeed :
+                -- on lui demande de l'appliquer (repli direct uniquement si
+                -- le module n'est pas disponible). Respecte le verrou AllOff.
+                local walkModule = type(ctx.GetModule) == "function" and ctx.GetModule("WalkSpeed") or nil
+                if walkModule and type(walkModule.Reapply) == "function" then
+                    walkModule.Reapply()
+                else
+                    humanoid.WalkSpeed = ctx.State.Get("walkSpeed")
+                end
             end
         end)
     end
